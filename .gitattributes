@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.tgz binary
+*.png binary
+*.jpg binary
+*.ttf binary
+# Vendored from stefanf81/taskflow-enterprise (see upstream.json); refresh with `npm run upstream:sync`.
+shared/** linguist-vendored
+api/openapi.json linguist-generated

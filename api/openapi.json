@@ -1,0 +1,3580 @@
+{
+  "components": {
+    "schemas": {
+      "AnnouncementRequest": {
+        "properties": {
+          "message": {
+            "maxLength": 120,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnnouncementResponse": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "type": "object"
+      },
+      "AppointmentCreateRequest": {
+        "properties": {
+          "barberName": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "bookingTime": {
+            "minLength": 1,
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "customerEmail": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "customerName": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "customerPhone": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          },
+          "serviceType": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "barberName",
+          "bookingDate",
+          "bookingTime",
+          "customerEmail",
+          "customerName",
+          "customerPhone",
+          "serviceType"
+        ],
+        "type": "object"
+      },
+      "AppointmentDashboardResponse": {
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PagedModelAppointmentResponse"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/AppointmentStats"
+          }
+        },
+        "required": [
+          "page",
+          "stats"
+        ],
+        "type": "object"
+      },
+      "AppointmentResponse": {
+        "properties": {
+          "barberName": {
+            "type": "string"
+          },
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "bookingTime": {
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "customerEmail": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "publicId": {
+            "type": "string"
+          },
+          "serviceType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "barberName",
+          "bookingDate",
+          "bookingTime",
+          "createdAt",
+          "customerEmail",
+          "customerName",
+          "customerPhone",
+          "id",
+          "publicId",
+          "serviceType",
+          "status",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AppointmentStats": {
+        "properties": {
+          "approved": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "approvedRevenue": {
+            "format": "double",
+            "type": "number"
+          },
+          "denied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "overdue": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "progress": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approved",
+          "approvedRevenue",
+          "denied",
+          "overdue",
+          "pending",
+          "progress",
+          "total"
+        ],
+        "type": "object"
+      },
+      "AppointmentUpdateRequest": {
+        "properties": {
+          "status": {
+            "maxLength": 50,
+            "minLength": 0,
+            "pattern": "^(APPROVED|DENIED)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "BarberRatingResponse": {
+        "properties": {
+          "averageRating": {
+            "format": "double",
+            "type": "number"
+          },
+          "barberName": {
+            "type": "string"
+          },
+          "reviewCount": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "averageRating",
+          "barberName",
+          "reviewCount"
+        ],
+        "type": "object"
+      },
+      "BarberRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "BarberResponse": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "BarberScheduleResponse": {
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDay"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "BarberTimeOffRequest": {
+        "properties": {
+          "endDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 255,
+            "minLength": 0,
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endDate",
+          "startDate"
+        ],
+        "type": "object"
+      },
+      "BarberTimeOffResponse": {
+        "properties": {
+          "endDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endDate",
+          "id",
+          "startDate"
+        ],
+        "type": "object"
+      },
+      "CalendarExportRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "CalendarExportResponse": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "filename"
+        ],
+        "type": "object"
+      },
+      "CancelRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
+      "ClientTelemetryEvent": {
+        "properties": {
+          "name": {
+            "enum": [
+              "LCP",
+              "FCP",
+              "CLS",
+              "INP",
+              "SCREEN_LOAD",
+              "JS_ERROR",
+              "UNHANDLED_REJECTION",
+              "RENDER_ERROR"
+            ],
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "WEB",
+              "MOBILE"
+            ],
+            "type": "string"
+          },
+          "route": {
+            "enum": [
+              "LANDING",
+              "BOOKING",
+              "CUSTOMER",
+              "ADMIN",
+              "AUTH",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "format": "double",
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "route",
+          "value"
+        ],
+        "type": "object"
+      },
+      "CsrfToken": {
+        "properties": {
+          "headerName": {
+            "type": "string"
+          },
+          "parameterName": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "validationErrors": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail",
+          "error",
+          "instance",
+          "message",
+          "path",
+          "status",
+          "timestamp",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
+      "GuestRescheduleRequest": {
+        "properties": {
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "bookingTime": {
+            "minLength": 1,
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookingDate",
+          "bookingTime",
+          "email"
+        ],
+        "type": "object"
+      },
+      "LoginRequest": {
+        "properties": {
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "username": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "username"
+        ],
+        "type": "object"
+      },
+      "LoginResponse": {
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "username"
+        ],
+        "type": "object"
+      },
+      "MobileLoginResponse": {
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "tokenType": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accessToken",
+          "expiresIn",
+          "role",
+          "tokenType",
+          "username"
+        ],
+        "type": "object"
+      },
+      "NotificationOutboxResponse": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "retryCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "message",
+          "recipient",
+          "retryCount",
+          "status"
+        ],
+        "type": "object"
+      },
+      "OpeningHoursResponse": {
+        "properties": {
+          "closes": {
+            "type": "string"
+          },
+          "dayOfWeek": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opens": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "closes",
+          "dayOfWeek",
+          "opens"
+        ],
+        "type": "object"
+      },
+      "PagedModelAppointmentResponse": {
+        "properties": {
+          "content": {
+            "items": {
+              "$ref": "#/components/schemas/AppointmentResponse"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageMetadata"
+          }
+        },
+        "required": [
+          "content",
+          "page"
+        ],
+        "type": "object"
+      },
+      "PageMetadata": {
+        "properties": {
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalElements": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "PublicBarberResponse": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RefreshRequest": {
+        "properties": {
+          "refreshToken": {
+            "minLength": 1,
+            "pattern": "[A-Za-z0-9_-]{43}",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refreshToken"
+        ],
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "fullName": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 2147483647,
+            "minLength": 8,
+            "pattern": "^(?=.*[0-9])(?=.*[a-zA-Z]).{8,}$",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "fullName",
+          "password",
+          "phone"
+        ],
+        "type": "object"
+      },
+      "RegisterResponse": {
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "RescheduleAvailabilityRequest": {
+        "properties": {
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookingDate",
+          "email"
+        ],
+        "type": "object"
+      },
+      "RescheduleRequest": {
+        "properties": {
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "bookingTime": {
+            "minLength": 1,
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookingDate",
+          "bookingTime"
+        ],
+        "type": "object"
+      },
+      "RetailProductRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "price": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "sizeLabel": {
+            "maxLength": 30,
+            "minLength": 0,
+            "type": "string"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "maximum": 9999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "price",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "RetailProductResponse": {
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "sizeLabel": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "price",
+          "sortOrder"
+        ],
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "properties": {
+          "comment": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "customerEmail": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "rating": {
+            "format": "int32",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customerEmail",
+          "rating"
+        ],
+        "type": "object"
+      },
+      "ScheduleChangeRequest": {
+        "properties": {
+          "cancelConflictingAppointments": {
+            "type": "boolean"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDay"
+            },
+            "maxItems": 7,
+            "minItems": 0,
+            "type": "array"
+          },
+          "expectedConflicts": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
+          "expectedRevision": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "expectedRevision"
+        ],
+        "type": "object"
+      },
+      "ScheduleDay": {
+        "properties": {
+          "closes": {
+            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          },
+          "dayOfWeek": {
+            "format": "int32",
+            "maximum": 7,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "opens": {
+            "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "closes",
+          "dayOfWeek",
+          "opens"
+        ],
+        "type": "object"
+      },
+      "SchedulePreviewResponse": {
+        "properties": {
+          "conflictCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "conflictsRevision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "conflictCount",
+          "conflictsRevision"
+        ],
+        "type": "object"
+      },
+      "ServiceItemRequest": {
+        "properties": {
+          "category": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          },
+          "durationMinutes": {
+            "exclusiveMinimum": 0,
+            "format": "int32",
+            "maximum": 1440,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          },
+          "price": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "durationMinutes",
+          "name",
+          "price"
+        ],
+        "type": "object"
+      },
+      "ServiceItemResponse": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "category",
+          "durationMinutes",
+          "id",
+          "name",
+          "price"
+        ],
+        "type": "object"
+      },
+      "ShopInfoResponse": {
+        "properties": {
+          "announcement": {
+            "type": "string"
+          },
+          "maxAdvanceDays": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "openingHours": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningHoursResponse"
+            },
+            "type": "array"
+          },
+          "timeZone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "maxAdvanceDays",
+          "openingHours",
+          "timeZone"
+        ],
+        "type": "object"
+      },
+      "SseEmitter": {
+        "properties": {
+          "timeout": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "bearerFormat": "JWT",
+        "description": "Token returned by POST /api/v1/auth/mobile/login (mobile).",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cookieAuth": {
+        "description": "HttpOnly JWT cookie set by POST /api/v1/auth/login (web).",
+        "in": "cookie",
+        "name": "access_token",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "title": "OpenAPI definition",
+    "version": "v0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/appointments": {
+      "get": {
+        "description": "Can be filtered by status, customer name and booking date range, with pagination.",
+        "operationId": "getAllAppointments",
+        "parameters": [
+          {
+            "description": "Filter by status (PENDING, APPROVED, DENIED, CANCELLED, or OVERDUE for past PENDING bookings)",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search by customer name, e-mail or phone (contains, case-insensitive) or by exact public id",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only bookings on or after this date (YYYY-MM-DD, inclusive)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only bookings on or before this date (YYYY-MM-DD, inclusive)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page number (0-indexed)",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentDashboardResponse"
+                }
+              }
+            },
+            "description": "Successfully retrieved paginated appointments"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid filter (for example an unknown status) or pagination parameters"
+          }
+        },
+        "summary": "View a list of scheduled appointments",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      },
+      "post": {
+        "operationId": "createAppointment",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Idempotent replay — the Idempotency-Key already created this booking"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Successfully booked appointment"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request payload, off-grid or past time, too far ahead, too many upcoming bookings, or slot unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Idempotency-Key already used for a different request"
+          }
+        },
+        "security": [],
+        "summary": "Create/Book a new appointment (Guest Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/{id}": {
+      "delete": {
+        "operationId": "deleteAppointment",
+        "parameters": [
+          {
+            "description": "The database ID of the appointment to delete",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Appointment cancelled (or already cancelled)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A declined appointment cannot be cancelled"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment was not found"
+          }
+        },
+        "summary": "Cancel an appointment (soft cancel: the booking is kept with status CANCELLED)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      },
+      "get": {
+        "operationId": "getAppointmentById",
+        "parameters": [
+          {
+            "description": "The database ID of the appointment",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Successfully retrieved appointment"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment was not found"
+          }
+        },
+        "summary": "Get an appointment by its ID",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      },
+      "put": {
+        "operationId": "updateAppointmentStatus",
+        "parameters": [
+          {
+            "description": "The database ID of the appointment to update",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppointmentUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Successfully updated appointment status"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request payload provided"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment was not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Transition not allowed, booking cannot be approved (no barber, past, slot taken), or concurrent modification"
+          }
+        },
+        "summary": "Approve or Deny an appointment status (Owner Admin Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/events": {
+      "get": {
+        "operationId": "streamAppointmentEvents",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseEmitter"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Subscribe to administrator appointment update events",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/busy-slots": {
+      "get": {
+        "operationId": "getBusySlots",
+        "parameters": [
+          {
+            "description": "Barber name",
+            "in": "query",
+            "name": "barberName",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Booking date (YYYY-MM-DD)",
+            "in": "query",
+            "name": "bookingDate",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional service name: slots where that service would overlap a later booking or run past closing time are also reported as busy",
+            "in": "query",
+            "name": "serviceType",
+            "required": false,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 0,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of busy time slots returned"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown barber or invalid date"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Availability temporarily cannot be computed (database busy); retry shortly"
+          }
+        },
+        "security": [],
+        "summary": "Get a list of busy time slots for a specific barber on a specific date (Guest Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/calendar/{publicId}": {
+      "post": {
+        "operationId": "guestCalendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarExportResponse"
+                }
+              }
+            },
+            "description": "Calendar content and suggested .ics filename"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid email"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or verification failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Declined or cancelled booking"
+          }
+        },
+        "security": [],
+        "summary": "Export a guest appointment as an iCalendar file after email verification",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/cancel/{publicId}": {
+      "put": {
+        "operationId": "publicCancelAppointment",
+        "parameters": [
+          {
+            "description": "The public UUID of the appointment",
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Appointment cancelled (or already cancelled)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid or mismatched email, declined booking, or booking already started"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment with given public ID not found"
+          }
+        },
+        "security": [],
+        "summary": "Cancel an appointment securely as a guest by verifying the booking email (Guest Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/reschedule/{publicId}": {
+      "put": {
+        "operationId": "guestReschedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestRescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Appointment moved; approval is pending again"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid slot or outside booking window"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or verification failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking cannot move, slot unavailable, or concurrent change"
+          }
+        },
+        "security": [],
+        "summary": "Reschedule a guest booking after email verification (same barber and service)",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/reschedule/{publicId}/availability": {
+      "post": {
+        "operationId": "guestRescheduleAvailability",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleAvailabilityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Start times the booking cannot move to"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid email or date"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or verification failed"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking cannot be rescheduled"
+          }
+        },
+        "security": [],
+        "summary": "Busy start times of a day for moving a guest booking, after email verification (its own barber and booked length; the booking itself does not count)",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/shop": {
+      "get": {
+        "operationId": "getShopInfo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopInfoResponse"
+                }
+              }
+            },
+            "description": "Shop time zone, booking window and opening hours returned"
+          }
+        },
+        "security": [],
+        "summary": "Get the shop's time zone, booking window and opening hours, which decide what is bookable (Guest Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/auth/csrf": {
+      "get": {
+        "operationId": "csrf",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfToken"
+                }
+              }
+            },
+            "description": "CSRF token returned (also set in XSRF-TOKEN cookie)"
+          }
+        },
+        "security": [],
+        "summary": "Get CSRF token for authenticated state-changing requests",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "authenticateUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Login successful — JWT set in HttpOnly cookie"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid login payload"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid username or password"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many failed login attempts"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication service temporarily unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before retrying",
+                "schema": {
+                  "example": 1,
+                  "type": "integer"
+                },
+                "style": "simple"
+              }
+            }
+          }
+        },
+        "security": [],
+        "summary": "Authenticate user and issue an HttpOnly JWT cookie",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "refresh_token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "JWT cookie cleared — session ended"
+          }
+        },
+        "security": [],
+        "summary": "Clear the HttpOnly JWT cookie",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "currentUser",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Authenticated user's role returned"
+          },
+          "401": {
+            "description": "No valid cookie or bearer token present"
+          }
+        },
+        "summary": "Return the currently authenticated principal's role",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/mobile/login": {
+      "post": {
+        "operationId": "authenticateMobileUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileLoginResponse"
+                }
+              }
+            },
+            "description": "Login successful — bearer token returned"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid login payload"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid username or password"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too many failed login attempts"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication service failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authentication service temporarily unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before retrying",
+                "schema": {
+                  "example": 1,
+                  "type": "integer"
+                },
+                "style": "simple"
+              }
+            }
+          }
+        },
+        "security": [],
+        "summary": "Authenticate a native client and issue a bearer token",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/mobile/refresh": {
+      "post": {
+        "operationId": "refreshMobile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileLoginResponse"
+                }
+              }
+            },
+            "description": "Session renewed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid refresh payload"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Session expired or revoked"
+          }
+        },
+        "security": [],
+        "summary": "Rotate a native client's one-use refresh credential",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "refresh_token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Session renewed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Session expired or revoked"
+          },
+          "403": {
+            "description": "CSRF token missing or invalid"
+          }
+        },
+        "security": [],
+        "summary": "Rotate the browser session credential (requires CSRF)",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "registerUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterResponse"
+                }
+              }
+            },
+            "description": "Account created successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Email already registered or invalid input"
+          }
+        },
+        "security": [],
+        "summary": "Register a new customer account",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/barbers": {
+      "get": {
+        "operationId": "getAllBarbers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PublicBarberResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of all barbers returned"
+          }
+        },
+        "security": [],
+        "summary": "Get all barbers",
+        "tags": [
+          "Barber Management"
+        ]
+      },
+      "post": {
+        "operationId": "createBarber",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarberResponse"
+                }
+              }
+            },
+            "description": "Barber created successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid barber data"
+          }
+        },
+        "summary": "Add a new barber",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/schedule": {
+      "get": {
+        "operationId": "get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarberScheduleResponse"
+                }
+              }
+            },
+            "description": "Weekly schedule returned"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          }
+        },
+        "summary": "Get a barber's weekly schedule",
+        "tags": [
+          "barber-schedule-controller"
+        ]
+      },
+      "put": {
+        "operationId": "update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarberScheduleResponse"
+                }
+              }
+            },
+            "description": "Weekly schedule updated"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid schedule"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Schedule revision changed or conflicting bookings not confirmed"
+          }
+        },
+        "summary": "Update a barber's weekly schedule",
+        "tags": [
+          "barber-schedule-controller"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/schedule/preview": {
+      "post": {
+        "operationId": "preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulePreviewResponse"
+                }
+              }
+            },
+            "description": "Conflict preview returned"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid schedule"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Schedule revision changed"
+          }
+        },
+        "summary": "Preview booking conflicts for a weekly schedule change",
+        "tags": [
+          "barber-schedule-controller"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/time-off": {
+      "get": {
+        "operationId": "getTimeOff",
+        "parameters": [
+          {
+            "description": "Barber database ID",
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BarberTimeOffResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of time-off periods returned"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          }
+        },
+        "summary": "Get time-off for a barber",
+        "tags": [
+          "Barber Management"
+        ]
+      },
+      "post": {
+        "operationId": "addTimeOff",
+        "parameters": [
+          {
+            "description": "Barber database ID",
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarberTimeOffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarberTimeOffResponse"
+                }
+              }
+            },
+            "description": "Time-off period created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid time-off data"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          }
+        },
+        "summary": "Add time-off for a barber",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/barbers/admin": {
+      "get": {
+        "operationId": "getAdminBarbers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BarberResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of all barbers returned"
+          }
+        },
+        "summary": "Get all barbers with administrative contact details",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "operationId": "getAllServices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceItemResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of all services returned"
+          }
+        },
+        "security": [],
+        "summary": "Get all services (Public Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      },
+      "post": {
+        "operationId": "createService",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceItemResponse"
+                }
+              }
+            },
+            "description": "Service created successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid service data"
+          }
+        },
+        "summary": "Create a new service (Admin Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/{id}": {
+      "delete": {
+        "operationId": "deleteService",
+        "parameters": [
+          {
+            "description": "Service database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Service deleted successfully"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service not found"
+          }
+        },
+        "summary": "Delete a service (Admin Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      },
+      "get": {
+        "operationId": "getServiceById",
+        "parameters": [
+          {
+            "description": "Service database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceItemResponse"
+                }
+              }
+            },
+            "description": "Service found and returned"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service not found"
+          }
+        },
+        "security": [],
+        "summary": "Get a specific service by ID",
+        "tags": [
+          "Service Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "updateService",
+        "parameters": [
+          {
+            "description": "Service database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceItemResponse"
+                }
+              }
+            },
+            "description": "Service updated successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid service data"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service not found"
+          }
+        },
+        "summary": "Update a service (Admin Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/{id}/restore": {
+      "post": {
+        "operationId": "restoreService",
+        "parameters": [
+          {
+            "description": "Service database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceItemResponse"
+                }
+              }
+            },
+            "description": "Service is active again"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service not found"
+          }
+        },
+        "summary": "Restore a retired service (Admin Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/announcement": {
+      "put": {
+        "operationId": "updateAnnouncement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnouncementResponse"
+                }
+              }
+            },
+            "description": "Announcement saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Message longer than 120 characters"
+          }
+        },
+        "summary": "Set the landing pages' announcement; a blank message turns it off (Admin Access)",
+        "tags": [
+          "Shop Announcement"
+        ]
+      }
+    },
+    "/api/v1/catalog/products": {
+      "get": {
+        "operationId": "listProducts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RetailProductResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Products in the shop's order"
+          }
+        },
+        "security": [],
+        "summary": "Get the retail products (Public Access)",
+        "tags": [
+          "Retail Products"
+        ]
+      },
+      "post": {
+        "operationId": "createProduct",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetailProductRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetailProductResponse"
+                }
+              }
+            },
+            "description": "Product created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid product data"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A product with that name exists"
+          }
+        },
+        "summary": "Create a retail product (Admin Access)",
+        "tags": [
+          "Retail Products"
+        ]
+      }
+    },
+    "/api/v1/catalog/products/{id}": {
+      "delete": {
+        "operationId": "deleteProduct",
+        "parameters": [
+          {
+            "description": "Product database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Product deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Product not found"
+          }
+        },
+        "summary": "Delete a retail product (Admin Access)",
+        "tags": [
+          "Retail Products"
+        ]
+      },
+      "put": {
+        "operationId": "updateProduct",
+        "parameters": [
+          {
+            "description": "Product database ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetailProductRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetailProductResponse"
+                }
+              }
+            },
+            "description": "Product updated"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid product data"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Product not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A product with that name exists"
+          }
+        },
+        "summary": "Update a retail product (Admin Access)",
+        "tags": [
+          "Retail Products"
+        ]
+      }
+    },
+    "/api/v1/catalog/retired": {
+      "get": {
+        "description": "Services that still have appointments were retired instead of deleted. They are not bookable and are not in the public list until restored.",
+        "operationId": "getRetiredServices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceItemResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of retired services returned"
+          }
+        },
+        "summary": "Get the retired services (Admin Access)",
+        "tags": [
+          "Service Catalog"
+        ]
+      }
+    },
+    "/api/v1/customer/appointments": {
+      "get": {
+        "operationId": "getMyAppointments",
+        "parameters": [
+          {
+            "description": "Page number (0-indexed)",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Page size",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedModelAppointmentResponse"
+                }
+              }
+            },
+            "description": "Paginated appointments returned"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pagination parameters"
+          },
+          "401": {
+            "description": "Not authenticated"
+          }
+        },
+        "summary": "Get all appointments for the logged-in customer",
+        "tags": [
+          "Customer Dashboard"
+        ]
+      }
+    },
+    "/api/v1/customer/appointments/{publicId}": {
+      "delete": {
+        "operationId": "cancelMyAppointment",
+        "parameters": [
+          {
+            "description": "Appointment public UUID",
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Appointment cancelled (or already cancelled)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Declined booking, or booking already started"
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment not found or not owned by user"
+          }
+        },
+        "summary": "Cancel my appointment",
+        "tags": [
+          "Customer Dashboard"
+        ]
+      }
+    },
+    "/api/v1/customer/appointments/{publicId}/availability": {
+      "get": {
+        "operationId": "customerRescheduleAvailability",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bookingDate",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Start times the booking cannot move to"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid date"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or not owned by user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking cannot be rescheduled"
+          }
+        },
+        "summary": "Busy start times of a day for moving my booking (its own barber and booked length; the booking itself does not count)",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/customer/appointments/{publicId}/calendar": {
+      "get": {
+        "operationId": "customerCalendar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarExportResponse"
+                }
+              }
+            },
+            "description": "Calendar content and suggested .ics filename"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or not owned by user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Declined or cancelled booking"
+          }
+        },
+        "summary": "Export my appointment as an iCalendar file",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/customer/appointments/{publicId}/reschedule": {
+      "put": {
+        "operationId": "customerReschedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentResponse"
+                }
+              }
+            },
+            "description": "Appointment moved; approval is pending again"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid slot or outside booking window"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking not found or not owned by user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking cannot move, slot unavailable, or concurrent change"
+          }
+        },
+        "summary": "Reschedule my booking (same barber and service)",
+        "tags": [
+          "appointment-self-service-controller"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "getNotifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotificationOutboxResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of notifications returned (newest first, capped at top 100)"
+          }
+        },
+        "summary": "Get all notifications (Admin Only)",
+        "tags": [
+          "Notification Outbox"
+        ]
+      }
+    },
+    "/api/v1/reviews/public/{publicId}": {
+      "post": {
+        "operationId": "submitReview",
+        "parameters": [
+          {
+            "description": "Public UUID of the completed appointment",
+            "in": "path",
+            "name": "publicId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Review submitted successfully"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid review data, appointment not completed, or duplicate review"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Appointment with given public ID not found"
+          }
+        },
+        "security": [],
+        "summary": "Submit a review for a completed appointment",
+        "tags": [
+          "Client Reviews"
+        ]
+      }
+    },
+    "/api/v1/reviews/public/barber-ratings": {
+      "get": {
+        "operationId": "getBarberRatings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BarberRatingResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Aggregated barber ratings returned"
+          }
+        },
+        "security": [],
+        "summary": "Get aggregated ratings for all barbers",
+        "tags": [
+          "Client Reviews"
+        ]
+      }
+    },
+    "/api/v1/telemetry": {
+      "post": {
+        "operationId": "record",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientTelemetryEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Measurement recorded"
+          },
+          "400": {
+            "description": "Malformed or disallowed telemetry payload"
+          },
+          "413": {
+            "description": "Telemetry payload exceeds 1024 bytes"
+          }
+        },
+        "security": [],
+        "summary": "Record one anonymous, allowlisted client measurement",
+        "tags": [
+          "client-telemetry-controller"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "cookieAuth": []
+    },
+    {
+      "bearerAuth": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "Generated server url",
+      "url": "http://localhost:8080"
+    }
+  ],
+  "tags": [
+    {
+      "description": "Endpoints for logged-in customers",
+      "name": "Customer Dashboard"
+    },
+    {
+      "description": "Operations for managing shop services and pricing",
+      "name": "Service Catalog"
+    },
+    {
+      "description": "View history of sent SMS/Emails",
+      "name": "Notification Outbox"
+    },
+    {
+      "description": "Endpoints for user authentication",
+      "name": "Authentication Portal"
+    },
+    {
+      "description": "Operations for booking and approving appointments",
+      "name": "Barber Appointment Management System"
+    },
+    {
+      "description": "The promo strip at the top of the landing pages",
+      "name": "Shop Announcement"
+    },
+    {
+      "description": "Operations for managing barbers, schedules, and time-off",
+      "name": "Barber Management"
+    },
+    {
+      "description": "Products the shop sells over the counter (display only)",
+      "name": "Retail Products"
+    },
+    {
+      "description": "Public review submissions and rating aggregates",
+      "name": "Client Reviews"
+    }
+  ]
+}

@@ -38,7 +38,7 @@ function findProblems(appJson) {
   ) {
     return [
       `expo.extra.eas.projectId is still the placeholder "${projectId}". ` +
-        'Run `eas init` (or copy the project ID from expo.dev) and commit the real value to mobile/app.json.',
+        'Run `eas init` (or copy the project ID from expo.dev) and commit the real value to app.json.',
     ];
   }
   return [];

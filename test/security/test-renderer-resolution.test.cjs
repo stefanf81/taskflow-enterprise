@@ -15,7 +15,7 @@ test('React Native Testing Library and the app resolve the same test renderer', 
 });
 
 test('component tests use the test renderer pinned for the hoisted library', () => {
-  const { devDependencies } = require('../../../package.json');
+  const { devDependencies } = require('../../package.json');
   assert.equal(
     libraryRequire('test-renderer/package.json').version,
     devDependencies['test-renderer'],

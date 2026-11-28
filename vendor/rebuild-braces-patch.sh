@@ -4,14 +4,14 @@
 # checked-in backport of upstream PR #72 (CVE-2026-93687 / GHSA-vfj7-8cjw-p6xm).
 #
 # The vendored tarball is consumed by the root package.json "overrides"
-# (braces -> file:mobile/vendor/braces-3.0.3-patched.tgz) so the fix applies to every
+# (braces -> file:vendor/braces-3.0.3-patched.tgz) so the fix applies to every
 # install, including `npm ci --ignore-scripts`, without forcing the npm
 # patchedDependencies lockfileVersion 4 that Renovate cannot parse.
 #
 # Usage: ./rebuild-braces-patch.sh
 #
 # Regenerate this artifact when braces releases a fixed version; at that point
-# drop the override entirely (see mobile/README.md).
+# drop the override entirely (see README.md).
 
 set -euo pipefail
 
@@ -63,5 +63,5 @@ echo "Wrote ${OUT_FILE}"
 echo
 echo "NOTE: the rebuilt tarball has new bytes, so the integrity recorded in"
 echo "The root package-lock.json is now stale. From the repository root run:"
-echo "  npm install && npm ci && npm test --workspace mobile"
+echo "  npm install && npm ci && npm test"
 echo "then commit the tarball together with the lockfile."

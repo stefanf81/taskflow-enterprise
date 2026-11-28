@@ -4,7 +4,7 @@
 # checked-in backport stream-json-1.9.1.patch (GHSA-mjw6-4jj6-33hc, GHSA-528h-pc64-c93x).
 #
 # The vendored tarball is consumed by the root package.json "overrides"
-# (stream-json -> file:mobile/vendor/stream-json-1.9.1-patched.tgz) so the fix applies to every
+# (stream-json -> file:vendor/stream-json-1.9.1-patched.tgz) so the fix applies to every
 # install, including `npm ci --ignore-scripts`, without forcing the npm
 # patchedDependencies lockfileVersion 4 that Renovate cannot parse.
 #
@@ -61,5 +61,5 @@ echo "Wrote ${OUT_FILE}"
 echo
 echo "NOTE: the rebuilt tarball has new bytes, so the integrity recorded in"
 echo "the root package-lock.json is now stale. From the repository root run:"
-echo "  npm install && npm ci && npm test --workspace mobile"
+echo "  npm install && npm ci && npm test"
 echo "then commit the tarball together with the lockfile."

@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+/**
+ * Keeps the vendored upstream contract in step with stefanf81/taskflow-enterprise, the source of
+ * truth for the API (api/openapi.json), the shared packages (@taskflow/schemas, @taskflow/domain,
+ * @taskflow/theme) and the web features this app ports. upstream.json pins the commit.
+ *
+ * Usage:
+ *   node scripts/sync-upstream.mjs [--ref <sha|branch>] [--image <tag>]   refresh the copies
+ *   node scripts/sync-upstream.mjs --check                                verify the copies
+ *   node scripts/sync-upstream.mjs --status [--fail-on-drift]             compare with upstream
+ *
+ * Sync (default) fetches `--ref` (default: upstream.json `trackedBranch`), replaces every
+ * `vendored` path with upstream's bytes and pins the resolved commit. `--image <tag>` also
+ * re-pins the E2E backend image to that tag's current digest and revision (GHCR, anonymous for a
+ * public package; GHCR_TOKEN for a private one). The generated API types live in the vendored
+ * shared/schemas/src/generated/, so nothing is regenerated here: upstream generates them.
+ *
+ * --check fails when a vendored file differs from upstream at the pinned commit (an edit made
+ * here instead of upstream), when a web path in src/component-map.json does not exist upstream,
+ * or when the pinned backend image was built from a commit whose api/openapi.json differs.
+ *
+ * --status lists what changed upstream since the pin: vendored files (a contract or rule change
+ * to sync) and the web files the component map names (a feature change to port). With
+ * --fail-on-drift it exits 1 when anything moved. Writes a Markdown summary to
+ * $GITHUB_STEP_SUMMARY when set.
+ *
+ * Options: --upstream-dir <git checkout> uses an existing clone (it must contain the commits)
+ * instead of a temporary partial clone; UPSTREAM_URL overrides the clone URL.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CONFIG = path.join(ROOT, 'upstream.json');
+const require = createRequire(import.meta.url);
+const { checkComponentMap, upstreamPaths } = require('./check-component-map.js');
+
+const SHA = /^[0-9a-f]{40}$/;
+
+function parseArgs(argv) {
+  const args = { mode: 'sync', ref: undefined, image: undefined, upstreamDir: undefined, failOnDrift: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--check') args.mode = 'check';
+    else if (arg === '--status') args.mode = 'status';
+    else if (arg === '--fail-on-drift') args.failOnDrift = true;
+    else if (arg === '--ref') args.ref = argv[++i];
+    else if (arg === '--image') args.image = argv[++i];
+    else if (arg === '--upstream-dir') args.upstreamDir = path.resolve(argv[++i]);
+    else if (arg === '--help' || arg === '-h') args.mode = 'help';
+    else throw new Error(`unknown argument ${arg}`);
+  }
+  return args;
+}
+
+const readConfig = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+const writeConfig = (config) => fs.writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
+
+function git(cwd, args, options = {}) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: options.encoding ?? 'utf8',
+    maxBuffer: 512 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', options.quiet ? 'ignore' : 'inherit'],
+  });
+}
+
+/** A git repository holding the upstream commits: the given checkout or a blob-less temp clone. */
+class Upstream {
+  constructor(config, upstreamDir) {
+    this.url = process.env.UPSTREAM_URL || `https://github.com/${config.repository}.git`;
+    this.temp = !upstreamDir;
+    this.dir = upstreamDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'taskflow-upstream-'));
+    if (this.temp) {
+      git(this.dir, ['init', '-q']);
+      git(this.dir, ['remote', 'add', 'origin', this.url]);
+    }
+  }
+
+  /** Makes `ref` (a SHA or branch) available and returns its commit SHA. */
+  resolve(ref) {
+    // A commit already in a given checkout is used as is; a branch is always fetched, because a
+    // local branch or remote-tracking ref can be stale.
+    if (!this.temp && SHA.test(ref)) {
+      const local = this.tryRevParse(ref);
+      if (local) return local;
+    }
+    // Blob-less and shallow: trees only; git archive/diff fetch the blobs they need lazily.
+    git(this.dir, ['fetch', '-q', '--depth=1', '--filter=blob:none', this.url, ref]);
+    return git(this.dir, ['rev-parse', 'FETCH_HEAD^{commit}']).trim();
+  }
+
+  tryRevParse(ref) {
+    try {
+      return git(this.dir, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { quiet: true }).trim();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Extracts `paths` at `sha` into a fresh directory; paths missing upstream are skipped. */
+  extract(sha, paths) {
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'taskflow-upstream-files-'));
+    const present = paths.filter((p) => this.exists(sha, p));
+    if (present.length > 0) {
+      const tar = git(this.dir, ['archive', '--format=tar', sha, '--', ...present], { encoding: 'buffer' });
+      execFileSync('tar', ['-x', '-C', out], { input: tar });
+    }
+    return out;
+  }
+
+  exists(sha, file) {
+    try {
+      git(this.dir, ['cat-file', '-e', `${sha}:${file}`], { quiet: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  changed(from, to, paths) {
+    if (paths.length === 0 || from === to) return [];
+    const out = git(this.dir, ['diff', '--no-renames', '--name-status', from, to, '--', ...paths]);
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [status, file] = line.split('\t');
+        return { status, file };
+      });
+  }
+
+  dispose() {
+    if (this.temp) fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+/** Every file under `rel` (a file or directory) relative to `base`. */
+function listFiles(base, rel) {
+  const abs = path.join(base, rel);
+  if (!fs.existsSync(abs)) return [];
+  if (fs.statSync(abs).isFile()) return [rel];
+  return fs
+    .readdirSync(abs, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(base, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .filter((file) => !file.split('/').includes('node_modules'));
+}
+
+function compareTrees(expectedBase, actualBase, paths) {
+  const problems = [];
+  for (const rel of paths) {
+    const expected = new Set(listFiles(expectedBase, rel));
+    const actual = new Set(listFiles(actualBase, rel));
+    if (expected.size === 0) problems.push(`${rel}: not in upstream`);
+    for (const file of expected) {
+      if (!actual.has(file)) problems.push(`${file}: missing here`);
+      else if (!fs.readFileSync(path.join(expectedBase, file)).equals(fs.readFileSync(path.join(actualBase, file)))) {
+        problems.push(`${file}: differs from upstream`);
+      }
+    }
+    for (const file of actual) if (!expected.has(file)) problems.push(`${file}: not in upstream`);
+  }
+  return problems;
+}
+
+async function resolveImage(image, tag) {
+  const [registry, ...rest] = image.split('/');
+  const name = rest.join('/');
+  if (registry !== 'ghcr.io') throw new Error(`only ghcr.io images are supported, got ${image}`);
+  const token =
+    process.env.GHCR_TOKEN ??
+    (await (await fetch(`https://ghcr.io/token?scope=repository:${name}:pull`)).json()).token;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json',
+  };
+  const get = async (ref) => {
+    const res = await fetch(`https://ghcr.io/v2/${name}/manifests/${ref}`, { headers });
+    if (!res.ok) throw new Error(`GHCR ${image}:${ref}: HTTP ${res.status}`);
+    return { digest: res.headers.get('docker-content-digest'), body: await res.json() };
+  };
+  const index = await get(tag);
+  const amd64 = index.body.manifests
+    ? (await get(index.body.manifests.find((m) => m.platform?.os === 'linux' && m.platform?.architecture === 'amd64').digest)).body
+    : index.body;
+  const config = await (
+    await fetch(`https://ghcr.io/v2/${name}/blobs/${amd64.config.digest}`, { headers: { Authorization: headers.Authorization } })
+  ).json();
+  const revision = config.config?.Labels?.['org.opencontainers.image.revision'];
+  if (!SHA.test(revision ?? '')) throw new Error(`${image}:${tag} has no org.opencontainers.image.revision label`);
+  return { digest: index.digest, revision };
+}
+
+function summary(lines) {
+  const text = `${lines.join('\n')}\n`;
+  process.stdout.write(text);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+}
+
+async function sync(config, upstream, args) {
+  const target = upstream.resolve(args.ref ?? config.trackedBranch);
+  const extracted = upstream.extract(target, config.vendored);
+  const before = compareTrees(extracted, ROOT, config.vendored);
+  for (const rel of config.vendored) {
+    fs.rmSync(path.join(ROOT, rel), { recursive: true, force: true });
+    const source = path.join(extracted, rel);
+    if (fs.existsSync(source)) fs.cpSync(source, path.join(ROOT, rel), { recursive: true });
+    else console.warn(`warning: ${rel} no longer exists upstream; remove it from upstream.json`);
+  }
+  fs.rmSync(extracted, { recursive: true, force: true });
+  const previous = config.ref;
+  config.ref = target;
+  if (args.image) {
+    const { digest, revision } = await resolveImage(config.backendImage.image, args.image);
+    Object.assign(config.backendImage, { tag: args.image, digest, revision });
+  }
+  writeConfig(config);
+
+  console.log(`Pinned ${config.repository}@${target} (was ${previous}).`);
+  console.log(before.length === 0 ? 'Vendored files unchanged.' : `Updated:\n  ${before.join('\n  ')}`);
+  const web = upstream.changed(previous, target, upstreamPaths());
+  if (web.length > 0) {
+    console.log(`Web files in the component map changed upstream (port them, see the port-from-web skill):`);
+    for (const { status, file } of web) console.log(`  ${status} ${file}`);
+  }
+  const imageDrift = imageContractDrift(config, upstream);
+  if (imageDrift) console.warn(`warning: ${imageDrift}`);
+  console.log('Next: npm ci, npm run lint:all, npm test, then commit upstream.json with the copies.');
+}
+
+function imageContractDrift(config, upstream) {
+  const { revision, image, digest } = config.backendImage;
+  upstream.resolve(revision);
+  const diff = upstream.changed(revision, config.ref, ['api/openapi.json']);
+  return diff.length > 0
+    ? `${image}@${digest} was built from ${revision}, whose api/openapi.json differs from the pinned ` +
+        `${config.ref}; publish a newer image upstream and re-pin with --image <tag>.`
+    : null;
+}
+
+function check(config, upstream) {
+  const pinned = upstream.resolve(config.ref);
+  if (pinned !== config.ref) throw new Error(`upstream.json ref ${config.ref} resolved to ${pinned}`);
+  const extracted = upstream.extract(pinned, [...config.vendored, ...upstreamPaths()]);
+  const problems = compareTrees(extracted, ROOT, config.vendored);
+  problems.push(...checkComponentMap({ upstreamDir: extracted }).problems);
+  fs.rmSync(extracted, { recursive: true, force: true });
+  const imageDrift = imageContractDrift(config, upstream);
+  if (imageDrift) problems.push(imageDrift);
+  if (problems.length > 0) {
+    for (const line of problems) console.error(line);
+    console.error(
+      `${problems.length} problem(s). Vendored files are read-only copies of ${config.repository}@${pinned}: ` +
+        'make the change upstream, then run `npm run upstream:sync`.',
+    );
+    process.exit(1);
+  }
+  console.log(`Vendored files match ${config.repository}@${pinned} (${config.vendored.length} paths).`);
+}
+
+function status(config, upstream, args) {
+  const pinned = upstream.resolve(config.ref);
+  const head = upstream.resolve(config.trackedBranch);
+  const contract = upstream.changed(pinned, head, config.vendored);
+  const web = upstream.changed(pinned, head, upstreamPaths());
+  const lines = [`### Upstream ${config.repository}`, '', `- Pinned: \`${pinned}\``, `- \`${config.trackedBranch}\`: \`${head}\``];
+  if (contract.length === 0 && web.length === 0) {
+    lines.push('', 'Up to date: nothing this app consumes or ports changed upstream.');
+  }
+  if (contract.length > 0) {
+    lines.push('', '**Vendored contract changed** (run `npm run upstream:sync`):', '');
+    for (const { status: s, file } of contract) lines.push(`- \`${s}\` ${file}`);
+  }
+  if (web.length > 0) {
+    lines.push('', '**Mapped web files changed** (port with the port-from-web skill):', '');
+    for (const { status: s, file } of web) lines.push(`- \`${s}\` ${file}`);
+  }
+  summary(lines);
+  if (args.failOnDrift && contract.length + web.length > 0) process.exit(1);
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.mode === 'help') {
+    console.log(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0]);
+    return;
+  }
+  const config = readConfig();
+  if (!SHA.test(config.ref)) throw new Error('upstream.json ref must be a full commit SHA');
+  const upstream = new Upstream(config, args.upstreamDir);
+  try {
+    if (args.mode === 'check') check(config, upstream);
+    else if (args.mode === 'status') status(config, upstream, args);
+    else await sync(config, upstream, args);
+  } finally {
+    upstream.dispose();
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

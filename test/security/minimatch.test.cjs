@@ -9,7 +9,7 @@ const { test } = require('node:test');
 // The root overrides move minimatch 9/10 to 11.0.5. The 3.x/5.x copies that remain predate the
 // globParts optimizer (no fixed 3.x/5.x release exists), and minimatch 11's CommonJS export is not
 // callable, so their consumers cannot be overridden. This suite keeps that assessment true.
-const repoRoot = path.resolve(__dirname, '../../..');
+const repoRoot = path.resolve(__dirname, '../..');
 const PATCHED = [11, 0, 1];
 const VULNERABLE_CODE = /firstPhasePreProcess|optimizationLevel/;
 

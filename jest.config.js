@@ -17,9 +17,17 @@ module.exports = {
   moduleNameMapper: {
     '^\\.\\./locales/index\\.c?js$': '<rootDir>/metro/empty-zod-locales.js',
   },
-  // test/security holds node:test suites (npm run test:security); Jest 30's default
-  // testMatch now includes .cjs files.
-  testPathIgnorePatterns: ['/node_modules/', '/e2e/', '/test/security/'],
+  // test/security, scripts and .github/scripts hold node:test suites (npm run test:security,
+  // npm run test:scripts); Jest 30's default testMatch now includes .cjs files. shared/ is
+  // vendored from upstream, whose own CI runs its Vitest suites.
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '/e2e/',
+    '/test/security/',
+    '<rootDir>/scripts/',
+    '<rootDir>/.github/',
+    '<rootDir>/shared/',
+  ],
   // The first render in each screen suite loads the whole React Native screen tree
   // (components, icon set) inside that test's own budget. With two workers sharing a
   // CI runner that can exceed Jest's 5 s default and fail the first test of a suite
