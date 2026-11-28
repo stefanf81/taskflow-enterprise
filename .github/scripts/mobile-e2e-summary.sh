@@ -23,6 +23,15 @@ out="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   echo
 } >> "$out"
 
+# Spring's own startup figure: the readiness wait only measures the time spent waiting, which
+# is near zero when the backend booted while the app was building.
+started="$(grep -m1 -oE 'Started [A-Za-z0-9]+ in [0-9.]+ seconds \(process running for [0-9.]+\)' "$backend_log" 2>/dev/null)"
+if [[ -n "$started" ]]; then
+  printf 'Backend startup: `%s`\n\n' "$started" >> "$out"
+else
+  printf 'Backend startup: no "Started … in … seconds" line in %s\n\n' "$backend_log" >> "$out"
+fi
+
 # `%t %m %U %s %D`: microseconds, and the timestamp is the request's END, so a
 # slow request started `duration` earlier (upstream BENCHMARKS §71).
 access_log="$(find "$diagnostics_dir" -name 'access_log.*.log' -type f 2>/dev/null | sort | tail -n 1)"

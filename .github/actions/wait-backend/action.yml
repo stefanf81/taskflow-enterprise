@@ -44,7 +44,10 @@ runs:
           # in ~0 ms and is expected until Tomcat binds. Bounded so a hung
           # connection cannot stall the poll past the deadline.
           if curl -fs --connect-timeout 2 --max-time 3 "$url" > /dev/null; then
-            echo "Backend ready after ${SECONDS}s"
+            # SECONDS counts this step only: the time spent waiting, not the startup time,
+            # which Spring logs itself.
+            echo "Backend ready (waited ${SECONDS}s in this step)"
+            grep -m1 -oE 'Started [A-Za-z0-9]+ in [0-9.]+ seconds \(process running for [0-9.]+\)' "$LOG_FILE" || true
             exit 0
           fi
 
