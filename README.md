@@ -4,7 +4,7 @@ TaskFlow is a barbershop booking platform: customers book a service with a barbe
 approves or denies the booking and manages its barbers, schedules and service catalog.
 
 This repository holds the backend, the web app and the contract both clients share. The React
-Native / Expo mobile app lives in its own repository (for now the `mobile` branch of this one); it
+Native / Expo mobile app lives in its own repository (for now the `claude/mobile` branch of this one); it
 vendors `shared/*` and `api/openapi.json` from here, so this repository is its source of truth
 ([docs/agents/contracts.md](docs/agents/contracts.md)).
 

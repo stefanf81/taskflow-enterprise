@@ -130,13 +130,9 @@ runs:
         if [[ "$IGNORE_SCRIPTS" == "true" ]]; then
           args+=(--ignore-scripts)
         fi
-        # `npm ci` prints `npm warn deprecated` for transitively-pinned
-        # unmaintained packages (glob 6/7/8, rimraf 2/4, inflight, abab,
-        # domexception, whatwg-encoding) pulled in by Jest 29 / jsdom 20. Those majors are deliberately held back, so the
-        # warnings are not actionable in normal installs. Filter only those
-        # lines from stderr; every other warning and error still surfaces.
-        # (The dependency-health audit keeps them - deprecation is signal there.)
-        npm ci "${args[@]}" 2> >(grep --line-buffered -v '^npm warn deprecated' >&2)
+        # Deprecation warnings are not filtered: since the mobile app moved out, the lockfile
+        # holds no deprecated package, so a `npm warn deprecated` line is new and worth seeing.
+        npm ci "${args[@]}"
 
     # `npm ci` installs the lockfile without checking that each package got a version inside its
     # declared range. With hoisting, one workspace's version can silently serve another's tools.

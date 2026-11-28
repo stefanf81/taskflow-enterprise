@@ -193,7 +193,7 @@ To match the clean code patterns of leading Angular repositories, we refactored 
 
 ## 📱 8. Mobile Client (separate repository)
 
-The React Native / Expo app lives in its own repository (for now the `mobile` branch of this one). This repository is
+The React Native / Expo app lives in its own repository (for now the `claude/mobile` branch of this one). This repository is
 its source of truth: the backend serves it and the shared packages define what it may send and expect. What the
 backend provides for it:
 

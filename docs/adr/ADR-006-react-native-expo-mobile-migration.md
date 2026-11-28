@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 
-> **Note (2026-11):** the mobile app has since moved out of `mobile/` into its own repository (for now the `mobile` branch), which vendors `shared/*` and `api/openapi.json` from this one. The decision below is unchanged; the paths describe the app as it was here.
+> **Note (2026-11):** the mobile app has since moved out of `mobile/` into its own repository (for now the `claude/mobile` branch), which vendors `shared/*` and `api/openapi.json` from this one. The decision below is unchanged; the paths describe the app as it was here.
 
 ## Context
 
