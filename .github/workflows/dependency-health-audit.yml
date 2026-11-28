@@ -110,6 +110,22 @@ jobs:
           key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
 
+      # The npm the project declares (package.json packageManager), as the
+      # npm-ci action installs it for CI; the runner image ships an older one.
+      - name: Ensure declared npm version
+        shell: bash
+        run: | # zizmor: ignore[adhoc-packages]
+          set -euo pipefail
+          declared="$(node -p "require('./package.json').packageManager")"
+          want="${declared#npm@}"
+          have="$(npm --version)"
+          if [[ -z "$want" || "$want" == "$declared" ]]; then
+            echo "No npm packageManager pin found; keeping npm $have"
+          elif [[ "$have" != "$want" ]]; then
+            echo "npm $have -> installing npm $want (declared in package.json)"
+            npm install --global "npm@$want"
+          fi
+
       - name: Verify Node and npm
         shell: bash
         run: |
@@ -230,6 +246,12 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
+            // REST API version 2026-03-10: 2022-11-28 (Octokit's default) closes on
+            // 2028-03-10 and GitHub flags every call with a deprecation warning. Its
+            // breaking changes do not touch the issue, label and search calls here.
+            github.hook.before('request', (options) => {
+              options.headers['x-github-api-version'] = '2026-03-10';
+            });
             const fs = require('fs');
             const query = `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "Dependency Dashboard"`;
             const { data } = await github.rest.search.issuesAndPullRequests({
@@ -307,6 +329,12 @@ jobs:
           ISSUE_LABEL: dependency-health
         with:
           script: |
+            // REST API version 2026-03-10: 2022-11-28 (Octokit's default) closes on
+            // 2028-03-10 and GitHub flags every call with a deprecation warning. Its
+            // breaking changes do not touch the issue, label and search calls here.
+            github.hook.before('request', (options) => {
+              options.headers['x-github-api-version'] = '2026-03-10';
+            });
             const fs = require('fs');
 
             const body = fs.readFileSync('issue-body.md', 'utf8');
