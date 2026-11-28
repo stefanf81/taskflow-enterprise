@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { cleanup, render, screen } from '@testing-library/react-native';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../test/mocks/server';
 
@@ -30,7 +31,10 @@ const secureMemory: Map<string, string> = require('expo-secure-store').__memory;
 
 describe('startApp', () => {
   const realCheckAuth = useAuthStore.getState().checkAuth;
-  afterEach(() => {
+  afterEach(async () => {
+    // Unmount first: restoring checkAuth changes its identity, which re-runs RootNavigator's
+    // restore effect against the default handlers (an admin session) on a tree still mounted.
+    await cleanup();
     useAuthStore.setState({ checkAuth: realCheckAuth });
     queryClient.clear();
   });
@@ -59,7 +63,12 @@ describe('startApp', () => {
     useAuthStore.setState({ checkAuth });
 
     startApp();
-    await render(<RootNavigator />);
+    // The provider App.tsx gives the tree: the admin and customer areas query through it.
+    await render(
+      <QueryClientProvider client={queryClient}>
+        <RootNavigator />
+      </QueryClientProvider>,
+    );
     await screen.findByText('CUSTOMER AREA');
 
     expect(checkAuth).toHaveBeenCalledTimes(1);
