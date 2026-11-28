@@ -36,7 +36,9 @@ been built from a commit with the same `api/openapi.json`, or `upstream:check` f
 has not published an image of that commit yet, ask for one (upstream `pushdockerimage.yml`,
 dispatched from `main`) instead of keeping a stale image.
 
-Then reinstall, since a shared package's manifest may have changed:
+Then reinstall. If a vendored `shared/*/package.json` changed (the sync output says so), `npm ci`
+refuses the now-stale lockfile: run `npm install` once, which updates `package-lock.json` to match,
+check it with `npm run check:dependency-tree`, and commit the lockfile with the copies. Otherwise:
 
 ```bash
 npm ci

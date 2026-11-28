@@ -2,7 +2,11 @@ name: React Native CI
 
 on:
   push:
-    branches: [main]
+    # mobile / claude/mobile: interim, while the app is still a branch of
+    # stefanf81/taskflow-enterprise. Only the default branch fires schedules
+    # and manual runs there, so a push is this branch's only trigger. Drop
+    # them once the app is its own repository (docs/agents/ci.md).
+    branches: [main, mobile, claude/mobile]
   # Unfiltered: the branch ruleset requires the "Mobile JavaScript", "Android
   # build and test", and "iOS simulator build" contexts on every pull request,
   # and a path filter would leave them "Expected" forever on docs-only pull

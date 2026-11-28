@@ -2,8 +2,14 @@ name: Secret Scanning (Gitleaks)
 
 on:
   push:
+    # mobile / claude/mobile: interim, while the app is still a branch of
+    # stefanf81/taskflow-enterprise. Only the default branch fires schedules
+    # and manual runs there, so a push is this branch's only trigger. Drop
+    # them once the app is its own repository (docs/agents/ci.md).
     branches:
       - main
+      - mobile
+      - claude/mobile
 
   pull_request:
     branches:

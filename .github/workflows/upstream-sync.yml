@@ -8,7 +8,7 @@ name: Upstream Sync
 #   to upstream at the pinned commit (an edit made here instead of upstream
 #   fails), the web paths in src/component-map.json must exist there, and the
 #   pinned E2E backend image must serve the same api/openapi.json.
-# - Weekly (and on demand): report what changed upstream since the pin, both
+# - Weekly, on demand and on interim-branch pushes: report what changed upstream since the pin, both
 #   contract files to sync and mapped web files to port, and fail when the pin
 #   is behind, so the drift is visible in the Actions tab.
 #
@@ -16,7 +16,11 @@ name: Upstream Sync
 # ruleset), so it runs unfiltered.
 on:
   push:
-    branches: [main]
+    # mobile / claude/mobile: interim, while the app is still a branch of
+    # stefanf81/taskflow-enterprise. Only the default branch fires schedules
+    # and manual runs there, so a push is this branch's only trigger. Drop
+    # them once the app is its own repository (docs/agents/ci.md).
+    branches: [main, mobile, claude/mobile]
   pull_request:
     branches: [main]
   schedule:
@@ -59,7 +63,10 @@ jobs:
 
   drift:
     name: Upstream drift
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Also on a push to the interim branches (see `on.push`), which get no schedule.
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
 

@@ -44,14 +44,26 @@ const SHA = /^[0-9a-f]{40}$/;
 
 function parseArgs(argv) {
   const args = { mode: 'sync', ref: undefined, image: undefined, upstreamDir: undefined, failOnDrift: false };
+  // A flag's value must be present and must not be the next flag: `--ref` with its value forgotten
+  // would otherwise quietly pin trackedBranch instead of the commit that was meant.
+  const value = (i, flag) => {
+    const v = argv[i];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return v;
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--check') args.mode = 'check';
     else if (arg === '--status') args.mode = 'status';
     else if (arg === '--fail-on-drift') args.failOnDrift = true;
-    else if (arg === '--ref') args.ref = argv[++i];
-    else if (arg === '--image') args.image = argv[++i];
-    else if (arg === '--upstream-dir') args.upstreamDir = path.resolve(argv[++i]);
+    else if (arg === '--ref') {
+      args.ref = value(++i, arg);
+      // git fetch cannot resolve an abbreviated SHA on the remote: take a full SHA or a branch.
+      if (/^[0-9a-f]{4,39}$/.test(args.ref)) {
+        throw new Error(`--ref ${args.ref} looks like a short SHA; pass the full 40-character SHA or a branch`);
+      }
+    } else if (arg === '--image') args.image = value(++i, arg);
+    else if (arg === '--upstream-dir') args.upstreamDir = path.resolve(value(++i, arg));
     else if (arg === '--help' || arg === '-h') args.mode = 'help';
     else throw new Error(`unknown argument ${arg}`);
   }
@@ -200,17 +212,28 @@ async function resolveImage(image, tag) {
   const [registry, ...rest] = image.split('/');
   const name = rest.join('/');
   if (registry !== 'ghcr.io') throw new Error(`only ghcr.io images are supported, got ${image}`);
+  const fetchOk = async (url, options, what) => {
+    const res = await fetch(url, options);
+    if (!res.ok) throw new Error(`GHCR ${what}: HTTP ${res.status}`);
+    return res;
+  };
+  // The registry API takes a registry token, never a PAT: exchange GHCR_TOKEN (a PAT with
+  // read:packages, for a private package) at /token as `docker login` does, or ask anonymously.
   // `||`, not `??`: an unset CI secret expands to an empty string, which must fall back too.
-  const token =
-    process.env.GHCR_TOKEN ||
-    (await (await fetch(`https://ghcr.io/token?scope=repository:${name}:pull`)).json()).token;
+  const pat = process.env.GHCR_TOKEN || '';
+  const tokenRes = await fetchOk(
+    `https://ghcr.io/token?scope=repository:${name}:pull&service=ghcr.io`,
+    pat ? { headers: { Authorization: `Basic ${Buffer.from(`token:${pat}`).toString('base64')}` } } : {},
+    `token for ${image}${pat ? ' (GHCR_TOKEN)' : ' (anonymous)'}`,
+  );
+  const token = (await tokenRes.json()).token;
+  if (!token) throw new Error(`GHCR returned no token for ${image}`);
   const headers = {
     Authorization: `Bearer ${token}`,
     Accept: 'application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json',
   };
   const get = async (ref) => {
-    const res = await fetch(`https://ghcr.io/v2/${name}/manifests/${ref}`, { headers });
-    if (!res.ok) throw new Error(`GHCR ${image}:${ref}: HTTP ${res.status}`);
+    const res = await fetchOk(`https://ghcr.io/v2/${name}/manifests/${ref}`, { headers }, `${image}:${ref}`);
     return { digest: res.headers.get('docker-content-digest'), body: await res.json() };
   };
   const index = await get(tag);
@@ -221,7 +244,11 @@ async function resolveImage(image, tag) {
     amd64 = (await get(entry.digest)).body;
   }
   const config = await (
-    await fetch(`https://ghcr.io/v2/${name}/blobs/${amd64.config.digest}`, { headers: { Authorization: headers.Authorization } })
+    await fetchOk(
+      `https://ghcr.io/v2/${name}/blobs/${amd64.config.digest}`,
+      { headers: { Authorization: headers.Authorization } },
+      `${image} config blob ${amd64.config.digest}`,
+    )
   ).json();
   const revision = config.config?.Labels?.['org.opencontainers.image.revision'];
   if (!SHA.test(revision ?? '')) throw new Error(`${image}:${tag} has no org.opencontainers.image.revision label`);
@@ -271,7 +298,15 @@ async function sync(config, upstream, args) {
     for (const { status, file } of web) console.log(`  ${status} ${file}`);
   }
   if (imageDrift) console.warn(`warning: ${imageDrift}`);
-  console.log('Next: npm ci, npm run lint:all, npm test, then commit upstream.json with the copies.');
+  // `npm ci` refuses a lockfile that no longer matches a workspace manifest, so a changed
+  // shared/*/package.json needs `npm install` (which updates package-lock.json) first.
+  const manifestChanged = before.some((line) => /^shared\/[^/]+\/package\.json:/.test(line));
+  console.log(
+    manifestChanged
+      ? 'Next: a shared package.json changed, so run npm install (it updates package-lock.json), then ' +
+          'npm run lint:all and npm test, and commit upstream.json, the copies and package-lock.json.'
+      : 'Next: npm ci, npm run lint:all, npm test, then commit upstream.json with the copies.',
+  );
 }
 
 function imageContractDrift({ revision, image, digest }, ref, upstream) {
@@ -298,7 +333,9 @@ function check(config, upstream) {
       `${problems.length} problem(s). Vendored files are read-only copies of ${config.repository}@${pinned}: ` +
         'make the change upstream, then run `npm run upstream:sync`.',
     );
-    process.exit(1);
+    // exitCode, not process.exit(): main()'s finally must still remove the temporary clone.
+    process.exitCode = 1;
+    return;
   }
   console.log(`Vendored files match ${config.repository}@${pinned} (${config.vendored.length} paths).`);
 }
@@ -321,7 +358,7 @@ function status(config, upstream, args) {
     for (const { status: s, file } of web) lines.push(`- \`${s}\` ${file}`);
   }
   summary(lines);
-  if (args.failOnDrift && contract.length + web.length > 0) process.exit(1);
+  if (args.failOnDrift && contract.length + web.length > 0) process.exitCode = 1; // finally still cleans up
 }
 
 async function main() {

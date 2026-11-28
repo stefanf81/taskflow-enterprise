@@ -7,6 +7,7 @@
     {
       "feature": "Stylist Card & Profiles",
       "webComponent": "frontend/src/app/features/booking/stylist-card/stylist-card.ts",
+      "webProfiles": "frontend/src/app/features/booking/stylist-card/stylist-profiles.ts",
       "mobileComponent": "src/features/booking/StylistCard.tsx",
       "storeHook": {
         "web": "frontend/src/app/features/booking/public-barber.store.ts",
@@ -16,6 +17,7 @@
     {
       "feature": "Lookbook & Style Showcase",
       "webComponent": "frontend/src/app/features/landing/lookbook/lookbook.ts",
+      "webHandOff": "frontend/src/app/features/booking/lookbook-selection.ts",
       "mobileComponent": "src/features/landing/LookbookScreen.tsx",
       "mobileSubComponent": "src/features/landing/LookbookGallery.tsx"
     },
@@ -91,6 +93,7 @@
         "frontend/src/app/features/admin/admin-schedules-tab.ts",
         "frontend/src/app/features/admin/admin-notifications-tab.ts"
       ],
+      "webLiveUpdates": "frontend/src/app/features/admin/admin-events.service.ts",
       "notes": "Web: the sections are child routes of /admin (/admin/appointments, services, schedules, notifications) in a sidebar; the booking numbers are features/admin/admin-stats.ts at the top of the appointments section. Mobile keeps its own screens."
     },
     {
@@ -108,15 +111,18 @@
     {
       "feature": "Admin Service Catalog Management",
       "webComponent": "frontend/src/app/features/admin/admin-services-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/admin-services-tab.html",
       "mobileComponent": "src/features/admin/AdminCatalogScreen.tsx",
       "storeHook": {
         "web": "frontend/src/app/core/catalog/service-catalog.store.ts",
         "mobile": "src/core/catalog/useCatalog.ts"
-      }
+      },
+      "notes": "The retired list and Restore live in features/admin/retired-services.store.ts (web) and the useRetiredServices/useRestoreService hooks (mobile)."
     },
     {
       "feature": "Admin Staff Schedules & Time Off",
       "webComponent": "frontend/src/app/features/admin/admin-schedules-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/admin-schedules-tab.html",
       "mobileComponent": "src/features/admin/AdminSchedulesScreen.tsx",
       "storeHook": {
         "web": "frontend/src/app/features/admin/barber.store.ts",
@@ -138,6 +144,7 @@
     {
       "feature": "Admin Notification Outbox",
       "webComponent": "frontend/src/app/features/admin/admin-notifications-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/admin-notifications-tab.html",
       "mobileComponent": "src/features/admin/AdminNotificationsScreen.tsx",
       "storeHook": {
         "web": "frontend/src/app/features/admin/notification.store.ts",
@@ -163,6 +170,7 @@
     {
       "feature": "Auth & Login Modal",
       "webComponent": "frontend/src/app/features/landing/auth-modal/auth-modal.ts",
+      "webSignOut": "frontend/src/app/core/auth/sign-out.ts",
       "mobileComponent": "src/features/auth/LoginScreen.tsx",
       "mobileRegister": "src/features/auth/RegisterScreen.tsx",
       "storeHook": {

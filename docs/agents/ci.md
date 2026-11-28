@@ -20,6 +20,14 @@ Required checks to set in the branch ruleset of the new repository: `Mobile Java
 `Android build and test`, `iOS simulator build`, `Upstream contract`. They run unfiltered on every
 pull request and decide internally whether to do work, so they never stay "Expected".
 
+**Interim, while the app is still the `mobile` / `claude/mobile` branch of
+stefanf81/taskflow-enterprise:** GitHub fires schedules and manual runs only from that repository's
+default branch, whose copy of these workflows is gone. So `react-native-ci.yml`, `upstream-sync.yml`
+(including the drift report), `workflow-lint.yml` and `gitleaks.yml` also run on a push to those two
+branch names, and that push is their only trigger. Create the new repository *before* upstream
+removes its mobile workflows, push this branch there as `main`, then drop the two names from
+`on.push.branches`.
+
 ## Rules
 
 - **GitHub Actions supply chain**: every action, GitHub-owned `actions/*` and `github/*` included,

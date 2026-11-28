@@ -37,7 +37,7 @@ the hand-written schema, the parity spec, OpenAPI security docs) and is merged t
 3. Bring the app in line: the API modules (`src/features/*/*.ts`, `src/core/*/*.ts`) and
    `src/api/contracts.ts`, `src/api/publicEndpoints.ts` for a new public endpoint, screens for new
    fields. `npm run lint` catches type changes from the regenerated `api-types.ts`.
-4. `npm ci` (a shared package's manifest may have changed), `npm run lint:all`, `npm test`,
+4. `npm ci`, or `npm install` when a `shared/*/package.json` changed (commit the updated lockfile), `npm run lint:all`, `npm test`,
    `npm run upstream:check`. Commit `upstream.json` and the copies together with the app changes,
    in one pull request titled after the upstream change.
 

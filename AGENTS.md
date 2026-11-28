@@ -102,7 +102,8 @@ CI
   test`, `iOS simulator build`, `Upstream contract`); gate work inside them, not with `paths:`.
 
 Dependencies
-- One lockfile: always `npm ci`; never hand-edit or merge `package-lock.json`. `overrides` and
+- One lockfile: `npm ci` to install; `npm install` only to change dependencies (also after a sync
+  that changed a `shared/*/package.json`); never hand-edit or merge `package-lock.json`. `overrides` and
   `allowScripts` live in the root `package.json`; the `file:vendor/…` tarballs are referenced
   there. `npm run check:dependency-tree` fails on a dependency resolved outside its range.
 - New versions age 3 days (CONTRIBUTING). Expo SDK packages move with `npx expo install --fix`.
