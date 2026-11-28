@@ -269,6 +269,53 @@
         "web": "frontend/src/app/core/api/announcement-api.ts",
         "mobile": "src/core/catalog/announcement.ts"
       }
+    },
+    {
+      "feature": "Customer Booking Entry (signed in)",
+      "webComponent": "frontend/src/app/features/customer/customer-booking.ts",
+      "mobileComponent": "src/features/booking/BookingScreen.tsx",
+      "mobileNavigator": "src/navigation/CustomerTabNavigator.tsx",
+      "storeHook": {
+        "web": "frontend/src/app/features/booking/booking.store.ts",
+        "mobile": "src/features/booking/useBookingWizard.ts"
+      },
+      "notes": "Web: route /customer/book hosts the same booking wizard, pre-filled from the session (BookingStore.prefillFromSession). Mobile: the customer tab navigator's booking tab."
+    },
+    {
+      "feature": "Admin Appointment List (filter, search, approve/deny/delete)",
+      "webComponent": "frontend/src/app/features/admin/admin-appointments-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/admin-appointments-tab.html",
+      "mobileComponent": "src/features/admin/AdminDashboardScreen.tsx",
+      "storeHook": {
+        "web": "frontend/src/app/features/admin/appointment.store.ts",
+        "mobile": "src/core/appointments/useAppointments.ts"
+      },
+      "notes": "Mobile renders the list on the dashboard screen itself."
+    },
+    {
+      "feature": "Shared UI building blocks",
+      "description": "Buttons, banners, empty states, status badges and icons both clients build screens from. Web icons are Lucide (core/ui/icons/), mobile uses Ionicons.",
+      "button": {
+        "web": "frontend/src/app/core/ui/button.ts",
+        "mobile": "src/components/common/Button.tsx"
+      },
+      "alert": {
+        "web": "frontend/src/app/core/ui/alert.ts",
+        "mobile": "src/components/common/ErrorMessage.tsx"
+      },
+      "emptyState": {
+        "web": "frontend/src/app/core/ui/empty-state.ts",
+        "mobile": "src/components/common/EmptyState.tsx"
+      },
+      "statusBadge": {
+        "web": "frontend/src/app/core/ui/status-badge.ts",
+        "mobile": "src/components/common/Badge.tsx"
+      },
+      "webOnly": [
+        "frontend/src/app/core/ui/segmented-control.ts",
+        "frontend/src/app/core/ui/page-header.ts",
+        "frontend/src/app/core/ui/icon.ts"
+      ]
     }
   ],
   "platformContracts": {

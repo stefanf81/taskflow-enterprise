@@ -1300,7 +1300,7 @@ jobs:
           jar-path: e2e-backend/application.jar
           log-file: e2e-backend.log
           # The simulator's post-boot work pushes the runner into swap and pages the idle backend
-          # out whatever its size (upstream upstream BENCHMARKS §71). A 128 MB serial-GC heap (live set ~57 MB) has
+          # out whatever its size (upstream BENCHMARKS §71). A 128 MB serial-GC heap (live set ~57 MB) has
           # far less to bring back: with it and the renice below the slowest request stayed at
           # 3-7 s in three runs, against 14-62 s with the default heap, with or without renice.
           java-options: -XX:TieredStopAtLevel=1 -Xmx128m -XX:+UseSerialGC
@@ -1405,7 +1405,7 @@ jobs:
       # job, print the per-phase totals (-showBuildTimingSummary in
       # .detoxrc.js) and whether the restored ExpoModulesJSI slice was reused.
       # The same cached build took 7 min and 2 min 54 s on two runners
-      # (upstream upstream BENCHMARKS §71), so compare the totals, not the step time. The JSI
+      # (upstream BENCHMARKS §71), so compare the totals, not the step time. The JSI
       # line is read from the raw log: this build's activity logs under
       # ios/build/Logs/Build never contained it (runs 43389193585, 43400040948).
       - name: Build Detox release app

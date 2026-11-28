@@ -24,8 +24,8 @@
  * --fail-on-drift it exits 1 when anything moved. Writes a Markdown summary to
  * $GITHUB_STEP_SUMMARY when set.
  *
- * Options: --upstream-dir <git checkout> uses an existing clone (it must contain the commits)
- * instead of a temporary partial clone; UPSTREAM_URL overrides the clone URL; UPSTREAM_READ_TOKEN
+ * Options: --upstream-dir <git checkout> uses an existing clone instead of a temporary partial
+ * clone (missing commits are fetched in full, so the clone stays a normal, non-shallow one); UPSTREAM_URL overrides the clone URL; UPSTREAM_READ_TOKEN
  * (a token with contents: read on a private upstream) is sent as an HTTP header, never in the URL.
  */
 import { execFileSync } from 'node:child_process';
@@ -90,18 +90,36 @@ class Upstream {
       const local = this.tryRevParse(ref);
       if (local) return local;
     }
-    // Blob-less and shallow: trees only; git archive/diff fetch the blobs they need lazily.
-    git(this.dir, [...this.auth(), 'fetch', '-q', '--depth=1', '--filter=blob:none', this.url, ref]);
+    // The temp clone is blob-less and shallow: trees only, and git archive/diff fetch the blobs
+    // they need lazily (with the header auth() stored in its config). A given checkout is the
+    // developer's own clone: a plain fetch, so it is not made shallow or partial and needs no
+    // credentials after this call.
+    const shape = this.temp ? ['--depth=1', '--filter=blob:none'] : [];
+    git(this.dir, [...this.auth(), 'fetch', '-q', ...shape, this.url, ref]);
     return git(this.dir, ['rev-parse', 'FETCH_HEAD^{commit}']).trim();
   }
 
-  /** Git options that authenticate to a private upstream; the lazy blob fetches reuse them. */
+  /** Like resolve(), but returns null when the ref cannot be fetched (e.g. force-pushed away). */
+  tryResolve(ref) {
+    try {
+      return this.resolve(ref);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Git options that authenticate to a private upstream. */
   auth() {
     const token = process.env.UPSTREAM_READ_TOKEN;
     if (!token) return [];
-    const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
-    if (this.temp) git(this.dir, ['config', 'http.extraHeader', `Authorization: Basic ${basic}`]);
-    return this.temp ? [] : ['-c', `http.extraHeader=Authorization: Basic ${basic}`];
+    const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+    // The temp clone keeps the header in its own config for the lazy blob fetches; a given
+    // checkout only gets it for this one command, never written to its config.
+    if (this.temp) {
+      git(this.dir, ['config', 'http.extraHeader', header]);
+      return [];
+    }
+    return ['-c', `http.extraHeader=${header}`];
   }
 
   tryRevParse(ref) {
@@ -182,8 +200,9 @@ async function resolveImage(image, tag) {
   const [registry, ...rest] = image.split('/');
   const name = rest.join('/');
   if (registry !== 'ghcr.io') throw new Error(`only ghcr.io images are supported, got ${image}`);
+  // `||`, not `??`: an unset CI secret expands to an empty string, which must fall back too.
   const token =
-    process.env.GHCR_TOKEN ??
+    process.env.GHCR_TOKEN ||
     (await (await fetch(`https://ghcr.io/token?scope=repository:${name}:pull`)).json()).token;
   const headers = {
     Authorization: `Bearer ${token}`,
@@ -195,9 +214,12 @@ async function resolveImage(image, tag) {
     return { digest: res.headers.get('docker-content-digest'), body: await res.json() };
   };
   const index = await get(tag);
-  const amd64 = index.body.manifests
-    ? (await get(index.body.manifests.find((m) => m.platform?.os === 'linux' && m.platform?.architecture === 'amd64').digest)).body
-    : index.body;
+  let amd64 = index.body;
+  if (index.body.manifests) {
+    const entry = index.body.manifests.find((m) => m.platform?.os === 'linux' && m.platform?.architecture === 'amd64');
+    if (!entry) throw new Error(`${image}:${tag} has no linux/amd64 image (the E2E runners need one)`);
+    amd64 = (await get(entry.digest)).body;
+  }
   const config = await (
     await fetch(`https://ghcr.io/v2/${name}/blobs/${amd64.config.digest}`, { headers: { Authorization: headers.Authorization } })
   ).json();
@@ -213,9 +235,22 @@ function summary(lines) {
 }
 
 async function sync(config, upstream, args) {
+  // Everything that talks to the network or to git runs first, so a failure (an unreachable
+  // upstream, a force-pushed old pin, a bad image tag) leaves upstream.json and the copies as
+  // they were.
   const target = upstream.resolve(args.ref ?? config.trackedBranch);
+  const previous = config.ref;
+  const previousCommit = previous === target ? target : upstream.tryResolve(previous);
+  const web = previousCommit ? upstream.changed(previousCommit, target, upstreamPaths()) : null;
+  const backendImage = { ...config.backendImage };
+  if (args.image) {
+    const { digest, revision } = await resolveImage(backendImage.image, args.image);
+    Object.assign(backendImage, { tag: args.image, digest, revision });
+  }
+  const imageDrift = imageContractDrift(backendImage, target, upstream);
   const extracted = upstream.extract(target, config.vendored);
   const before = compareTrees(extracted, ROOT, config.vendored);
+
   for (const rel of config.vendored) {
     fs.rmSync(path.join(ROOT, rel), { recursive: true, force: true });
     const source = path.join(extracted, rel);
@@ -223,33 +258,28 @@ async function sync(config, upstream, args) {
     else console.warn(`warning: ${rel} no longer exists upstream; remove it from upstream.json`);
   }
   fs.rmSync(extracted, { recursive: true, force: true });
-  const previous = config.ref;
   config.ref = target;
-  if (args.image) {
-    const { digest, revision } = await resolveImage(config.backendImage.image, args.image);
-    Object.assign(config.backendImage, { tag: args.image, digest, revision });
-  }
+  config.backendImage = backendImage;
   writeConfig(config);
 
   console.log(`Pinned ${config.repository}@${target} (was ${previous}).`);
   console.log(before.length === 0 ? 'Vendored files unchanged.' : `Updated:\n  ${before.join('\n  ')}`);
-  const web = upstream.changed(previous, target, upstreamPaths());
-  if (web.length > 0) {
+  if (web === null) {
+    console.warn(`warning: the previous pin ${previous} is no longer fetchable; check the mapped web files by hand.`);
+  } else if (web.length > 0) {
     console.log(`Web files in the component map changed upstream (port them, see the port-from-web skill):`);
     for (const { status, file } of web) console.log(`  ${status} ${file}`);
   }
-  const imageDrift = imageContractDrift(config, upstream);
   if (imageDrift) console.warn(`warning: ${imageDrift}`);
   console.log('Next: npm ci, npm run lint:all, npm test, then commit upstream.json with the copies.');
 }
 
-function imageContractDrift(config, upstream) {
-  const { revision, image, digest } = config.backendImage;
+function imageContractDrift({ revision, image, digest }, ref, upstream) {
   upstream.resolve(revision);
-  const diff = upstream.changed(revision, config.ref, ['api/openapi.json']);
+  const diff = upstream.changed(revision, ref, ['api/openapi.json']);
   return diff.length > 0
     ? `${image}@${digest} was built from ${revision}, whose api/openapi.json differs from the pinned ` +
-        `${config.ref}; publish a newer image upstream and re-pin with --image <tag>.`
+        `${ref}; publish a newer image upstream and re-pin with --image <tag>.`
     : null;
 }
 
@@ -260,7 +290,7 @@ function check(config, upstream) {
   const problems = compareTrees(extracted, ROOT, config.vendored);
   problems.push(...checkComponentMap({ upstreamDir: extracted }).problems);
   fs.rmSync(extracted, { recursive: true, force: true });
-  const imageDrift = imageContractDrift(config, upstream);
+  const imageDrift = imageContractDrift(config.backendImage, pinned, upstream);
   if (imageDrift) problems.push(imageDrift);
   if (problems.length > 0) {
     for (const line of problems) console.error(line);

@@ -166,6 +166,8 @@ The backend **must be running** before launching the mobile app:
 ```bash
 # The pinned, signed upstream backend image on http://localhost:8080 (default profile: in-memory
 # H2 with demo data, admin / admin-password). Point EXPO_PUBLIC_API_URL at :8080 for it.
+# It listens on 127.0.0.1 only (simulator: localhost, emulator: 10.0.2.2); a physical
+# device needs the full stack below.
 npm run backend:start
 # or, for the full stack (PostgreSQL, Redis, nginx on :4200), in a checkout of
 # stefanf81/taskflow-enterprise:
