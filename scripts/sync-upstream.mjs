@@ -25,7 +25,8 @@
  * $GITHUB_STEP_SUMMARY when set.
  *
  * Options: --upstream-dir <git checkout> uses an existing clone (it must contain the commits)
- * instead of a temporary partial clone; UPSTREAM_URL overrides the clone URL.
+ * instead of a temporary partial clone; UPSTREAM_URL overrides the clone URL; UPSTREAM_READ_TOKEN
+ * (a token with contents: read on a private upstream) is sent as an HTTP header, never in the URL.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -90,8 +91,17 @@ class Upstream {
       if (local) return local;
     }
     // Blob-less and shallow: trees only; git archive/diff fetch the blobs they need lazily.
-    git(this.dir, ['fetch', '-q', '--depth=1', '--filter=blob:none', this.url, ref]);
+    git(this.dir, [...this.auth(), 'fetch', '-q', '--depth=1', '--filter=blob:none', this.url, ref]);
     return git(this.dir, ['rev-parse', 'FETCH_HEAD^{commit}']).trim();
+  }
+
+  /** Git options that authenticate to a private upstream; the lazy blob fetches reuse them. */
+  auth() {
+    const token = process.env.UPSTREAM_READ_TOKEN;
+    if (!token) return [];
+    const basic = Buffer.from(`x-access-token:${token}`).toString('base64');
+    if (this.temp) git(this.dir, ['config', 'http.extraHeader', `Authorization: Basic ${basic}`]);
+    return this.temp ? [] : ['-c', `http.extraHeader=Authorization: Basic ${basic}`];
   }
 
   tryRevParse(ref) {

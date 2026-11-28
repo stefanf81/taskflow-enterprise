@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "App.tsx",
+        "src/types/api.ts",
+        ".detoxrc.js",
+        "e2e/jest.config.js",
+        "plugins/*.js",
+        "scripts/*.{js,cjs,mjs}",
+        ".github/scripts/*.cjs"
+      ]
+    },
+    "shared/domain": {},
+    "shared/schemas": {},
+    "shared/theme": {}
+  }
+}

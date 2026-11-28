@@ -1,0 +1,128 @@
+name: Start Spring Boot
+description: >-
+  Generate a disposable RSA key pair, launch the packaged JAR, and (unless
+  `wait` is false) wait for the readiness endpoint. Intended for the prod
+  profile, which requires persistent keys.
+inputs:
+  jar-path:
+    description: Path or glob to the executable JAR; must match exactly one file.
+    required: false
+    default: build/libs/*.jar
+  profile:
+    description: Value for SPRING_PROFILES_ACTIVE. Empty inherits the job environment.
+    required: false
+    default: ""
+  log-file:
+    description: File that receives the application log output.
+    required: false
+    default: spring.log
+  pid-file:
+    description: Optional file to write the backend PID to (for teardown steps).
+    required: false
+    default: ""
+  wait-timeout-seconds:
+    description: Maximum seconds to wait for the readiness endpoint.
+    required: false
+    default: "180"
+  java-options:
+    description: Additional JVM options (space-separated).
+    required: false
+    default: ""
+  java-home:
+    description: >-
+      JDK to run the JAR with. Empty uses `java` from PATH. Set it when the job's
+      default JDK is not the backend toolchain (e.g. a mobile job that builds on 21).
+    required: false
+    default: ""
+  wait:
+    description: >-
+      Wait for the readiness endpoint before returning. Set to "false" to
+      overlap JVM startup with other setup, then call ./.github/actions/wait-backend
+      with the `pid` output before using the backend.
+    required: false
+    default: "true"
+outputs:
+  pid:
+    description: PID of the launched backend.
+    value: ${{ steps.launch.outputs.pid }}
+runs:
+  using: composite
+  steps:
+    - name: Launch backend
+      id: launch
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        JAR_PATH: ${{ inputs.jar-path }}
+        PROFILE: ${{ inputs.profile }}
+        LOG_FILE: ${{ inputs.log-file }}
+        PID_FILE: ${{ inputs.pid-file }}
+        JAVA_OPTIONS: ${{ inputs.java-options }}
+        BACKEND_JAVA_HOME: ${{ inputs.java-home }}
+      run: |
+        set -euo pipefail
+
+        # Expand the glob here and require exactly one JAR. Unchecked, no match
+        # launches the literal pattern and a second match is passed to the
+        # first as a program argument; both surface later only as "Backend
+        # process terminated unexpectedly".
+        # shellcheck disable=SC2206
+        jars=( $JAR_PATH )
+        if (( ${#jars[@]} != 1 )) || [[ ! -f "${jars[0]}" ]]; then
+          echo "::error::jar-path '$JAR_PATH' must match exactly one file, got: ${jars[*]}"
+          exit 1
+        fi
+
+        key_dir="$(mktemp -d)"
+        trap 'rm -rf "$key_dir"' EXIT
+
+        # The prod profile requires persistent keys. Generate a disposable pair
+        # in the PKCS#8/X.509 DER format expected by SecurityConfig and scope it
+        # only to the backend process. pkcs8 is explicit because the default
+        # private-key output format of OpenSSL is version-dependent.
+        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem" 2>/dev/null
+        openssl pkcs8 -topk8 -nocrypt -in "$key_dir/private.pem" \
+          -outform DER -out "$key_dir/private.der"
+        openssl rsa -in "$key_dir/private.pem" -pubout -outform DER \
+          -out "$key_dir/public.der" 2>/dev/null
+
+        # The prod profile has no fallback for the CORS origin or the trusted
+        # proxy, and rejects the well-known admin password. This backend is a
+        # disposable CI instance reached directly on localhost with the standard
+        # E2E/DAST credentials, so supply the values it needs explicitly.
+        launch_env=(
+          APP_RSA_PRIVATE_KEY="$(base64 < "$key_dir/private.der" | tr -d '\n')"
+          APP_RSA_PUBLIC_KEY="$(base64 < "$key_dir/public.der" | tr -d '\n')"
+          APP_CORS_ALLOWED_ORIGINS="http://localhost:4200,http://127.0.0.1:4200"
+          APP_TRUSTED_PROXY_REGEX='^127\.0\.0\.1$'
+          APP_REQUIRE_STRONG_ADMIN_PASSWORD=false
+        )
+        if [[ -n "$PROFILE" ]]; then
+          launch_env+=(SPRING_PROFILES_ACTIVE="$PROFILE")
+        fi
+
+        java_bin=java
+        if [[ -n "$BACKEND_JAVA_HOME" ]]; then
+          java_bin="$BACKEND_JAVA_HOME/bin/java"
+          [[ -x "$java_bin" ]] || { echo "::error::java-home '$BACKEND_JAVA_HOME' has no bin/java"; exit 1; }
+        fi
+
+        # JAVA_OPTIONS is intentionally word-split so space-separated options
+        # expand correctly.
+        # shellcheck disable=SC2086
+        env "${launch_env[@]}" nohup "$java_bin" $JAVA_OPTIONS -jar "${jars[0]}" \
+          > "$LOG_FILE" 2>&1 < /dev/null &
+
+        pid=$!
+        echo "pid=$pid" >> "$GITHUB_OUTPUT"
+        if [[ -n "$PID_FILE" ]]; then
+          printf '%s\n' "$pid" > "$PID_FILE"
+        fi
+
+    - name: Wait for readiness
+      if: inputs.wait == 'true'
+      uses: ./.github/actions/wait-backend
+      with:
+        pid: ${{ steps.launch.outputs.pid }}
+        log-file: ${{ inputs.log-file }}
+        wait-timeout-seconds: ${{ inputs.wait-timeout-seconds }}

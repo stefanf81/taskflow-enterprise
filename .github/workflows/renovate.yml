@@ -1,0 +1,129 @@
+name: Renovate
+
+on:
+  schedule:
+    # Fires daily at 22:40 UTC; GitHub's scheduler lag lands execution later
+    # (observed 2.5-3.6h for this cron, i.e. ~01:15-02:20 UTC). renovate.json
+    # schedules branch work "on monday" (UTC), so exactly one daily run lands in
+    # the weekly window whatever the lag is. The Dependency Maintenance Audit
+    # chains off this run's completion and gates on the same Monday.
+    - cron: "40 22 * * *"
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: "Dry run mode (full / lookup / extract / false)"
+        type: choice
+        default: "false"
+        options:
+          - "false"
+          - "full"
+          - "lookup"
+          - "extract"
+      logLevel:
+        description: "Logging verbosity"
+        type: choice
+        default: "info"
+        options:
+          - "info"
+          - "debug"
+          - "trace"
+      repoCache:
+        description: "Repository cache control"
+        type: choice
+        default: "enabled"
+        options:
+          - "enabled"
+          - "disabled"
+          - "reset"
+
+# Renovate authenticates with RENOVATE_TOKEN rather than GITHUB_TOKEN so its
+# pull requests trigger this repository's normal pull_request workflows.
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  # Keep in sync with the config validator image tag in workflow-lint.yml.
+  #
+  # Pinned to an exact release and digest, not the floating major: this job holds
+  # RENOVATE_TOKEN, and on `44` every new 44.x.y arrived as a `digest` update,
+  # which renovate.json automerges. An exact version plus the non-automerged
+  # `Renovate image` group in renovate.json makes every update a reviewed PR.
+  #
+  # NOT named RENOVATE_VERSION: this action forwards env vars matching
+  # /^(?:RENOVATE_\w+|LOG_LEVEL|GITHUB_COM_TOKEN|NODE_OPTIONS|...)$/ into the
+  # container, so that name would reach Renovate as an unknown config option.
+  # renovate-image: tracked by the dedicated regex manager in .github/renovate.json
+  RENOVATEBOT_VERSION: "44.263.5@sha256:9806d1b444f2b0b57d7c3b882d453b99c7494db07689c2e1abed8e6ae502b271"
+  # Persists both the repository cache (extract results) and the file-based
+  # package/HTTP cache beside it, so datasource lookups revalidate with ETags
+  # instead of refetching from an empty cache on every ephemeral runner.
+  cache_dir: /tmp/renovate/cache/renovate
+  cache_key: renovate-cache
+
+jobs:
+  renovate:
+    name: Update dependencies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    # The config is validated at PR time (workflow-lint.yml) rather than
+    # here, where a validator warning from a newer 44.x image would block every
+    # update, security fixes included.
+    steps:
+      # Only the config file is needed: Renovate clones the repository itself.
+      - name: Checkout Renovate config
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/renovate.json
+          sparse-checkout-cone-mode: false
+
+      - name: Restore Renovate cache
+        id: cache-restore
+        if: github.event.inputs.repoCache != 'disabled' && github.event.inputs.repoCache != 'reset'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.cache_dir }}
+          key: ${{ env.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ env.cache_key }}-
+
+      - name: Fix restored cache permissions
+        if: steps.cache-restore.outputs.cache-matched-key != ''
+        run: sudo chown -R 12021:0 /tmp/renovate/
+
+      # Pinned to a release commit: this action receives the write-capable
+      # RENOVATE_TOKEN, so a retargeted tag is a real supply-chain risk.
+      # CodeQL's security-extended actions/unpinned-tag query flags mutable
+      # refs; Renovate's github-actions manager keeps the digest current from
+      # the version comment below.
+      - name: Run Renovate
+        uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+          # Also loaded as global config so the global gitAuthor is this repo's
+          # identity; without it Renovate warns on every run about its default
+          # Mend address (repo config would still set the commit author).
+          configurationFile: .github/renovate.json
+          renovate-version: ${{ env.RENOVATEBOT_VERSION }}
+        env:
+          RENOVATE_PLATFORM: github
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_REPOSITORY_CACHE: ${{ github.event.inputs.repoCache || 'enabled' }}
+          RENOVATE_DRY_RUN: ${{ github.event.inputs.dryRun != 'false' && github.event.inputs.dryRun || '' }}
+          LOG_LEVEL: ${{ github.event.inputs.logLevel || 'info' }}
+
+      # The key is unique per run, so every successful run saves a fresh entry
+      # and the next run restores the newest one via the prefix.
+      - name: Save Renovate cache
+        if: github.event.inputs.repoCache != 'disabled'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.cache_dir }}
+          key: ${{ env.cache_key }}-${{ github.run_id }}-${{ github.run_attempt }}

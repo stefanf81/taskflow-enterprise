@@ -33,7 +33,8 @@
     "upstream:sync": "node scripts/sync-upstream.mjs",
     "upstream:check": "node scripts/sync-upstream.mjs --check",
     "upstream:status": "node scripts/sync-upstream.mjs --status",
-    "lint:all": "npm run lint && npm run check:component-map && npm run check:dependency-tree"
+    "lint:all": "npm run lint && npm run check:component-map && npm run check:dependency-tree",
+    "deps:unused": "knip --include dependencies"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
@@ -81,6 +82,7 @@
     "expo-doctor": "^1.21.6",
     "jest": "~30.5.0",
     "jest-expo": "~58.0.14",
+    "knip": "6.48.0",
     "msw": "^3.0.4",
     "test-renderer": "1.3.1",
     "typescript": "~6.0.3"

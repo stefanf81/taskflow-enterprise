@@ -1,0 +1,182 @@
+name: Expo SDK Maintenance
+
+on:
+  schedule:
+    # Fires Sunday 22:47 UTC to land execution ~Monday 03:47 UTC (GitHub
+    # scheduler lag ~5h; the day-of-week is shifted back one to preserve the
+    # Monday execution day). Expo publishes SDK-compatible patches on a
+    # multi-week cadence, so a daily alignment run mostly re-validated an
+    # already-aligned tree.
+    - cron: "47 22 * * 0"
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: "Dry run (check and summarize changes without pushing or creating PR)"
+        type: boolean
+        default: false
+
+# The PAT is required because PRs created with GITHUB_TOKEN do not trigger the
+# normal pull_request workflows that validate the generated Expo update.
+permissions:
+  contents: read
+
+concurrency:
+  group: expo-sdk-maintenance-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  BASE_BRANCH: main
+  MAINTENANCE_BRANCH: maintenance/expo-sdk
+
+jobs:
+  update:
+    name: Update Expo SDK-compatible dependencies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          token: ${{ secrets.RENOVATE_TOKEN }}
+          persist-credentials: false
+
+      # No setup-node cache: this weekly run only restores the `main` snapshot
+      # of npm's download cache that react-native-ci.yml maintains for the
+      # same install, and never saves one.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Restore npm download cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+
+      - name: Align Expo SDK-compatible dependencies
+        run: |
+          npx expo install --fix
+          npx expo install --check
+          # expo-doctor is a devDependency (pinned), so `--no-install` runs the
+          # copy installed by `npm ci` instead of downloading it every run.
+          npx --no-install expo-doctor
+
+      - name: Validate TypeScript and unit tests
+        run: |
+          npm run lint
+          npm test -- --ci --maxWorkers=50%
+
+      - name: Create or update maintenance pull request
+        env:
+          GH_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          IS_DRY_RUN: ${{ github.event.inputs.dryRun || 'false' }}
+        run: |
+          set -euo pipefail
+
+          PR_NUMBER=$(gh pr list --base "$BASE_BRANCH" --head "$MAINTENANCE_BRANCH" --state open --json number --jq '.[0].number')
+
+          if git diff --quiet -- package.json package-lock.json; then
+            echo "Expo SDK dependencies are up to date."
+            if [ -n "$PR_NUMBER" ] && [ "$PR_NUMBER" != "null" ]; then
+              echo "Closing obsolete maintenance PR #$PR_NUMBER..."
+              gh pr close "$PR_NUMBER" --comment "Expo SDK dependencies are aligned on $BASE_BRANCH. Closing obsolete PR." --delete-branch
+            fi
+            exit 0
+          fi
+
+          # Extract dependency diff summary for PR body & Step Summary
+          node -e '
+            const fs = require("fs");
+            const { execSync } = require("child_process");
+            let changesList = "";
+            try {
+              const diff = execSync("git diff -U0 package.json", { encoding: "utf8" });
+              const changes = new Map();
+              for (const line of diff.split("\n")) {
+                const removed = line.match(/^-\s*"([^"]+)":\s*"([^"]+)"/);
+                if (removed) {
+                  changes.set(removed[1], { oldVersion: removed[2], newVersion: null });
+                }
+                const added = line.match(/^\+\s*"([^"]+)":\s*"([^"]+)"/);
+                if (added) {
+                  if (changes.has(added[1])) {
+                    changes.get(added[1]).newVersion = added[2];
+                  } else {
+                    changes.set(added[1], { oldVersion: "(new)", newVersion: added[2] });
+                  }
+                }
+              }
+              const lines = [];
+              for (const [pkg, { oldVersion, newVersion }] of changes) {
+                if (newVersion) {
+                  lines.push(`- \`${pkg}\`: \`${oldVersion}\` → \`${newVersion}\``);
+                }
+              }
+              changesList = lines.join("\n");
+            } catch {}
+
+            const body = [
+              "### Automated Expo SDK Alignment",
+              "",
+              "Expo SDK dependency alignment detected the following package changes:",
+              "",
+              changesList || "- Transitive Expo SDK dependencies updated in lockfile.",
+              "",
+              "Verified with:",
+              "- `npx expo install --check`",
+              "- `npx expo-doctor`",
+              "- `npm run lint` (TypeScript)",
+              "- `npm test` (Jest)",
+              "",
+              "Native Android and iOS CI must pass before merging."
+            ].join("\n");
+
+            fs.writeFileSync("/tmp/pr-body.md", body);
+          '
+
+          cat /tmp/pr-body.md >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$IS_DRY_RUN" = "true" ]; then
+            echo "Dry run mode: changes detected but skipping commit, push, and PR creation."
+            git diff package.json
+            exit 0
+          fi
+
+          # Fetch remote tracking branch refspec so --force-with-lease evaluates against origin correctly
+          git fetch origin "+refs/heads/${MAINTENANCE_BRANCH}:refs/remotes/origin/${MAINTENANCE_BRANCH}" 2>/dev/null || true
+
+          # Determine --force-with-lease lease expectation
+          if git rev-parse --verify "refs/remotes/origin/${MAINTENANCE_BRANCH}" >/dev/null 2>&1; then
+            LEASE_ARG="--force-with-lease=${MAINTENANCE_BRANCH}:refs/remotes/origin/${MAINTENANCE_BRANCH}"
+          else
+            LEASE_ARG="--force-with-lease"
+          fi
+
+          git switch -C "$MAINTENANCE_BRANCH"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package.json package-lock.json
+          git commit -m 'chore(mobile): align Expo SDK dependencies'
+
+          # Push using -c http.extraheader to authenticate origin without writing token into .git/config
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.extraheader=${AUTH_HEADER}" push $LEASE_ARG origin "HEAD:$MAINTENANCE_BRANCH"
+
+          if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "null" ]; then
+            gh pr create \
+              --base "$BASE_BRANCH" \
+              --head "$MAINTENANCE_BRANCH" \
+              --title 'chore(mobile): align Expo SDK dependencies' \
+              --body-file /tmp/pr-body.md \
+              --label dependencies
+          else
+            gh pr edit "$PR_NUMBER" --body-file /tmp/pr-body.md
+          fi

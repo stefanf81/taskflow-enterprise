@@ -1,0 +1,107 @@
+name: Workflow Lint
+
+# Validates the workflows, composite actions, repository scripts and the
+# Renovate config. Ported from upstream's ci.yml `workflow-lint` job.
+on:
+  push:
+    branches: [main]
+    paths: &lint-paths
+      - ".github/**"
+      - "scripts/**"
+      - "upstream.json"
+      - "package.json"
+      - "package-lock.json"
+  pull_request:
+    branches: [main]
+    paths: *lint-paths
+  schedule:
+    # Weekly, so a regression in a pinned linter image or runner label surfaces
+    # without a workflow edit.
+    - cron: "41 21 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-lint-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Same version and digest as renovate.yml's RENOVATEBOT_VERSION; keep in sync.
+  # renovate-image: tracked by the dedicated regex manager in .github/renovate.json
+  RENOVATEBOT_VERSION: "44.263.5@sha256:9806d1b444f2b0b57d7c3b882d453b99c7494db07689c2e1abed8e6ae502b271"
+
+jobs:
+  workflow-lint:
+    name: Workflow Lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # No install needed: these suites use Node's built-ins only (the
+      # committed lockfile test reads package-lock.json).
+      - name: Test the lockfile guard, E2E backend probes and workflow policy guards
+        run: >-
+          node --test
+          scripts/check-dependency-tree.test.cjs
+          .github/scripts/mobile-e2e-backend.test.cjs
+          .github/scripts/workflow-policy.test.cjs
+
+      - name: Lint workflows
+        env:
+          # actionlint-image: tracked by the dedicated regex manager in .github/renovate.json
+          ACTIONLINT_IMAGE: "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+        run: |
+          set -euo pipefail
+          # `-shellcheck=` disables actionlint's optional shellcheck pass on
+          # inline `run:` scripts; this job validates workflow structure
+          # (YAML, expressions, contexts, runner labels, action I/O).
+          docker run --rm \
+            --volume "$PWD:/repo" \
+            --workdir /repo \
+            "$ACTIONLINT_IMAGE" \
+            -color \
+            -shellcheck=
+
+      # Security audit of the workflows and actions: unpinned or impostor
+      # action commits, template injection, dangerous triggers, cache
+      # poisoning, excessive permissions. GH_TOKEN turns on the online audits;
+      # the job's read-only token is enough. Exceptions: .github/zizmor.yml and
+      # inline `# zizmor: ignore[<audit>]` comments, each with its reason.
+      - name: Audit workflows with zizmor
+        env:
+          # zizmor-image: tracked by the dedicated regex manager in .github/renovate.json
+          ZIZMOR_IMAGE: "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --volume "$PWD:/repo:ro" \
+            --workdir /repo \
+            --env GH_TOKEN \
+            "$ZIZMOR_IMAGE" \
+            --format github \
+            .
+
+      # A file argument is validated as global self-hosted config unless
+      # --no-global is passed; this is repo config.
+      - name: Validate Renovate config
+        run: >
+          docker run --rm
+          --volume "$PWD:/usr/src/app:ro"
+          --workdir /usr/src/app
+          --entrypoint renovate-config-validator
+          "ghcr.io/renovatebot/renovate:${RENOVATEBOT_VERSION}"
+          --no-global .github/renovate.json

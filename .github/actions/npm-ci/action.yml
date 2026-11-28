@@ -1,0 +1,122 @@
+name: Install npm dependencies
+description: >-
+  Install the npm version declared in package.json `packageManager`, then run
+  `npm ci` from the repository root against the single lockfile (the app plus
+  the vendored shared/* workspaces) and check the installed tree. Adapted from
+  stefanf81/taskflow-enterprise's action of the same name.
+inputs:
+  ignore-scripts:
+    description: Pass --ignore-scripts to the install (supply-chain hardening).
+    required: false
+    default: "false"
+  cache-node-modules:
+    description: >-
+      Opt-in. Restore node_modules from an exact-match cache keyed on OS,
+      architecture, Node and declared npm versions, install flags, the lockfile,
+      package.json (npm 12 allowScripts and overrides live there), the
+      workspace manifests, the .npmrc and this action itself. On a hit, skip the
+      npm upgrade and `npm ci`. On a miss, install as usual and save. There are
+      no restore keys, so a partial or stale tree is never reused. This mode
+      also owns the npm download cache (~/.npm): callers set
+      `package-manager-cache: false` on setup-node.
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Compute node_modules cache key
+      id: nm-key
+      if: inputs.cache-node-modules == 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+        INPUTS_HASH: ${{ hashFiles('package-lock.json', 'package.json', 'shared/*/package.json', '.npmrc', '.github/actions/npm-ci/action.yml') }}
+      run: |
+        set -euo pipefail
+        declared="$(node -p "require('./package.json').packageManager || 'npm'")"
+        key="node-modules-v1-${RUNNER_OS}-${RUNNER_ARCH}-node$(node --version)-${declared}"
+        key+="-ignore${IGNORE_SCRIPTS}-${INPUTS_HASH}"
+        echo "key=${key}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore node_modules
+      id: nm-cache
+      if: inputs.cache-node-modules == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: ${{ steps.nm-key.outputs.key }}
+
+    - name: Restore npm download cache
+      id: npm-cache
+      if: inputs.cache-node-modules == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+    # setup-node never installs the `packageManager` npm, and Node 25+ ships no
+    # Corepack, so install the declared npm explicitly; npm 12 also enforces
+    # the `allowScripts` allowlist.
+    - name: Ensure declared npm version
+      if: steps.nm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      # Installs the exact version package.json declares (packageManager).
+      run: | # zizmor: ignore[adhoc-packages]
+        set -euo pipefail
+        declared="$(node -p "require('./package.json').packageManager")"
+        want="${declared#npm@}"
+        have="$(npm --version)"
+        if [[ -z "$want" || "$want" == "$declared" ]]; then
+          echo "No npm packageManager pin found; keeping npm $have"
+          exit 0
+        fi
+        if [[ "$have" != "$want" ]]; then
+          echo "npm $have -> installing npm $want (declared in package.json)"
+          npm install --global "npm@$want"
+        else
+          echo "npm $want already active"
+        fi
+
+    - name: Install dependencies
+      if: steps.nm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        IGNORE_SCRIPTS: ${{ inputs.ignore-scripts }}
+      run: |
+        set -euo pipefail
+        args=(--prefer-offline --no-audit --no-fund)
+        if [[ "$IGNORE_SCRIPTS" == "true" ]]; then
+          args+=(--ignore-scripts)
+        fi
+        # `npm ci` prints `npm warn deprecated` for transitively-pinned
+        # unmaintained packages (glob 6/7/8, rimraf 2/4, inflight) pulled in
+        # by Jest / detox->bunyan. Those majors are deliberately held back, so
+        # the warnings are not actionable here. Filter only those lines; every
+        # other warning and error still surfaces. (The dependency-health audit
+        # keeps them - deprecation is signal there.)
+        npm ci "${args[@]}" 2> >(grep --line-buffered -v '^npm warn deprecated' >&2)
+
+    # `npm ci` installs the lockfile without checking that each package got a
+    # version inside its declared range, and legacy-peer-deps (needed by Expo)
+    # hides peer conflicts.
+    - name: Check dependency tree
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: node scripts/check-dependency-tree.js
+
+    - name: Save node_modules
+      if: inputs.cache-node-modules == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: ${{ steps.nm-key.outputs.key }}
+
+    - name: Save npm download cache
+      if: inputs.cache-node-modules == 'true' && steps.nm-cache.outputs.cache-hit != 'true' && steps.npm-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: ${{ steps.npm-cache.outputs.cache-primary-key }}

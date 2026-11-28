@@ -1,0 +1,416 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":configMigration",
+    "customManagers:githubActionsVersions",
+    "abandonments:recommended",
+    ":maintainLockFilesWeekly"
+  ],
+  "customManagers": [
+    {
+      "description": "Update the Trivy release and the SHA-256 of its Linux x86_64 tarball together in the install-trivy action. github-release-attachments finds the pinned checksum in the release's checksums file and takes the same file's line from the new release.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/actions/install-trivy/action\\.yml$/"
+      ],
+      "matchStrings": [
+        "# trivy-release: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+TRIVY_PINNED_VERSION: \\\"(?<currentValue>v[^\\\"]+)\\\"\\s+TRIVY_LINUX_64BIT_SHA256: \\\"(?<currentDigest>[a-f0-9]{64})\\\""
+      ],
+      "depNameTemplate": "aquasecurity/trivy",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "description": "Update the Renovate image tag and digest together in both workflows",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/(workflow-lint|renovate)\\.yml$/"
+      ],
+      "matchStrings": [
+        "# renovate-image: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+RENOVATEBOT_VERSION: \\\"(?<currentValue>[^@\\\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\\""
+      ],
+      "depNameTemplate": "ghcr.io/renovatebot/renovate",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Update the actionlint image tag and digest together in workflow-lint.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/workflow-lint\\.yml$/"
+      ],
+      "matchStrings": [
+        "# actionlint-image: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+ACTIONLINT_IMAGE: \\\"rhysd/actionlint:(?<currentValue>[^@\\\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\\""
+      ],
+      "depNameTemplate": "rhysd/actionlint",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Update the zizmor image tag and digest together in workflow-lint.yml",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/workflow-lint\\.yml$/"
+      ],
+      "matchStrings": [
+        "# zizmor-image: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+ZIZMOR_IMAGE: \\\"ghcr\\.io/zizmorcore/zizmor:(?<currentValue>[^@\\\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\\""
+      ],
+      "depNameTemplate": "ghcr.io/zizmorcore/zizmor",
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "branchPrefix": "renovate/",
+  "rebaseWhen": "auto",
+  "schedule": [
+    "on monday"
+  ],
+  "updateNotScheduled": false,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "labels": [
+    "dependencies"
+  ],
+  "gitAuthor": "stefanf81 <17823566+stefanf81@users.noreply.github.com>",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
+  "internalChecksFilter": "strict",
+  "branchConcurrentLimit": 10,
+  "postUpdateOptions": [
+    "npmDedupe"
+  ],
+  "vulnerabilityAlerts": {
+    "labels": [
+      "security",
+      "dependencies"
+    ],
+    "minimumReleaseAge": null
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": false,
+    "schedule": [
+      "on monday"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "shared/ and api/ are byte-identical copies of stefanf81/taskflow-enterprise (upstream.json); upstream's Renovate updates them and `npm run upstream:sync` brings them here. An update made here would fail the Upstream contract check.",
+      "matchFileNames": [
+        "shared/**"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Automerge patch, pin, and digest updates after required CI checks pass and a 3-day soak window",
+      "matchUpdateTypes": [
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "minimumReleaseAge": "3 days",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Minor updates require manual review; hold 3 days to catch immediate regressions",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "minimumReleaseAge": "3 days",
+      "automerge": false
+    },
+    {
+      "description": "Delay major updates so the ecosystem (Expo SDK, jest-expo, msw, babel presets) can add support first; never automerge majors",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "minimumReleaseAge": "30 days",
+      "automerge": false
+    },
+    {
+      "description": "Keep npm overrides exact so npm lockfile updates do not fail with EOVERRIDE",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "overrides"
+      ],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Keep fast-uri on the compatible 3.x release line",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "fast-uri"
+      ],
+      "allowedVersions": "/^3\\./"
+    },
+    {
+      "description": "Overrides are pinned to CommonJS-compatible releases of what their consumers require (checked on Expo SDK 58): uuid for xcode (^7) and nanoid for @react-navigation/routers and postcss (^3). uuid 14 and nanoid 6 are ESM-only (nanoid 6 breaks the navigator Jest suites). Revisit when those consumers move, not with the Expo SDK. The nested js-yaml override for @istanbuljs/load-nyc-config is not listed: js-yaml 5 ships a CommonJS build and that consumer only calls load().",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "uuid",
+        "nanoid"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Defer Node.js and npm major upgrades until the Expo SDK upgrade validates the native toolchain against the new runtime (.nvmrc and the workflow NODE_VERSION are pinned to 26).",
+      "matchPackageNames": [
+        "node",
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Runner images are pinned deliberately (ubuntu-26.04) for reproducible native/CI behaviour; ubuntu-latest is migrated by GitHub itself. Do not auto-bump the runner major.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Exclude the native/runtime dependencies whose versions are pinned by the installed Expo SDK; these must move together with an SDK upgrade, never independently",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "react-native",
+        "react-native-web",
+        "react-native-safe-area-context",
+        "react-native-screens",
+        "@react-native/*",
+        "jest-expo",
+        "react-test-renderer"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Expo SDK packages (expo, expo-*, @expo/*): allow patch updates within the current SDK line, but block minor and major, which track SDK releases and require the native toolchain upgrade to be validated first",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "expo",
+        "expo-*",
+        "@expo/*"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep React types aligned with React 19 in mobile",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "allowedVersions": "/^19\\./"
+    },
+    {
+      "description": "Expo's plist parser (@expo/plist 0.10, still on SDK 58) omits the MIME type required by @xmldom/xmldom 0.9",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "@xmldom/xmldom"
+      ],
+      "allowedVersions": "/^0\\.8\\./"
+    },
+    {
+      "description": "Keep TypeScript on major version 6",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "/^6\\./"
+    },
+    {
+      "description": "Catch-all: batch patch/pin/digest updates of packages that no named group below matches into one automerged PR. Must stay above the named groups: later packageRules override earlier ones, so named groups win.",
+      "matchUpdateTypes": [
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "all patch updates",
+      "groupSlug": "all-patch"
+    },
+    {
+      "description": "Catch-all: batch minor updates of packages that no named group below matches into one PR for manual review. Must stay above the named groups: later packageRules override earlier ones, so named groups win.",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "all minor updates",
+      "groupSlug": "all-minor"
+    },
+    {
+      "description": "Trivy: the workflows' TRIVY_VERSION and the version and checksum pinned in the install-trivy action must move in one pull request (the action refuses a version it has no checksum for). Must stay below the catch-all groups.",
+      "matchPackageNames": [
+        "aquasecurity/trivy"
+      ],
+      "groupName": "Trivy",
+      "groupSlug": "trivy"
+    },
+    {
+      "description": "Keep Zod in one PR. The vendored shared/schemas declares its own zod range upstream; a major needs upstream to move first (sync it, then update here).",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "zod"
+      ],
+      "groupName": "Zod validation"
+    },
+    {
+      "description": "React Navigation packages share React Native peer-dependency constraints",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "@react-navigation/**"
+      ],
+      "groupName": "React Navigation"
+    },
+    {
+      "description": "Keep native test tooling aligned with its React Native compatibility requirements",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "expo-detox-config-plugin",
+        "@testing-library/react-native",
+        "detox"
+      ],
+      "groupName": "React Native test tooling"
+    },
+    {
+      "description": "Pin every GitHub Action to a commit digest, GitHub-owned actions (actions/*, github/*) included: a tag can be moved to other code (76 of 77 aquasecurity/trivy-action tags were force-pushed to malicious commits in March 2026), and only a digest keeps a retargeted tag from running with the workflow's credentials. zizmor's unpinned-uses audit in CI fails on any tag ref. Renovate keeps each pin current from its '# vX.Y.Z' comment.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true
+    },
+    {
+      "description": "Group GitHub Actions updates. Actions and reusable workflows only.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action",
+        "workflow"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "A digest-only change of a version-pinned action means its tag was moved to another commit (how 76 of 77 aquasecurity/trivy-action tags were hijacked in March 2026). Renovate ages such an update against the tag's original release date, so the 3-day soak does not hold it back. Never automerge it, and keep it out of the automerged groups. This costs nothing in normal operation: every pin carries its full '# vX.Y.Z' comment, so a regular release is a patch, minor or major update. Actions and reusable workflows only: a digest update of a workflow's service container (postgres, redis) is an ordinary image rebuild and stays in 'all patch updates' with docker-compose.yml. Must stay below the first rule (automerge) and below 'Group GitHub Actions updates': later packageRules override earlier ones.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action",
+        "workflow"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "groupName": "GitHub Actions whose tag was moved",
+      "groupSlug": "github-actions-moved-tag",
+      "automerge": false
+    },
+    {
+      "description": "Actions that verify the upstream backend image or run Renovate (react-native-ci.yml e2e-backend: cosign verify with packages: read; renovate.yml: RENOVATE_TOKEN), or move the E2E backend between jobs. Review every update, patches included. Their own group keeps them out of the automerged batches (one non-automerge member would hold that whole branch back). Must stay below the first rule (automerge) and below 'Group GitHub Actions updates'.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "renovatebot/github-action",
+        "sigstore/cosign-installer",
+        "actions/upload-artifact",
+        "actions/download-artifact"
+      ],
+      "groupName": "Privileged GitHub Actions",
+      "groupSlug": "privileged-actions",
+      "automerge": false
+    },
+    {
+      "description": "Blocked on Expo: babel-preset-expo (SDK 58 and canary) is built on Babel 7, so @babel/core 8 and babel-plugin-transform-import-meta 3 (requires Babel 8) cannot move. Fully suppressed: no branch, no PR, dashboard-only.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "package.json"
+      ],
+      "matchPackageNames": [
+        "@babel/core",
+        "babel-plugin-transform-import-meta"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false,
+      "groupName": "Blocked on Expo SDK upgrade"
+    },
+    {
+      "description": "The Renovate image runs with RENOVATE_TOKEN: review every update, patches included. Its own group keeps it out of the automerged all-patch batch (one non-automerge member would hold that whole branch back). Must stay below the catch-all groups.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/renovatebot/renovate"
+      ],
+      "groupName": "Renovate image",
+      "groupSlug": "renovate-image",
+      "automerge": false
+    }
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "shared/**"
+  ]
+}

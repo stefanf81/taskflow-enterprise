@@ -1,0 +1,365 @@
+name: Dependency Maintenance Audit
+
+on:
+  # Chained off the daily Renovate run instead of an independent cron: this audit
+  # reads Renovate's Dependency Dashboard, and two separate `schedule` crons have
+  # no ordering guarantee — GitHub's scheduled-run delay varies enough (~20+ min
+  # observed) to let the audit read a stale dashboard from the previous day. A
+  # `workflow_run` trigger fires only after Renovate completes, so the dashboard
+  # is always fresh; the `gate` job below narrows it to Mondays (UTC) to keep the
+  # weekly cadence.
+  #
+  # zizmor flags workflow_run because the triggering run can be a fork's pull
+  # request (a fork can name a workflow "Renovate" and a branch "main"). This
+  # workflow takes nothing from that run but its conclusion and start time
+  # (read through env), checks out only the default branch and downloads no
+  # artifact from it, so such a run can at most start the audit early.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ["Renovate"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dep-audit-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  # `workflow_run` fires on every Renovate completion (daily). The weekly audit
+  # only proceeds on Mondays; `workflow_dispatch` always proceeds.
+  gate:
+    name: Weekly Gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+
+    steps:
+      - name: Decide whether to run the weekly audit
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RENOVATE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RENOVATE_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${RENOVATE_CONCLUSION}" != "success" ]]; then
+            echo "Renovate concluded '${RENOVATE_CONCLUSION}'; skipping the audit."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          dow="$(date -u -d "${RENOVATE_CREATED_AT}" +%u)"
+          if [[ "${dow}" == "1" ]]; then
+            echo "Renovate ran on Monday (UTC); running the weekly audit."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Renovate ran on weekday ${dow}; skipping the weekly audit."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  node-audit:
+    name: Check JS/TS Dependency Usage
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > node-audit-summary.md <<'EOF'
+          # JavaScript / TypeScript Dependency Usage
+
+          EOF
+
+      # No setup-node cache: this weekly run only restores the `main` snapshot
+      # of npm's download cache that react-native-ci.yml maintains, and never
+      # saves one (a `workflow_run` run has read-only cache access anyway).
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+          check-latest: true
+
+      - name: Restore npm download cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Verify Node and npm
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "Node: $(node --version)"
+            echo "npm:  $(npm --version)"
+            echo
+          } | tee -a node-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify package lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          PACKAGES=(".")  # one lockfile covers the app and the vendored shared/* workspaces
+          has_error=false
+
+          for pkg in "${PACKAGES[@]}"; do
+            if [[ ! -f "$pkg/package-lock.json" ]]; then
+              {
+                echo
+                echo "## npm dependency installation ($pkg)"
+                echo
+                echo "A \`package.json\` was found in \`$pkg\`, but no \`package-lock.json\` exists."
+                echo "A reproducible dependency check requires a lockfile."
+                echo
+                echo "Status: **ERROR**"
+              } | tee -a node-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
+              has_error=true
+            fi
+          done
+
+          if [[ "$has_error" == "true" ]]; then
+            exit 1
+          fi
+
+      - name: Install Dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Installing dependencies..."
+
+          # One install covers the app and the vendored shared/* workspaces.
+          npm ci --ignore-scripts
+
+      - name: Check Unused Dependencies
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          status=0
+          npm run deps:unused > knip.log 2>&1 || status=$?
+
+          {
+            echo
+            echo "## Knip"
+            echo
+
+            if [[ "$status" -eq 0 ]]; then
+              echo "No unused JavaScript/TypeScript dependencies found."
+              echo
+              echo "Status: **PASS**"
+            else
+              echo "Knip reported unused dependencies."
+              echo
+              echo "Status: **FINDINGS**"
+              echo
+              echo '<details><summary>Knip output</summary>'
+              echo
+              echo '```text'
+              cat knip.log
+              echo '```'
+              echo '</details>'
+            fi
+          } | tee -a node-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+          # This scheduled audit reports findings through the tracking issue.
+          exit 0
+
+      - name: Upload Node audit summary
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-audit-summary
+          path: node-audit-summary.md
+          if-no-files-found: error
+          retention-days: 30
+
+
+  report:
+    name: Update Dependency Maintenance Issue
+    needs:
+      - gate
+      - node-audit
+    if: |
+      !cancelled() &&
+      needs.gate.outputs.run == 'true' &&
+      (
+        github.event_name == 'workflow_run' ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Download audit summaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: summaries
+          pattern: '*-audit-summary'
+          merge-multiple: true
+
+      - name: Read Renovate abandonment report
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const query = `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open in:title "Dependency Dashboard"`;
+            const { data } = await github.rest.search.issuesAndPullRequests({
+              q: query,
+              per_page: 10,
+            });
+            const dashboard = data.items.find((item) => item.title === 'Dependency Dashboard');
+
+            if (!dashboard) {
+              fs.writeFileSync(
+                'abandonment-summary.md',
+                '# Dependency Maintenance\n\n' +
+                  '## Abandoned Dependencies\n\n' +
+                  'The Renovate Dependency Dashboard was not found.\n\n' +
+                  'Status: **ERROR**\n',
+              );
+              return;
+            }
+
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: dashboard.number,
+            });
+            const dashboardBody = issue.body ?? '';
+            const heading = '## Abandoned Dependencies';
+            const start = dashboardBody.indexOf(heading);
+            const end =
+              start === -1 ? -1 : dashboardBody.indexOf('\n## ', start + heading.length);
+            const source =
+              `[Renovate Dependency Dashboard](${issue.html_url}), updated ${issue.updated_at}. ` +
+              'Threshold: `abandonments:recommended` (one year, with community overrides).';
+            const report =
+              start === -1
+                ? '## Abandoned Dependencies\n\n' +
+                  'No dependencies have gone at least one year without a release.\n\n' +
+                  'Status: **PASS**'
+                : dashboardBody.slice(start, end === -1 ? undefined : end).trim() +
+                  '\n\nStatus: **FINDINGS**';
+
+            fs.writeFileSync(
+              'abandonment-summary.md',
+              `# Dependency Maintenance\n\n${source}\n\n${report}\n`,
+            );
+
+      - name: Assemble issue body
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          {
+            echo "# Dependency Maintenance Audit"
+            echo
+            echo "_Last updated: $(date -u '+%Y-%m-%d %H:%M UTC')_"
+            echo
+            echo "_Workflow run: [#${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})_"
+            echo
+            echo "---"
+            echo
+            cat summaries/node-audit-summary.md 2>/dev/null || {
+              echo "## JavaScript / Node"
+              echo
+              echo "No Node report was produced. The job may have failed before the summary was uploaded."
+            }
+            echo
+            echo "---"
+            echo
+            cat abandonment-summary.md
+          } > issue-body.md
+
+      - name: Create or update dependency-health issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_TITLE: Dependency Maintenance Audit
+          ISSUE_LABEL: dependency-health
+        with:
+          script: |
+            const fs = require('fs');
+
+            const body = fs.readFileSync('issue-body.md', 'utf8');
+            const title = process.env.ISSUE_TITLE;
+            const label = process.env.ISSUE_LABEL;
+
+            // Ensure the tracking label exists.
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              });
+            } catch (error) {
+              if (error.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  name: label,
+                  description: 'Dependency maintenance audit tracking issue',
+                });
+              } else {
+                throw error;
+              }
+            }
+
+            const { data: results } =
+              await github.rest.search.issuesAndPullRequests({
+                q: `repo:${context.repo.owner}/${context.repo.repo} is:issue is:open label:${label}`,
+                per_page: 10,
+              });
+
+            if (results.items.length > 0) {
+              const issue = results.items[0];
+
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                title,
+                body,
+                labels: [label],
+              });
+
+              core.info(`Updated dependency maintenance issue #${issue.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: [label],
+              });
+
+              core.info(`Created dependency maintenance issue #${created.data.number}`);
+            }

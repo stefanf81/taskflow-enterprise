@@ -1,0 +1,84 @@
+name: Upstream Sync
+
+# stefanf81/taskflow-enterprise is the source of truth for the API contract
+# (api/openapi.json), the shared packages (shared/*) and the web features this
+# app ports. upstream.json pins the commit those copies come from.
+#
+# - On every push and pull request: the vendored copies must be byte-identical
+#   to upstream at the pinned commit (an edit made here instead of upstream
+#   fails), the web paths in src/component-map.json must exist there, and the
+#   pinned E2E backend image must serve the same api/openapi.json.
+# - Weekly (and on demand): report what changed upstream since the pin, both
+#   contract files to sync and mapped web files to port, and fail when the pin
+#   is behind, so the drift is visible in the Actions tab.
+#
+# "Upstream contract" is required on pull requests (set it in the branch
+# ruleset), so it runs unfiltered.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Mondays, after upstream's nightly runs.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contract:
+    name: Upstream contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # Fetches the pinned upstream commit (blob-less, shallow) over HTTPS;
+      # a private upstream needs UPSTREAM_READ_TOKEN (a fine-grained token with
+      # contents: read on stefanf81/taskflow-enterprise).
+      - name: Verify the vendored upstream copies
+        env:
+          UPSTREAM_READ_TOKEN: ${{ secrets.UPSTREAM_READ_TOKEN }}
+        run: node scripts/sync-upstream.mjs --check
+
+  drift:
+    name: Upstream drift
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # Writes the comparison to the job summary; red when the pin is behind
+      # on anything this app consumes or ports. Fix: `npm run upstream:sync`
+      # (and port the listed web changes) in a pull request.
+      - name: Compare the pin with upstream
+        env:
+          UPSTREAM_READ_TOKEN: ${{ secrets.UPSTREAM_READ_TOKEN }}
+        run: node scripts/sync-upstream.mjs --status --fail-on-drift

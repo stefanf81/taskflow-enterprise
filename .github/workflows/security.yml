@@ -1,0 +1,263 @@
+name: Nightly Security Scans
+
+on:
+  schedule:
+    # Fires 22:08 UTC to land execution ~03:08 UTC (GitHub scheduler lag ~5h).
+    - cron: '8 22 * * *'
+
+  workflow_dispatch:
+
+# Read-only by default; each job grants itself what it needs (CodeQL and Trivy:
+# security-events: write), so a job added without a block cannot upload alerts.
+permissions:
+  contents: read
+
+# Prevent a manual workflow_dispatch run from colliding with the nightly
+# schedule (and vice-versa). cancel-in-progress: false keeps both runs
+# serialized rather than racing for the same runner/scanner resources,
+# since SARIF uploads to the same Code Scanning category can otherwise
+# interleave and clobber each other.
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: v0.76.2
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ###########################################################
+  # CodeQL
+  ###########################################################
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    # `security-events: write` is the only permission CodeQL advanced setup
+    # requires (contents: read applies to private repositories); the action
+    # uses the runner runtime token for artifact/cache uploads, so
+    # `actions: write` is not needed here. The prune job below scopes
+    # `actions: write` for cache deletion instead.
+    permissions:
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - language: javascript-typescript
+            build-mode: none
+
+          # The GitHub Actions workflow YAML itself (script-injection /
+          # untrusted-input sinks). Both legs run in parallel.
+          - language: actions
+            build-mode: none
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+          # Test code does not ship; extracting it only adds scan time and
+          # non-shipping findings. shared/ is vendored from upstream, which
+          # scans it in its own CodeQL run. Patterns are JS/TS-specific, so
+          # the actions leg is unaffected. Secrets in test fixtures remain
+          # covered by the gitleaks workflow.
+          config: |
+            paths-ignore:
+              - 'shared/**'
+              - '**/__tests__/**'
+              - '**/*.spec.ts'
+              - '**/*.test.ts'
+              - '**/*.test.tsx'
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
+          # The results (SARIF) are uploaded either way; this only skips
+          # bundling/uploading the CodeQL database as a debug artifact.
+          upload-database: false
+
+  ###########################################################
+  # Trivy Filesystem Scan
+  ###########################################################
+
+  trivy:
+    name: Trivy FS
+
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      #####################################################
+      # Filesystem Scans
+      #
+      # All components are scanned sequentially in this one job (no matrix).
+      # Trivy is installed once, from its GitHub release, by
+      # ./.github/actions/install-trivy (both scans skip trivy-action's own
+      # setup, whose download host get.trivy.dev no longer resolves). The
+      # first scan seeds the vulnerability-DB cache (`cache-trivy-<date>`);
+      # later scans hit it and skip their save attempt. The former 4-leg
+      # matrix raced to save those same keys every night, so three legs
+      # logged "Cache save failed". One job also means one checkout and one
+      # Trivy/DB download. Wall clock is unchanged: the nightly run is
+      # bounded by the CodeQL legs.
+      #
+      # Each scan uploads under its own category and output file — GitHub
+      # Code Scanning rejects multiple SARIF uploads from the same tool with
+      # the same category in one workflow run. Distinct output files keep a
+      # failed scan from uploading a stale SARIF under the next category.
+      #
+      # The uploads skip `wait-for-processing`: the scans are report-only, so
+      # waiting for Code Scanning to process each SARIF (7-8 s per upload vs
+      # ~2 s without, ~25 s per run) gated nothing.
+      #
+      # NOTE ON SEVERITY GATING (intentional asymmetry):
+      # This filesystem/source scan is REPORT-ONLY (exit-code: 0) — it never
+      # fails the build. It's meant to surface vulnerable dependencies early
+      # (via the SARIF upload -> Code Scanning tab) without blocking PRs on
+      # every transitive CVE in source manifests, many of which never ship.
+      #
+      # The weekly dependency-health audit (npm audit) and Renovate's
+      # vulnerability alerts are where a dependency fix is driven from; the
+      # app has no deployed image here to gate on.
+      #
+      # Cache ownership: this job owns `cache-trivy-<date>`.
+      # `trivy-cache-retention` below keeps the newest default-branch entry.
+      #####################################################
+
+      - name: Install Trivy
+        uses: ./.github/actions/install-trivy
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+
+      # The one lockfile covers the app and the vendored shared/* workspaces. Trivy finds
+      # lockfiles, not package.json files.
+      - name: Trivy FS (JavaScript)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          # Installed by the step above (get.trivy.dev, setup-trivy's
+          # download host, no longer resolves).
+          skip-setup-trivy: true
+          scan-type: fs
+          scanners: vuln
+          scan-ref: package-lock.json
+          trivyignores: .trivyignore
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-results-javascript.sarif
+          # Non-blocking scan — see note above.
+          exit-code: 0
+
+      - name: Upload JavaScript SARIF
+        if: always() && hashFiles('trivy-results-javascript.sarif') != ''
+        uses: ./.github/actions/upload-sarif
+        with:
+          path: trivy-results-javascript.sarif
+          category: trivy-fs-JavaScript
+          wait-for-processing: "false"
+
+  ###########################################################
+  # Trivy DB cache retention
+  ###########################################################
+
+  # trivy-action's vulnerability DB cache (`cache-trivy-<date>`) rotates
+  # daily. Keep the newest existing default-branch entry per cache version.
+  # Selecting from the API snapshot preserves a fallback when scans fail to
+  # save or a run crosses midnight. Trivy still checks database freshness on
+  # each scan. Wait for the Trivy scans to finish before taking the snapshot;
+  # branch/PR caches and entries created after the snapshot are not deletion
+  # candidates.
+  trivy-cache-retention:
+    name: Prune stale Trivy DB caches
+    needs: trivy
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Prune older default-branch Trivy DB cache entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+
+          snapshot="$(gh api --method GET --paginate --slurp \
+            "/repos/$REPO/actions/caches" \
+            -f per_page=100 -f ref="$DEFAULT_REF")"
+          # Cache versions encode path/compression compatibility. Retain one
+          # replacement within each family/version, never merely a matching
+          # date key.
+          stale_ids="$(jq -r --arg ref "$DEFAULT_REF" '
+            def family:
+              if (.key | test("^cache-trivy-[0-9]{4}-[0-9]{2}-[0-9]{2}$")) then "vuln-db"
+              else null end;
+            [.[].actions_caches[]
+              | select(.ref == $ref)
+              | {id, version, created_at, family: family}
+              | select(.family != null)]
+            | group_by([.family, .version])[]
+            | sort_by([.created_at, .id])
+            | .[0:-1][] | .id
+          ' <<< "$snapshot")"
+
+          if [[ -z "$stale_ids" ]]; then
+            echo "No stale Trivy DB caches to delete."
+            exit 0
+          fi
+
+          error_file="$(mktemp)"
+          trap 'rm -f "$error_file"' EXIT
+          failures=0
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            echo "Deleting stale Trivy DB cache $id"
+            if gh api --silent --method DELETE "/repos/$REPO/actions/caches/$id" 2> "$error_file"; then
+              continue
+            fi
+            error="$(<"$error_file")"
+            if [[ "$error" == *"(HTTP 404)"* ]]; then
+              echo "Cache $id was already removed."
+            else
+              echo "::error::Failed to delete cache $id: $error"
+              failures=$((failures + 1))
+            fi
+          done <<< "$stale_ids"
+
+          if (( failures > 0 )); then
+            echo "::error::Trivy cache cleanup incomplete: $failures deletion(s) failed."
+            exit 1
+          fi
