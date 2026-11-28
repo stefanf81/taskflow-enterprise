@@ -1,5 +1,7 @@
 """A throttled or unauthenticated ZAP scan must not pass for a clean one."""
 
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -99,9 +101,16 @@ class ScanHealthTest(unittest.TestCase):
             output = Path(directory, 'output')
             summary = Path(directory, 'summary.md')
             metrics.write_text(THROTTLED, encoding='utf-8')
-            status = main(['--metrics', str(metrics), '--require-success', ADMIN, '--min-served', '2000',
-                           '--github-output', str(output), '--summary', str(summary)])
+            # The CLI prints GitHub workflow commands (`::error::`); captured here, they would
+            # otherwise become error annotations on the Workflow Lint run that runs this suite.
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                status = main(['--metrics', str(metrics), '--require-success', ADMIN, '--min-served', '2000',
+                               '--github-output', str(output), '--summary', str(summary)])
             self.assertEqual(status, 0)
+            errors = [line for line in printed.getvalue().splitlines() if line.startswith('::error::')]
+            self.assertEqual(len(errors), 3, printed.getvalue())
+            self.assertTrue(all('did not exercise the application' in line for line in errors), errors)
             self.assertEqual(output.read_text(encoding='utf-8'), 'effective=false\nserver_errors=0\n')
             self.assertIn('The scan did not exercise the application', summary.read_text(encoding='utf-8'))
             self.assertIn('99.2% answered 429', summary.read_text(encoding='utf-8'))
