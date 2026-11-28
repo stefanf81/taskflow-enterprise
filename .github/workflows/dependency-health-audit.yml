@@ -111,6 +111,24 @@ jobs:
           key: npm-cache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-cache-v1-${{ runner.os }}-${{ runner.arch }}-
 
+      # The same pin CI's npm-ci action installs (frontend/package.json packageManager), so
+      # the audit resolves and reports with the npm the project declares, not the runner's.
+      - name: Ensure declared npm version
+        shell: bash
+        run: | # zizmor: ignore[adhoc-packages]
+          set -euo pipefail
+          declared="$(node -p "require('./frontend/package.json').packageManager")"
+          want="${declared#npm@}"
+          have="$(npm --version)"
+          if [[ -z "$want" || "$want" == "$declared" ]]; then
+            echo "No npm packageManager pin found; keeping npm $have"
+          elif [[ "$have" != "$want" ]]; then
+            echo "npm $have -> installing npm $want (declared in frontend/package.json)"
+            npm install --global "npm@$want"
+          else
+            echo "npm $want already active"
+          fi
+
       - name: Verify Node and npm
         shell: bash
         run: |
@@ -442,6 +460,10 @@ jobs:
             const body = fs.readFileSync('issue-body.md', 'utf8');
             const title = process.env.ISSUE_TITLE;
             const label = process.env.ISSUE_LABEL;
+            // REST API 2022-11-28 (Octokit's default) answers the issue PATCH with a
+            // Deprecation/Sunset header (removal 2028-03-10). 2026-03-10's breaking changes for
+            // issues drop only the singular `assignee` field, which this script does not send.
+            const headers = { 'X-GitHub-Api-Version': '2026-03-10' };
 
             // Ensure the tracking label exists.
             try {
@@ -479,6 +501,7 @@ jobs:
                 title,
                 body,
                 labels: [label],
+                headers,
               });
 
               core.info(`Updated dependency maintenance issue #${issue.number}`);
@@ -489,6 +512,7 @@ jobs:
                 title,
                 body,
                 labels: [label],
+                headers,
               });
 
               core.info(`Created dependency maintenance issue #${created.data.number}`);
