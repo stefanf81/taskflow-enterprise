@@ -1,7 +1,7 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 
 /**
- * Upper bound for one API request, as on mobile (`mobile/src/api/client.ts`). It stays above the
+ * Upper bound for one API request, the same as the mobile app's. It stays above the
  * server's own worst case (5 s JPA query timeout + 4 s Hikari connection timeout, BENCHMARKS §45),
  * so a slow backend still answers with its own error before the browser gives up.
  */

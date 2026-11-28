@@ -44,14 +44,14 @@ echo "🔨 Building backend JAR on the host..."
 echo "🔨 Building frontend production bundle on the host..."
 # One install from the root for every workspace (README "Install"). `npm ci` inside frontend/
 # acts as `npm ci --workspace frontend`: it deletes the root node_modules and reinstalls only the
-# frontend, leaving mobile, shared/schemas and the root tooling uninstalled afterwards.
+# frontend, leaving shared/* and the root tooling uninstalled afterwards.
 # Skipped only when the tree was installed from THIS lockfile by a root install: the stamp below
 # records the lockfile's hash and lives inside node_modules, so a different lockfile and a
 # workspace-scoped `npm ci` (which wipes the root node_modules, stamp included) both bring the
 # install back. Modification times could not tell those apart: npm rewrites
 # node_modules/.package-lock.json on a partial install too, leaving it newer than the lockfile
-# while mobile, shared/* and the root tooling are missing. verify.sh has just run every lint and
-# test against a complete tree; reinstalling it (~1 GB with React Native) cost 15-45 s.
+# while shared/* and the root tooling are missing. verify.sh has just run every lint and
+# test against a complete tree; reinstalling it cost 15-45 s.
 INSTALL_STAMP="node_modules/.taskflow-root-install"
 if command -v sha256sum >/dev/null 2>&1; then
     LOCK_HASH="$(sha256sum package-lock.json | cut -d' ' -f1)"

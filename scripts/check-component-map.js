@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Fails when a path listed in frontend/src/component-map.json or mobile/src/component-map.json
- * no longer exists. The maps tell humans and agents which web and mobile files implement the same
- * feature, so a moved file must be reflected there.
+ * Fails when a path listed in frontend/src/component-map.json no longer exists. The map tells
+ * humans and agents (including the separate mobile repository, which maps its screens to the same
+ * feature names) which web files implement each feature, so a moved file must be reflected there.
  *
  * Usage: node scripts/check-component-map.js
  */
@@ -10,8 +10,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const MAPS = ['frontend/src/component-map.json', 'mobile/src/component-map.json'];
-const PATH_LIKE = /^(frontend|mobile)\/.+\.[A-Za-z0-9]+$/;
+const MAPS = ['frontend/src/component-map.json'];
+const PATH_LIKE = /^(frontend|shared)\/.+\.[A-Za-z0-9]+$/;
 
 function collectPaths(value, found = []) {
   if (typeof value === 'string') {
@@ -38,7 +38,7 @@ for (const map of MAPS) {
 }
 
 if (missing > 0) {
-  console.error(`${missing} path(s) in the component maps do not exist.`);
+  console.error(`${missing} path(s) in the component map do not exist.`);
   process.exit(1);
 }
-console.log(`Component maps are consistent (${checked} paths checked).`);
+console.log(`Component map is consistent (${checked} paths checked).`);

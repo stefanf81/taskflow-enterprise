@@ -144,7 +144,6 @@ test('quick mode anchors cwd and runs noninteractive coverage without Docker', a
   const result = await f.start(['--quick']).done;
   assert.equal(result.code, 0, result.output);
   assert.match(f.calls(), /npm --prefix frontend test -- --watch=false --coverage/);
-  assert.match(f.calls(), /npm --prefix mobile test -- --ci --coverage --maxWorkers=50%/);
   assert.match(f.calls(), /gradlew check/);
   assert.doesNotMatch(f.calls(), /docker|curl|testcontainersTest|e2e|--write/);
   assert.match(result.output, /SKIPPED \(--quick\)/);

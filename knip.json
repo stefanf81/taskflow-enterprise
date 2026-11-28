@@ -3,20 +3,10 @@
   "workspaces": {
     ".": {
       "entry": ["k6/*.js"],
-      "ignoreDependencies": ["k6", "jsdom", "test-renderer"]
+      "ignoreDependencies": ["k6", "jsdom"]
     },
     "frontend": {
       "entry": ["src/app/types/api.ts"]
-    },
-    "mobile": {
-      "entry": [
-        "App.tsx",
-        "src/types/api.ts",
-        ".detoxrc.js",
-        "e2e/jest.config.js",
-        "plugins/*.js"
-      ],
-      "ignoreBinaries": ["eas"]
     },
     "shared/domain": {},
     "shared/schemas": {},

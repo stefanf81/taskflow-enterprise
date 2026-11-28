@@ -135,41 +135,29 @@ class P1AndP2BenchmarkTest {
     }
 
     @Test
-    void p1_4_mobile_tuning() throws Exception {
+    void p1_4_request_deadline() throws Exception {
         System.out.println("\n" + "=".repeat(80));
-        System.out.println("  ▸ P1-4 MOBILE QUERYCLIENT + TIMEOUT (staleTime 60s, gcTime 5m, timeout 10s)");
+        System.out.println("  ▸ P1-4 CLIENT REQUEST DEADLINE (10s) vs HIKARI POOL TIMEOUT (4s)");
         System.out.println("=".repeat(80));
-        Path qc = Path.of("mobile/src/query/queryClient.ts");
-        Path client = Path.of("mobile/src/api/client.ts");
+        // The mobile app (its own repository since the split) keeps the same 10 s deadline and
+        // checks its QueryClient tuning there.
+        Path interceptor = Path.of("frontend/src/app/core/http/request-timeout.interceptor.ts");
         Path prodProperties = Path.of("src/main/resources/application-prod.properties");
-        String qcs = Files.readString(qc);
-        String cs = Files.readString(client);
+        String is = Files.readString(interceptor);
         String properties = Files.readString(prodProperties);
         long t0 = System.nanoTime();
-        boolean hasStale = qcs.contains("staleTime: 60_000");
-        boolean hasGc = qcs.contains("gcTime: 5 * 60_000");
-        boolean hasRetryDelay = qcs.contains("retryDelay");
-        boolean hasTimeout = cs.contains("timeout: 10000");
-        boolean not15000 = !cs.contains("timeout: 15000");
+        boolean hasTimeout = is.contains("DEFAULT_REQUEST_TIMEOUT_MS = 10_000");
         boolean hasPoolTimeout = properties.contains("spring.datasource.hikari.connection-timeout=4000");
         long us = (System.nanoTime() - t0) / 1000;
 
-        System.out.println("  staleTime 60_000: " + hasStale);
-        System.out.println("  gcTime 5*60_000: " + hasGc);
-        System.out.println("  retryDelay exponential: " + hasRetryDelay);
-        System.out.println("  timeout 10000 (not 15000): " + hasTimeout + " / " + not15000);
+        System.out.println("  web request timeout 10_000: " + hasTimeout);
         System.out.println("  Hikari pool timeout 4000ms: " + hasPoolTimeout);
         System.out.printf("  Parse latency: %d µs%n", us);
 
-        assertTrue(hasStale && hasGc && hasRetryDelay, "queryClient must have staleTime/gcTime/retryDelay");
-        assertTrue(
-                hasTimeout && not15000 && hasPoolTimeout,
-                "mobile timeout must be 10000 and Hikari must fail first at 4000ms");
+        assertTrue(hasTimeout && hasPoolTimeout, "client timeout must be 10000 and Hikari must fail first at 4000ms");
 
-        System.out.println("  Expected: staleTime 0→60s cuts refetch on every mount → ~50% fewer catalog/barbers GETs");
-        System.out.println(
-                "  gcTime 5m keeps cache across nav, 4s pool acquisition + 5s query timeout fit mobile's 10s deadline");
-        System.out.println("  ✓ P1-4 mobile tuning verified");
+        System.out.println("  4s pool acquisition + 5s query timeout fit the clients' 10s deadline");
+        System.out.println("  ✓ P1-4 request deadline verified");
         System.out.println("=".repeat(80));
     }
 
@@ -216,31 +204,6 @@ class P1AndP2BenchmarkTest {
 
         System.out.println("  Expected: load profile catches regression >500ms p95, CWV good <2500 vs lenient 6000");
         System.out.println("  ✓ P2 k6 load profile verified");
-        System.out.println("=".repeat(80));
-    }
-
-    @Test
-    void p2_lookbook_virtualization() throws Exception {
-        System.out.println("\n" + "=".repeat(80));
-        System.out.println("  ▸ P2 LOOKBOOK VIRTUALIZATION (FlatList scrollEnabled false → View map)");
-        System.out.println("=".repeat(80));
-        Path gallery = Path.of("mobile/src/features/landing/LookbookGallery.tsx");
-        String g = Files.readString(gallery);
-        long t0 = System.nanoTime();
-        boolean noFlatList = !g.contains("<FlatList") && !g.contains("scrollEnabled={false}");
-        boolean usesMap = g.contains("LOOKBOOK_DATA.map");
-        boolean hasComment = g.contains("FlatList inside parent ScrollView");
-        long us = (System.nanoTime() - t0) / 1000;
-
-        System.out.println("  no FlatList+scrollEnabled false: " + noFlatList);
-        System.out.println("  uses View map: " + usesMap);
-        System.out.println("  has explanatory comment: " + hasComment);
-        System.out.printf("  Parse latency: %d µs%n", us);
-
-        assertTrue(noFlatList && usesMap, "Gallery must use View map, not FlatList with scrollEnabled false");
-
-        System.out.println("  For 4 items overhead ~0, for 50 items saves ~10-15ms JS thread + ~5MB");
-        System.out.println("  ✓ P2 Lookbook virtualization verified");
         System.out.println("=".repeat(80));
     }
 }

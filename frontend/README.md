@@ -66,7 +66,7 @@ From the repository root, run `npm run sync:api-types` after the reviewed OpenAP
 ### Prerequisites
 
 Make sure you have **Node.js 26.13.1** and **npm 12.2.3** installed. The
-repository pins these versions through `mobile/.nvmrc` and
+repository pins these versions through `.nvmrc` and
 `frontend/package.json`.
 
 ### Setup and Start
@@ -74,7 +74,7 @@ repository pins these versions through `mobile/.nvmrc` and
 To download dependencies and launch the local Angular development server on **`http://localhost:4200`**:
 
 ```bash
-# From the repository root: one install for all workspaces (frontend, mobile, shared/schemas)
+# From the repository root: one install for all workspaces (frontend, shared/*)
 npm ci
 
 # Or only the web app and the shared schemas
