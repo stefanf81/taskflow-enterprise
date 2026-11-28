@@ -132,7 +132,7 @@
       "automerge": false
     },
     {
-      "description": "Delay major updates so the ecosystem (Expo SDK, jest-expo, msw, babel presets) can add support first; never automerge majors",
+      "description": "Delay major updates so the ecosystem (Angular, Vitest, Tailwind, Gradle plugins) can add support first; never automerge majors",
       "matchUpdateTypes": ["major"],
       "minimumReleaseAge": "30 days",
       "automerge": false
@@ -160,14 +160,14 @@
       "allowedVersions": "/^3\\./"
     },
     {
-      "description": "Mobile overrides are pinned to CommonJS-compatible releases of what their consumers require (checked on Expo SDK 58): uuid for xcode (^7) and nanoid for @react-navigation/routers and postcss (^3). uuid 14 and nanoid 6 are ESM-only (nanoid 6 breaks the navigator Jest suites). Revisit when those consumers move, not with the Expo SDK. The nested js-yaml override for @istanbuljs/load-nyc-config is not listed: js-yaml 5 ships a CommonJS build and that consumer only calls load().",
+      "description": "The nanoid override is pinned to the CommonJS 3.x line that postcss requires (^3); nanoid 6 is ESM-only. Revisit when postcss moves.",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["uuid", "nanoid"],
+      "matchPackageNames": ["nanoid"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     },
     {
-      "description": "Defer Node.js and npm major upgrades until the Expo SDK upgrade validates the native toolchain against the new runtime (mobile/.nvmrc and the workflow NODE_VERSION are pinned to 26).",
+      "description": "Move Node.js and npm majors deliberately, not through Renovate: .nvmrc, the workflows' NODE_VERSION and frontend/package.json packageManager change together (pinned to Node 26 / npm 12).",
       "matchPackageNames": ["node", "npm"],
       "matchUpdateTypes": ["major"],
       "enabled": false
@@ -178,45 +178,6 @@
       "matchPackageNames": ["ubuntu"],
       "matchUpdateTypes": ["major"],
       "enabled": false
-    },
-    {
-      "description": "Exclude the native/runtime dependencies whose versions are pinned by the installed Expo SDK; these must move together with an SDK upgrade, never independently",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "react-native",
-        "react-native-web",
-        "react-native-safe-area-context",
-        "react-native-screens",
-        "@react-native/*",
-        "jest-expo",
-        "react-test-renderer"
-      ],
-      "enabled": false
-    },
-    {
-      "description": "Expo SDK packages (expo, expo-*, @expo/*): allow patch updates within the current SDK line, but block minor and major, which track SDK releases and require the native toolchain upgrade to be validated first",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": ["expo", "expo-*", "@expo/*"],
-      "matchUpdateTypes": ["minor", "major"],
-      "enabled": false
-    },
-    {
-      "description": "Keep React types aligned with React 19 in mobile",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": ["@types/react", "@types/react-dom"],
-      "allowedVersions": "/^19\\./"
-    },
-    {
-      "description": "Expo's plist parser (@expo/plist 0.10, still on SDK 58) omits the MIME type required by @xmldom/xmldom 0.9",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["package.json", "mobile/package.json"],
-      "matchPackageNames": ["@xmldom/xmldom"],
-      "allowedVersions": "/^0\\.8\\./"
     },
     {
       "description": "Keep Temurin runtime images on Java 25 (LTS)",
@@ -291,7 +252,7 @@
       "automerge": false
     },
     {
-      "description": "Keep Zod aligned across web, mobile, and shared schemas",
+      "description": "Keep Zod aligned across web and shared schemas",
       "matchManagers": ["npm"],
       "matchPackageNames": ["zod"],
       "groupName": "Zod validation"
@@ -375,24 +336,6 @@
       "groupName": "SLF4J"
     },
     {
-      "description": "React Navigation packages share React Native peer-dependency constraints",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": ["@react-navigation/**"],
-      "groupName": "React Navigation"
-    },
-    {
-      "description": "Keep native test tooling aligned with its React Native compatibility requirements",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": [
-        "expo-detox-config-plugin",
-        "@testing-library/react-native",
-        "detox"
-      ],
-      "groupName": "React Native test tooling"
-    },
-    {
       "description": "Pin every GitHub Action to a commit digest, GitHub-owned actions (actions/*, github/*) included: a tag can be moved to other code (76 of 77 aquasecurity/trivy-action tags were force-pushed to malicious commits in March 2026), and only a digest keeps a retargeted tag from running with the workflow's credentials. zizmor's unpinned-uses audit in CI fails on any tag ref. Renovate keeps each pin current from its '# vX.Y.Z' comment.",
       "matchManagers": ["github-actions"],
       "pinDigests": true
@@ -428,18 +371,6 @@
       "groupName": "Privileged GitHub Actions",
       "groupSlug": "privileged-actions",
       "automerge": false
-    },
-    {
-      "description": "Blocked on Expo: babel-preset-expo (SDK 58 and canary) is built on Babel 7, so @babel/core 8 and babel-plugin-transform-import-meta 3 (requires Babel 8) cannot move. Fully suppressed: no branch, no PR, dashboard-only.",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["mobile/package.json"],
-      "matchPackageNames": [
-        "@babel/core",
-        "babel-plugin-transform-import-meta"
-      ],
-      "matchUpdateTypes": ["major"],
-      "enabled": false,
-      "groupName": "Blocked on Expo SDK upgrade"
     },
     {
       "description": "The Renovate image runs with RENOVATE_TOKEN: review every update, patches included. Its own group keeps it out of the automerged all-patch batch (one non-automerge member would hold that whole branch back). Must stay below the catch-all groups.",

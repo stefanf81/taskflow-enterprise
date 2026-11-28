@@ -216,7 +216,7 @@ jobs:
           scanners: vuln
           scan-ref: .
           # `.cache`: trivy-action keeps its DB under $GITHUB_WORKSPACE/.cache/trivy.
-          skip-dirs: frontend,mobile,shared,.git,.gradle,build,.cache
+          skip-dirs: frontend,shared,.git,.gradle,build,.cache
           # The root package-lock.json (all JavaScript workspaces) is scanned
           # as its own component below so findings are not misattributed to
           # the Backend component.
@@ -238,9 +238,9 @@ jobs:
           category: trivy-fs-Backend
           wait-for-processing: "false"
 
-      # The single npm workspaces lockfile covers frontend, mobile, shared/schemas and the
-      # root tooling (knip). Trivy finds lockfiles, not package.json files, so scanning the
-      # frontend/, mobile/ and shared/schemas directories separately would match nothing now.
+      # The single npm workspaces lockfile covers frontend, shared/* and the root tooling
+      # (knip). Trivy finds lockfiles, not package.json files, so scanning the frontend/ and
+      # shared/ directories separately would match nothing now.
       - name: Trivy FS (JavaScript workspaces)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

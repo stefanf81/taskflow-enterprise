@@ -2,7 +2,7 @@ name: Build backend JAR
 description: >-
   Set up the backend JDK and a read-only (or no) Gradle cache, build the
   executable JAR and upload it as an artifact. One copy of the packaging steps that ci.yml
-  (`package`), dast.yml, pushdockerimage.yml and react-native-ci.yml share.
+  (`package`), dast.yml and pushdockerimage.yml share.
   Expects the repository to be checked out.
 inputs:
   java-version:
