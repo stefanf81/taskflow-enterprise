@@ -19,6 +19,13 @@ _Detail moved out of [`AGENTS.md`](../../AGENTS.md); the text is unchanged._
   databases. `./gradlew testcontainersTest` runs the tagged PostgreSQL suite.
   A test that must run on H2 pins `spring.datasource.url` in
   `@SpringBootTest(properties = …)`.
+- **"Deprecated Gradle features … incompatible with Gradle 10"** in every Gradle job comes from one
+  call: the SpotBugs Gradle plugin 6.5.13 (`SpotBugsBasePlugin.createPluginConfiguration`) uses
+  `Configuration.setVisible`, deprecated for Gradle 11. It is not in `build.gradle`, although the
+  warning points at its `spotbugsPlugins` line. Plugin 6.5.15 no longer calls it; take it with
+  Renovate once it clears the 3-day hold. Find the source of any new one with
+  `./gradlew help --no-configuration-cache --warning-mode all --stacktrace` (a reused
+  configuration cache skips the configure phase and prints nothing).
 - Full `./verify.sh` also requires `psql` on `PATH` for the migration-preparation script tests. Homebrew's `libpq` is keg-only: use `PATH="$(brew --prefix libpq)/bin:$PATH" ./verify.sh` after installing it.
 - On macOS Rancher Desktop (`unix://…/.rd/docker.sock`), `verify.sh` sets `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` for Ryuk unless already explicitly set. Direct Gradle invocations need that environment override too; do not disable Ryuk or change the host Docker endpoint to fix the VM mount.
 - Refresh `api/openapi.json` only with `npm run api:spec:update` against a running backend (`./gradlew bootRun`). A document dumped from a test context (MockMvc) lists `servers` as `http://localhost` instead of `http://localhost:8080`, and CI's OpenAPI Contract job compares the live document exactly; `verify.sh` does not catch it.
