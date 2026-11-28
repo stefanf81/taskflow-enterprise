@@ -122,7 +122,7 @@ Submits the complete, deep Java and Gradle dependency tree directly to the GitHu
 
 See [`security.yml`](../../.github/workflows/security.yml) for details on:
 
-- **Trivy Filesystem Scan:** Report-only (`exit-code: 0`, `scanners: vuln`) SARIF upload partitioned across five distinct scans: Backend (`.`), Frontend (`frontend/`), Mobile (`mobile/`), Shared Schemas (`shared/schemas/`), and Root (repository-root `package-lock.json`), surfaced in the Code Scanning tab with dedicated category namespaces (`trivy-fs-Backend`, `-Frontend`, `-Mobile`, `-Shared`, `-Root`). Because the scans gate nothing, the uploads skip `wait-for-processing` (7–8 s → ~2 s each). Non-component and build directories (`node_modules/`, `build/`, `.gradle/`, `dist/`, `android/`, `ios/`, `.git/`) are explicitly excluded. Severity asymmetry vs. the Docker image hard gate is deliberately maintained — see the inline notes.
+- **Trivy Filesystem Scan:** Report-only (`exit-code: 0`, `scanners: vuln`) SARIF upload partitioned across two scans: Backend (`.`, skipping the JavaScript directories and the lockfile) and JavaScript workspaces (the root `package-lock.json`, which covers `frontend` and `shared/*`), surfaced in the Code Scanning tab as `trivy-fs-Backend` and `trivy-fs-JavaScript`. Because the scans gate nothing, the uploads skip `wait-for-processing` (7–8 s → ~2 s each). Non-component and build directories (`node_modules/`, `build/`, `.gradle/`, `dist/`, `.git/`) are explicitly excluded. Severity asymmetry vs. the Docker image hard gate is deliberately maintained — see the inline notes.
 - **Trivy Database Caching:** `trivy-action` manages its own workspace-local
   vulnerability database cache and binary cache. The workflows do not layer a
   second cache over it.
@@ -135,7 +135,7 @@ See [`security.yml`](../../.github/workflows/security.yml) for details on:
 Runs deep semantic security analysis in parallel across a four-leg matrix on every nightly run:
 
 - **Java/Kotlin (`build-mode: manual`):** CodeQL does not use `autobuild` here — an explicit "Build (manual)" step runs `./gradlew --no-daemon testClasses` so the build is deterministic and reproducible. The job's permissions are scoped to `contents: read` + `security-events: write` only; `actions: write` is explicitly **not** granted to this job (a separate cache-prune job elsewhere in the workflow scopes `actions: write` for cache deletion instead — CodeQL itself uses the runner's runtime token for artifact/cache uploads and doesn't need it).
-- **JavaScript/TypeScript (`build-mode: none`):** Scans the Angular 22 and React Native TypeScript sources directly without building, keeping the analysis lightweight.
+- **JavaScript/TypeScript (`build-mode: none`):** Scans the Angular 22 and `shared/*` TypeScript sources directly without building, keeping the analysis lightweight.
 - **Python (`build-mode: none`):** Scans any Python scripts in the repository (e.g. tooling/CI helper scripts); runs in parallel with the other legs at no added wall-clock cost.
 - **GitHub Actions (`build-mode: none`):** Scans the repository's own workflow YAML for Actions-specific security issues (e.g. script injection via untrusted event data).
 - **Extended Security Queries:** Configured with `queries: security-extended` to perform deep semantic checks for injection flaws, authentication bypasses, path traversals, and cryptographic weaknesses beyond the minimal default suite.
@@ -215,7 +215,6 @@ Audits the public external perimeter, exposed ports, HTTP/TLS compliance, and we
 GitHub evicts caches unused for 7 days and evicts least-recently-used entries once a repository passes 10 GB. Three jobs remove entries earlier, where it is known they will never be read again:
 
 - **`cleanup-pr-caches.yml`:** when a same-repository pull request closes or merges, deletes every cache scoped to `refs/pull/<n>/merge`. Only later runs of that PR could restore them. Fork PRs are skipped: their read-only token cannot delete, and `pull_request_target` is deliberately not used.
-- **`react-native-ci.yml` `ccache-retention`:** after a successful non-PR Android build, keeps only the newest `ccache-android-ccache-*` snapshot on the ref. ccache-action saves a new timestamped snapshot (~37 MB) on every run and restores only the newest one.
 - **`security.yml` `trivy-cache-retention`:** keeps the newest Trivy vulnerability and Java DB entry per family.
 
 `delete-old-caches.yml` additionally sweeps anything unused for 3+ days every Saturday.
@@ -381,8 +380,7 @@ the k6 image in `k6.yml`, and testssl.sh and Nikto in the external scan. The
 last two only publish rolling tags on GHCR, so their group ("External scanner
 images") is never automerged.
 `GITLEAKS_VERSION` is intentionally not annotated, because its release
-checksum (`GITLEAKS_SHA256`) must change in the same commit. The Node version in
-`mobile/eas.json` is not tracked either; bump it together with `mobile/.nvmrc`.
+checksum (`GITLEAKS_SHA256`) must change in the same commit.
 Security vulnerability alerts bypass the release quarantine so CVE patches open
 immediately with a `security` label. Routine updates and lock-file maintenance
 run weekly in an `on monday` (UTC) window, deduplicating npm workspaces via
@@ -398,55 +396,18 @@ Branches use a single global `rebaseWhen: auto` to avoid rebase churn; there is 
 per-rule override to `behind-base-branch` for automerging patch PRs.
 `ci.yml` detects same-repository `renovate/` branches and runs the backend,
 frontend, Testcontainers, and Playwright suites regardless of path filters.
-`react-native-ci.yml`'s `pull_request` trigger is deliberately **unfiltered** (a `paths:` filter on the trigger would make unrelated PRs show the required check as permanently "Expected" under branch protection). Instead, filtering happens via an internal `changes` job that computes whether mobile-relevant files changed (mobile, shared schemas, API
-contract, and the sync script); each downstream job's own `if:` then skips on
-unrelated PRs, and runs Android and iOS native jobs for same-repository Renovate and
-`maintenance/expo-sdk` branches. Its concurrency group includes the event name
-and only cancels pull-request runs, so a push to `main` cannot cancel the
-nightly native build. Its npm, CocoaPods and ExpoModulesJSI caches are saved
-only from non-PR runs. Lockfile pull requests restore the newest `main`
-snapshots instead (`BENCHMARKS.md` §55).
-
-The nightly `schedule` run also runs the Detox suite (`mobile/e2e/booking.e2e.test.ts`)
-on both platforms: `android-e2e` (an x86_64 `Pixel_6_API_35` emulator on
-`ubuntu-26.04` via `reactivecircus/android-emulator-runner`, fresh AVD without a
-snapshot) and `ios-e2e` (an `iPhone 17 Pro` simulator on `macos-26`), each
-against the release app built like `npm run e2e:build[:android]`. The backend is
-the packaged JAR from `e2e-backend-jar`, launched with `start-backend` on
-`localhost:8080` with the default profile (in-memory H2 with the demo seed, no
-Redis, dev admin password), because macOS runners have no Docker; the apps are
-built with `EXPO_PUBLIC_API_URL=http://localhost:8080` and
-`EXPO_PUBLIC_E2E_LOCAL_API=true`. They run only on `schedule` (not dispatch, not
-pull requests) and are not part of `android-gate`/`ios-gate`, so a failure turns
-the nightly red without blocking merges. Screenshots and logs of failed tests,
-the backend log and (iOS) the raw xcodebuild log are uploaded as
-`android-e2e-artifacts`/`ios-e2e-artifacts`.
+The mobile app's workflows (`react-native-ci.yml`, `expo-maintenance.yml`, the
+nightly Detox suites) moved to the mobile repository in 2026-11; they run against
+the backend image `pushdockerimage.yml` publishes.
 
 The following version-coupled ecosystems are grouped into cohesive Renovate
 PRs: Angular and its toolchain, Tailwind CSS, Zod across monorepo packages,
 Spring Boot plugin/BOM, Flyway, Hibernate, Netty, Log4j, Jackson (including BOMs),
-Tomcat Embed, OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, React Navigation,
-React Native test tooling, and GitHub Actions.
+Tomcat Embed, OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, and GitHub Actions.
 Grouped patch updates automerge automatically after required CI checks pass and
 the soak period elapses; grouped updates containing minor or major version releases
 remain review-only. PostgreSQL container images are pinned to major version 18 to
-prevent incompatible data volume upgrades. Renovate excludes only the named direct
-Expo, React, React Native, and native test dependencies in `mobile/package.json`
-(with `@types/react` aligned to React 19); it does not dynamically read Expo's SDK
-compatibility matrix. Add native modules with `npx expo install <package>`. For an
-Expo SDK upgrade, select the target `expo` version first, then run `npx expo install
---fix`, `npx expo install --check`, `npx expo-doctor`, and the mobile suites.
-
-`.github/workflows/expo-maintenance.yml` owns routine Expo compatibility
-updates. It runs weekly (Monday) and supports manual `workflow_dispatch` with
-`dryRun`; it aligns the SDK-managed dependency set, verifies Expo's compatibility and project
-health, pre-validates TypeScript (`lint`) and unit tests (`jest`), and creates or
-refreshes one maintenance PR with an itemized package diff summary. It also
-automatically closes obsolete maintenance PRs if the base branch is already
-aligned. The normal mobile CI does not run `expo install --check`: Expo can
-publish a new compatible patch without any change in a PR, so freshness is not a
-stable per-PR gate. The maintenance PR still runs the required JavaScript,
-Android, and iOS validations before merge.
+prevent incompatible data volume upgrades.
 
 The active `Protect main and require CI` ruleset protects `main`, requires
 branches to be current, and requires these checks before GitHub auto-merge can
@@ -455,9 +416,6 @@ complete:
 - `Backend`
 - `Frontend`
 - `End-to-End Tests`
-- `Mobile JavaScript`
-- `Android build and test`
-- `iOS simulator build`
 - `Gitleaks Secret Scan` (from `gitleaks.yml`; runs on every PR, no path filter)
 
 GitHub's platform automerge waits for every required check above. Docker image
@@ -465,9 +423,8 @@ builds and the hard Trivy image scan run in `ci.yml` and are not included in
 the active ruleset's required-status-check list. Major, pin, digest, and
 lock-file-maintenance updates remain reviewable PRs.
 
-The `Backend`, `Frontend`, `End-to-End Tests`, `Android build and test`, and
-`iOS simulator build` contexts are emitted by dedicated aggregator jobs
-(`backend-gate`, `frontend-gate`, `e2e-gate`, `android-gate`, `ios-gate`), not
+The `Backend`, `Frontend` and `End-to-End Tests` contexts are emitted by
+dedicated aggregator jobs (`backend-gate`, `frontend-gate`, `e2e-gate`), not
 by the build jobs themselves. Because a skipped job reports *success* to branch
 protection, the aggregators assert the prerequisite results via the shared
 `require-job-results` action and fail when change detection or a build job
@@ -485,8 +442,7 @@ the same implementation is not copied across workflows (and cannot drift):
   the install on a hit (used by the E2E job).
 - `build-backend-jar` — JDK + read-only Gradle cache (the `backend` job's entry;
   `gradle-cache: disabled` builds cold), builds the JAR and uploads it; used by
-  `package`, `dast.yml`, `pushdockerimage.yml` (no cache) and the mobile E2E
-  backend.
+  `package`, `dast.yml` and `pushdockerimage.yml` (no cache).
 - `start-backend` — generates disposable RSA keys, launches the JAR (`jar-path`
   must match exactly one file), and waits for `/actuator/health/readiness`,
   exposing the PID as an output. `wait: "false"` returns right after launch, so

@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 
+> **Note (2026-11):** the mobile app has since moved out of `mobile/` into its own repository (for now the `mobile` branch), which vendors `shared/*` and `api/openapi.json` from this one. The decision below is unchanged; the paths describe the app as it was here.
+
 ## Context
 
 TaskFlow's web frontend was built with Angular. To expand TaskFlow to mobile users on both Android (phones and tablets) and iOS (iPhone and iPad), a cross-platform mobile strategy was evaluated:
