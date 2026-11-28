@@ -20,7 +20,7 @@ Spring Boot Backend
   │   token, sent as `Authorization: Bearer <token>` on every request —
   │   `src/api/client.ts` sets `withCredentials: false`, so there is no cookie
   │   jar and no CSRF handshake on the mobile client at all.
-  └── Web path (frontend/, not this app): JWT in HttpOnly `access_token`
+  └── Web path (upstream frontend/, not this app): JWT in HttpOnly `access_token`
       cookie + CSRF double-submit (`XSRF-TOKEN` cookie + `X-XSRF-TOKEN`
       header required on all POST/PUT/DELETE except public guest endpoints)
 ```
@@ -33,15 +33,15 @@ Spring Boot Backend
 
 | Tool | Version | Verify |
 |------|---------|--------|
-| Node.js | 26.13.1 (`mobile/.nvmrc`) | `node -v` |
+| Node.js | 26.13.1 (`.nvmrc`) | `node -v` |
 | npm | 12.2.3 (CI pin; enforces `allowScripts`) | `npm -v` |
 | Java | 21 for local Android/Detox builds | `java -version` |
 | Xcode | >=16 | `xcodebuild -version` |
 | CocoaPods | >=1.15 | `pod --version` |
-| Docker | (for backend) | `docker ps` |
+| Docker | (for the backend image) | `docker ps` |
 
 Node 26 bundles npm 11.20.0, which silently ignores the `allowScripts` allowlist
-in `package.json`. CI installs npm 12.2.3 (declared in `frontend/package.json`
+in `package.json`. CI installs npm 12.2.3 (declared in `package.json`
 via `.github/actions/npm-ci`), so install the same version locally:
 
 ```bash
@@ -101,11 +101,8 @@ running the Android Detox commands.
 ## First-Time Setup
 
 ```bash
-# From the repository root: one install for all workspaces (frontend, mobile, shared/schemas).
-# Use `npm ci --workspace mobile --workspace shared/schemas` to install only the mobile app.
+# One install for the app and the vendored shared/* workspaces.
 npm ci
-
-cd mobile
 
 # Create the mobile environment file and set EXPO_PUBLIC_API_URL for the
 # simulator, emulator, or physical device as described below.
@@ -150,7 +147,7 @@ The backend is secured using enterprise-grade DevSecOps controls:
 
 ### 2. Local Backend Connectivity Matrix
 
-Configuration is defined in `mobile/.env`:
+Configuration is defined in `.env`:
 
 ```env
 EXPO_PUBLIC_API_URL=http://localhost:4200
@@ -167,13 +164,15 @@ Find your Mac's LAN IP: `ifconfig | grep "inet " | grep -v 127.0.0.1`
 The backend **must be running** before launching the mobile app:
 
 ```bash
-# From project root
+# The pinned, signed upstream backend image on http://localhost:8080 (default profile: in-memory
+# H2 with demo data, admin / admin-password). Point EXPO_PUBLIC_API_URL at :8080 for it.
+npm run backend:start
+# or, for the full stack (PostgreSQL, Redis, nginx on :4200), in a checkout of
+# stefanf81/taskflow-enterprise:
 ./start-docker.sh
-# or
-docker compose up -d db redis backend
 ```
 
-Verify API reachability: `curl http://localhost:4200/api/v1/catalog`
+Verify API reachability: `curl http://localhost:8080/api/v1/catalog` (or `:4200` for the full stack)
 
 ---
 
@@ -182,7 +181,7 @@ Verify API reachability: `curl http://localhost:4200/api/v1/catalog`
 To connect iOS Simulators, Android Emulators, or production mobile builds to a **Production Environment** (e.g., `https://api.taskflow.example.com`):
 
 #### Method A: Local `.env` Override (Quickest for Local Simulators)
-1. Edit `mobile/.env`:
+1. Edit `.env`:
    ```env
    EXPO_PUBLIC_API_URL=https://api.taskflow.example.com
    ```
@@ -198,7 +197,7 @@ EXPO_PUBLIC_API_URL=https://api.taskflow.example.com npx expo start -c
 ```
 
 #### Method C: EAS Build Profiles (`eas.json`)
-For standalone production builds or preview binaries shared with testers, `mobile/eas.json`'s `preview`/`production` profiles each set an `"environment"` field (`preview` / `production`) that pulls EAS-hosted environment variables configured on the EAS servers — `EXPO_PUBLIC_API_URL` is not a literal inline value in the checked-in file. The file itself sets only build-time literals: the TLS pinning policy, EAS's ccache switches, Expo's Metro tree shaking for `preview`, and the Node version of `mobile/.nvmrc` (the SDK 58 build images ship Node 22):
+For standalone production builds or preview binaries shared with testers, `eas.json`'s `preview`/`production` profiles each set an `"environment"` field (`preview` / `production`) that pulls EAS-hosted environment variables configured on the EAS servers — `EXPO_PUBLIC_API_URL` is not a literal inline value in the checked-in file. The file itself sets only build-time literals: the TLS pinning policy, EAS's ccache switches, Expo's Metro tree shaking for `preview`, and the Node version of `.nvmrc` (the SDK 58 build images ship Node 22):
 
 ```json
 "preview": {
@@ -243,13 +242,12 @@ eas build --profile preview --platform ios
 ### Step 1: Start the backend
 
 ```bash
-./start-docker.sh          # from project root
+npm run backend:start      # or upstream's ./start-docker.sh for the full stack
 ```
 
 ### Step 2: Launch the app
 
 ```bash
-cd mobile
 npx expo run:ios           # full build + launch
 ```
 
@@ -272,7 +270,6 @@ Then press ▶️ in Xcode.
 ## Running on Android Emulator
 
 ```bash
-cd mobile
 npx expo prebuild --platform android   # first time only
 npx expo run:android                   # build + launch
 ```
@@ -449,28 +446,4 @@ verify with `npx expo install --check` and `npx expo-doctor` before building.
 
 ## Project Structure
 
-```
-mobile/
-├── src/
-│   ├── api/            # Axios API client + endpoint modules
-│   ├── components/     # Reusable UI components
-│   │   ├── booking/    # Appointment booking widgets
-│   │   ├── common/     # Button, Card, Input, Modal, etc.
-│   │   └── lookbook/   # Style gallery
-│   ├── hooks/          # TanStack Query hooks
-│   ├── navigation/     # React Navigation (Root, Guest, Customer, Admin)
-│   ├── screens/        # Full-screen views
-│   ├── store/          # Zustand stores (auth, UI)
-│   ├── theme/          # Color constants
-│   ├── types/          # TypeScript interfaces
-│   └── utils/          # SecureStore wrapper
-├── __tests__/          # Jest test files
-├── assets/             # App icons, splash screen
-├── ios/                # Native Xcode project (generated)
-├── android/            # Native Android project (generated)
-├── .env                # Local environment (git-ignored)
-├── .env.example        # Environment template
-├── app.json            # Expo configuration
-├── eas.json            # EAS Build profiles
-└── package.json
-```
+See [Directory Structure in README.md](README.md#directory-structure).

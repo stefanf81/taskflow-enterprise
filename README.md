@@ -2,6 +2,15 @@
 
 A cross-platform mobile application for TaskFlow built with **React Native**, **Expo**, and **TypeScript**. Runs natively on **Android** (phones & tablets) and **iOS** (iPhone & iPad).
 
+> **Source of truth: [stefanf81/taskflow-enterprise](https://github.com/stefanf81/taskflow-enterprise).**
+> The Spring Boot backend and the Angular web app there define the API, the booking rules and the
+> features. This repository consumes them: `api/openapi.json` and `shared/` (`@taskflow/schemas`,
+> `@taskflow/domain`, `@taskflow/theme`) are byte-identical copies of upstream at the commit pinned
+> in [`upstream.json`](upstream.json), refreshed with `npm run upstream:sync` and verified by
+> `npm run upstream:check` (CI: `upstream-sync.yml`). Never edit them here: change the contract
+> upstream first, then sync and port. Features are ported from the web app
+> ([`docs/agents/contracts.md`](docs/agents/contracts.md), the `port-from-web` skill).
+
 ## Target Architecture
 
 ```
@@ -24,8 +33,8 @@ React Native + Expo Mobile Application
 
 The mobile app owns its platform-local contract directory under `src/`:
 
-* **API Types (`src/types/api.ts`)**: Re-exports the types generated once into `shared/schemas/src/generated/api-types.ts` from the reviewed root-level `api/openapi.json` baseline. Regenerate from the repository root with `npm run sync:api-types` and validate with `npm run sync:api-types:check`.
-* **Design System (`src/theme/colors.ts`)**: Imports theme tokens (`obsidian`, `gold`, `status`, `text`) from `src/theme/tokens.json`.
+* **API Types (`src/types/api.ts`)**: Re-exports the types upstream generates into the vendored `shared/schemas/src/generated/api-types.ts` from its reviewed `api/openapi.json` baseline. They change only through `npm run upstream:sync`.
+* **Design System (`src/theme/colors.ts`)**: Reads the shared design tokens (`palette`, `semantic`, `withAlpha`) from the vendored `@taskflow/theme` (`shared/theme/tokens.json`).
 * **Pure Time Utilities (`src/utils/time-utils.ts`)**: Owns pure 12h/24h time formatting and `isOverdue` calculations.
 
 ---
@@ -34,7 +43,7 @@ The mobile app owns its platform-local contract directory under `src/`:
 
 The mobile app connects to the Spring Boot REST API (`taskflow-backend`).
 
-### Local Development Setup (`mobile/.env`)
+### Local Development Setup (`.env`)
 
 Create the environment file before starting Metro:
 
@@ -139,10 +148,11 @@ openssl x509 -in intermediate.pem -pubkey -noout \
 ## Directory Structure
 
 ```
-mobile/
+./
+├── api/openapi.json         # Vendored upstream API contract (read-only, see upstream.json)
 ├── assets/                  # App icons, splash screens
 ├── e2e/                     # Detox E2E test suite (booking.e2e.test.ts, jest.config.js, README.md)
-├── metro/                   # Metro resolver rules (zod locales, workspace block list)
+├── metro/                   # Metro resolver rules (zod locales)
 ├── plugins/                 # Expo config plugins (withTaskflowTlsPinning.js — native SSL/TLS cert pinning)
 ├── src/
 │   ├── api/                 # Transport only: client.ts (Axios), contracts.ts (zod at the boundary), publicEndpoints.ts
@@ -167,15 +177,18 @@ mobile/
 │   ├── theme/               # Gold & Obsidian palette, tokens, and colors
 │   ├── types/               # Generated API types (api.ts) and navigation param lists
 │   ├── utils/               # Secure storage (expo-secure-store), time utilities, error and session helpers
-│   └── component-map.json   # Web ↔ mobile file mapping (checked by `npm run check:component-map` at the root)
+│   └── component-map.json   # Upstream web ↔ mobile file mapping (checked by `npm run check:component-map`)
 ├── __tests__/               # Jest & React Native Testing Library suites
 ├── test/                    # Jest setup and mocks; test/security holds the node:test suites (npm run test:security)
+├── scripts/                 # sync-upstream.mjs, start-backend.sh, dependency-tree and component-map checks
+├── shared/                  # Vendored upstream packages @taskflow/{domain,schemas,theme} (read-only)
 ├── vendor/                  # Vendored security-patch tarballs (see vendor/README.md)
 ├── .detoxrc.js              # Detox dual-platform E2E configuration (Android APK & iOS App)
 ├── App.tsx                  # Application entry point
 ├── app.json                 # Expo configuration
 ├── eas.json                 # EAS Build configuration (Android APK/AAB, iOS IPA)
-├── metro.config.js          # Metro config: watches only ../shared, resolves node_modules from mobile/
+├── metro.config.js          # Metro config (zod locales, CommonJS react-hook-form)
+├── upstream.json            # Pinned upstream commit, vendored paths and E2E backend image
 └── package.json
 ```
 
@@ -235,7 +248,7 @@ npx expo install --check
 npx expo-doctor
 ```
 
-Commit `mobile/package.json` and the root `package-lock.json` together. Renovate continues to
+Commit `package.json` and `package-lock.json` together. Renovate continues to
 manage ordinary libraries such as Axios, Zod, Zustand, TanStack Query, and React
 Hook Form. React Navigation and native test tooling remain review-only grouped
 updates because they carry React Native peer-dependency constraints.
@@ -247,11 +260,11 @@ TaskFlow vendors backports of upstream security fixes until a usable npm fix is 
 2. **`deepmerge@4.3.1` (GHSA-gcqx-w48m-w2h4):** Defines a `__proto__` key as an own property instead of replacing the merged object's prototype (Expo config, Jest config). No fixed release exists.
 3. **`stream-json@1.9.1` (GHSA-mjw6-4jj6-33hc, GHSA-528h-pc64-c93x):** Backports the 3.6.0 `__proto__` fix and the 3.5.0 filter depth cap for Detox and bunyamin, which cannot load the ESM-only 3.x line. GHSA-hqr4-qq8f-hg3x affects only the 3.x JSONC parser.
 
-(`node-forge` CVE-2026-85393 / GHSA-86w9-cpqp-85rv is resolved by upstream `node-forge@1.4.2`, verified by `mobile/test/security/node-forge.test.cjs`.)
+(`node-forge` CVE-2026-85393 / GHSA-86w9-cpqp-85rv is resolved by upstream `node-forge@1.4.2`, verified by `test/security/node-forge.test.cjs`.)
 
-The patches are applied via npm `overrides` (in the root `package.json`) using local `.tgz` archives in `mobile/vendor/`. This preserves `lockfileVersion: 3` (ensuring Renovate compatibility) and requires no install-time script execution (`npm ci --ignore-scripts` compatible).
+The patches are applied via npm `overrides` (in `package.json`) using local `.tgz` archives in `vendor/`. This preserves `lockfileVersion: 3` (ensuring Renovate compatibility) and requires no install-time script execution (`npm ci --ignore-scripts` compatible).
 
-> For detailed patch diffs, tarball rebuild scripts, test suites, and upstream removal procedures, see **[`mobile/vendor/README.md`](vendor/README.md)**.
+> For detailed patch diffs, tarball rebuild scripts, test suites, and upstream removal procedures, see **[`vendor/README.md`](vendor/README.md)**.
 
 ---
 

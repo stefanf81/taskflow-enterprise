@@ -34,7 +34,9 @@
     "upstream:check": "node scripts/sync-upstream.mjs --check",
     "upstream:status": "node scripts/sync-upstream.mjs --status",
     "lint:all": "npm run lint && npm run check:component-map && npm run check:dependency-tree",
-    "deps:unused": "knip --include dependencies"
+    "deps:unused": "knip --include dependencies",
+    "backend:start": "scripts/start-backend.sh",
+    "backend:stop": "scripts/start-backend.sh stop"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",

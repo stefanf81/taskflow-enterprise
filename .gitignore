@@ -20,3 +20,13 @@ web-build/
 android/
 ios/
 coverage/
+
+# Detox artifacts and the E2E backend copied out of the upstream image
+artifacts/
+e2e-backend/
+e2e-backend.log
+e2e-backend-diagnostics/
+
+# Local environment variants (keep the template)
+.env*
+!.env.example

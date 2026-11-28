@@ -25,7 +25,7 @@ Both Android and iOS share the exact same E2E test suite file (`e2e/booking.e2e.
 
 ### Nightly CI
 
-`react-native-ci.yml` runs this suite every night (`schedule` only) in the `android-e2e` and `ios-e2e` jobs. There is no Docker on GitHub's macOS runners, so instead of the compose stack both jobs start the packaged backend JAR on `localhost:8080` with the default profile (in-memory H2 with the demo seed data) and build the apps with `EXPO_PUBLIC_API_URL=http://localhost:8080`. The Android job builds `x86_64` (`DETOX_ANDROID_ABIS`) for the runner's emulator. The jobs do not block pull requests; failed-test screenshots and logs are in the `android-e2e-artifacts`/`ios-e2e-artifacts` run artifacts. To rehearse a CI run locally, run the JAR the same way (`./gradlew bootJar`, then `java -jar build/libs/*.jar` without a profile) and build with that API URL.
+`react-native-ci.yml` runs this suite every night (`schedule` only) in the `android-e2e` and `ios-e2e` jobs. The backend is upstream's published image, pinned by digest in `upstream.json` (`backendImage`): the `e2e-backend` job verifies its cosign signature (upstream's `pushdockerimage.yml` on `main`) and copies the Spring Boot application out of it. There is no Docker on GitHub's macOS runners, so both jobs then run that application with a JDK on `localhost:8080` with the default profile (in-memory H2 with the demo seed data) and build the apps with `EXPO_PUBLIC_API_URL=http://localhost:8080`. The Android job builds `x86_64` (`DETOX_ANDROID_ABIS`) for the runner's emulator. The jobs do not block pull requests; failed-test screenshots and logs are in the `android-e2e-artifacts`/`ios-e2e-artifacts` run artifacts. To rehearse a CI run locally, start the same image with `npm run backend:start` (Docker, `localhost:8080`) and build with that API URL.
 
 Both jobs also run on manual workflow dispatch. Before Detox, a bounded authentication preflight
 checks mobile login, bearer `/auth/me` and logout with the disposable dev admin. It fails rather
@@ -34,7 +34,7 @@ than retries if any operation exceeds 10 seconds, the release app's request time
 
 E2E builds (`EXPO_PUBLIC_E2E_LOCAL_API=true`) give each app request 30 seconds instead of 10
 (`apiTimeoutMs` in `src/api/client.ts`). On the hosted iOS runner the simulator's post-boot work
-keeps the load average in the hundreds (BENCHMARKS §71), and the backend once took 13.95 s to
+keeps the load average in the hundreds (upstream BENCHMARKS §71), and the backend once took 13.95 s to
 create a booking: the app gave up at 10 s with the booking already saved, so the receipt never
 appeared. Release builds keep 10 seconds.
 
@@ -111,7 +111,7 @@ is healthy; a later host probe passing can help distinguish a transient/device-s
 
 ## 🔧 Local E2E build requirements
 
-* `mobile/.env` must contain `EXPO_PUBLIC_API_URL=http://localhost:4200` (the Docker stack's nginx) and `EXPO_PUBLIC_E2E_LOCAL_API=true`, and the app must be prebuilt **without** `TASKFLOW_TLS_POLICY=required` (that policy refuses local HTTP).
+* `.env` must contain `EXPO_PUBLIC_API_URL=http://localhost:8080` (`npm run backend:start`) or `http://localhost:4200` (upstream's full Docker stack behind nginx) and `EXPO_PUBLIC_E2E_LOCAL_API=true`, and the app must be prebuilt **without** `TASKFLOW_TLS_POLICY=required` (that policy refuses local HTTP).
 * `EXPO_PUBLIC_E2E_LOCAL_API=true` also freezes the Home promo-dot animation: Detox on iOS waits for the app to go idle and an endless animation keeps it busy forever (every test timed out after 120 s).
 * Both release builds bundle with Expo's experimental Metro tree shaking (the two `EXPO_UNSTABLE_*` variables above), the same as the EAS `preview` profile; these runs are its device validation before `production` gets it (see the mobile README, "Tree shaking (staged)"). The variables are not Gradle task inputs: after toggling them, rebuild with `--rerun-tasks` or delete `android/app/build`.
 * Android release builds run R8. `plugins/withDetoxProguardRules.js` adds Detox's keep rules only when the Gradle invocation builds an androidTest APK (`npm run e2e:build:android`).
