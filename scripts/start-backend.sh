@@ -25,7 +25,9 @@ docker rm -f "$name" > /dev/null 2>&1 || true
 # Loopback only: the backend runs with the demo admin login. The iOS simulator reaches the host's
 # localhost and the Android emulator reaches it as 10.0.2.2. No --rm, so a crashed container keeps
 # its logs; the next start or `stop` removes it.
-docker run -d --name "$name" --platform linux/amd64 -p 127.0.0.1:8080:8080 "$ref" > /dev/null
+# No OTLP collector runs locally either; tracing stays on, only the export is off.
+docker run -d --name "$name" --platform linux/amd64 -p 127.0.0.1:8080:8080 \
+  -e MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED=false "$ref" > /dev/null
 
 for _ in $(seq 1 120); do
   if curl -fs --max-time 3 http://localhost:8080/actuator/health/readiness > /dev/null; then

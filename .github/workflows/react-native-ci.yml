@@ -1038,7 +1038,12 @@ jobs:
       - name: Start backend
         id: backend
         uses: ./.github/actions/start-backend
-        env: &e2e-backend-access-log
+        env: &e2e-backend-env
+          # No OTLP export: no collector runs here, so every sampled span was a failed HTTP call
+          # (upstream backend log: "Failed to export ... spans") competing for CPU while the iOS
+          # simulator's post-boot work starves the runner. Tracing itself stays active, as in
+          # upstream's image smoke test and docker-compose.yml.
+          MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: "false"
           # CI-only: path/status/duration, never query strings, headers, credentials or bodies.
           SERVER_TOMCAT_ACCESSLOG_ENABLED: "true"
           SERVER_TOMCAT_ACCESSLOG_DIRECTORY: ${{ github.workspace }}/e2e-backend-diagnostics
@@ -1328,7 +1333,7 @@ jobs:
       - name: Start backend
         id: backend
         uses: ./.github/actions/start-backend
-        env: *e2e-backend-access-log
+        env: *e2e-backend-env
         with:
           jar-path: e2e-backend/application.jar
           log-file: e2e-backend.log

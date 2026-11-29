@@ -182,14 +182,15 @@ test('a missing or invalid backend PID never attaches to an unrelated process', 
   }
 });
 
-test('both Detox jobs enable safe access logs, require preflight and preserve failure diagnostics', async () => {
+test('both Detox jobs enable safe access logs, disable OTLP export, require preflight and preserve failure diagnostics', async () => {
   const workflow = await fs.readFile(path.join(__dirname, '../workflows/react-native-ci.yml'), 'utf8');
   const android = workflow.split('  android-e2e:')[1].split('  ios-e2e:')[0];
   const ios = workflow.split('  ios-e2e:')[1];
-  assert.match(android, /env: &e2e-backend-access-log/);
+  assert.match(android, /env: &e2e-backend-env/);
+  assert.match(android, /MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED: "false"/);
   assert.match(android, /SERVER_TOMCAT_ACCESSLOG_PATTERN: "%t %m %U %s %D"/);
   assert.match(android, /SERVER_TOMCAT_ACCESSLOG_BUFFERED: "false"/);
-  assert.match(ios, /env: \*e2e-backend-access-log/);
+  assert.match(ios, /env: \*e2e-backend-env/);
   assert.match(android, /&mobile-backend-preflight/);
   assert.match(ios, /\*mobile-backend-preflight/);
   assert.match(android, /&mobile-backend-diagnostics/);
