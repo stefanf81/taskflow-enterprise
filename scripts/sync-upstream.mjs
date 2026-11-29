@@ -25,8 +25,10 @@
  * $GITHUB_STEP_SUMMARY when set.
  *
  * Options: --upstream-dir <git checkout> uses an existing clone instead of a temporary partial
- * clone (missing commits are fetched in full, so the clone stays a normal, non-shallow one); UPSTREAM_URL overrides the clone URL; UPSTREAM_READ_TOKEN
- * (a token with contents: read on a private upstream) is sent as an HTTP header, never in the URL.
+ * clone (missing commits are fetched in full, so the clone stays a normal, non-shallow one).
+ * UPSTREAM_URL overrides the clone URL. UPSTREAM_READ_TOKEN (contents: read on a private upstream)
+ * is sent as an HTTP header to the upstream's host only, through git's GIT_CONFIG_* environment:
+ * never in the URL, on git's command line or in a config file.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -73,9 +75,16 @@ function parseArgs(argv) {
 const readConfig = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 const writeConfig = (config) => fs.writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
 
+// Credentials for a private upstream reach git through GIT_CONFIG_* environment variables,
+// never argv (a failed command's error message prints its arguments, and `ps` shows them) and
+// never a config file. Every git call inherits them, the lazy blob fetches of the partial
+// clone included. Set by Upstream for its URL only.
+let gitAuthEnv = {};
+
 function git(cwd, args, options = {}) {
   return execFileSync('git', args, {
     cwd,
+    env: { ...process.env, ...gitAuthEnv },
     encoding: options.encoding ?? 'utf8',
     maxBuffer: 512 * 1024 * 1024,
     stdio: ['ignore', 'pipe', options.quiet ? 'ignore' : 'inherit'],
@@ -86,6 +95,7 @@ function git(cwd, args, options = {}) {
 class Upstream {
   constructor(config, upstreamDir) {
     this.url = process.env.UPSTREAM_URL || `https://github.com/${config.repository}.git`;
+    gitAuthEnv = Upstream.authEnv(this.url);
     this.temp = !upstreamDir;
     this.dir = upstreamDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'taskflow-upstream-'));
     if (this.temp) {
@@ -103,11 +113,11 @@ class Upstream {
       if (local) return local;
     }
     // The temp clone is blob-less and shallow: trees only, and git archive/diff fetch the blobs
-    // they need lazily (with the header auth() stored in its config). A given checkout is the
+    // they need lazily (authenticated through gitAuthEnv). A given checkout is the
     // developer's own clone: a plain fetch, so it is not made shallow or partial and needs no
     // credentials after this call.
     const shape = this.temp ? ['--depth=1', '--filter=blob:none'] : [];
-    git(this.dir, [...this.auth(), 'fetch', '-q', ...shape, this.url, ref]);
+    git(this.dir, ['fetch', '-q', ...shape, this.url, ref]);
     return git(this.dir, ['rev-parse', 'FETCH_HEAD^{commit}']).trim();
   }
 
@@ -120,18 +130,16 @@ class Upstream {
     }
   }
 
-  /** Git options that authenticate to a private upstream. */
-  auth() {
+  /** Sends UPSTREAM_READ_TOKEN, if set, to the upstream's host only (see gitAuthEnv). */
+  static authEnv(url) {
     const token = process.env.UPSTREAM_READ_TOKEN;
-    if (!token) return [];
+    if (!token || !/^https:\/\//.test(url)) return {};
     const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
-    // The temp clone keeps the header in its own config for the lazy blob fetches; a given
-    // checkout only gets it for this one command, never written to its config.
-    if (this.temp) {
-      git(this.dir, ['config', 'http.extraHeader', header]);
-      return [];
-    }
-    return ['-c', `http.extraHeader=${header}`];
+    return {
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: `http.${new URL(url).origin}/.extraHeader`,
+      GIT_CONFIG_VALUE_0: header,
+    };
   }
 
   tryRevParse(ref) {

@@ -1,3 +1,5 @@
+import { cleanup } from '@testing-library/react-native';
+
 import { server } from './mocks/server';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -23,7 +25,14 @@ const failOnUncaughtRenderErrors = (when: string) => {
     throw new Error(`Uncaught render error(s) ${when}:\n${errors.join('\n')}`);
   }
 };
-afterEach(() => failOnUncaughtRenderErrors('during the test'));
+// This hook is registered before the testing library's own auto-cleanup, and same-level
+// afterEach hooks run in definition order: unmount here first, so an error raised while this
+// test's tree is torn down is reported against this test, not the next one. The library's
+// later cleanup then finds nothing left to unmount.
+afterEach(async () => {
+  await cleanup();
+  failOnUncaughtRenderErrors('during the test');
+});
 // A render scheduled by a test's own teardown (a store reset re-running an effect, say) lands
 // after afterEach: still fail the file.
 afterAll(() => failOnUncaughtRenderErrors('after the last test of this file'));

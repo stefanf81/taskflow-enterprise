@@ -535,10 +535,11 @@ jobs:
   android-gate:
     name: Android build and test
     # Depend on the whole mobile chain so an upstream failure cannot be masked
-    # as a skipped-and-therefore-successful native job. The Detox jobs are in
-    # it too: skipped on pull requests and pushes (the gate passes), but a
-    # failed or cancelled nightly/dispatched E2E run fails this context.
-    needs: [changes, javascript, android, e2e-backend, android-e2e]
+    # as a skipped-and-therefore-successful native job. Not the Detox jobs: a
+    # required context lands on the commit, so a manual E2E run on a pull
+    # request's branch would otherwise turn that PR's required check red.
+    # E2E has its own, non-required context (`e2e-gate`, "Mobile E2E").
+    needs: [changes, javascript, android]
     # Runs even when `android` is skipped (non-mobile PRs) so the required
     # context is always reported, but not on cancellation (`always()` would
     # report a bogus success for a superseded run).
@@ -843,8 +844,8 @@ jobs:
   # results rather than relying on the skipped check.
   ios-gate:
     name: iOS simulator build
-    # As android-gate: a skipped E2E passes, a failed or cancelled one fails.
-    needs: [changes, javascript, ios, e2e-backend, ios-e2e]
+    # As android-gate: the native chain only; E2E is asserted by e2e-gate.
+    needs: [changes, javascript, ios]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -874,8 +875,8 @@ jobs:
   # AOT training does. The tests exercise UI flows, not nginx or PostgreSQL. An
   # iOS simulator shares the host's network, and the app maps localhost to
   # 10.0.2.2 on the Android emulator. Nightly and on manual runs only, so it
-  # never blocks a pull request (skipped there); the android/ios gates still
-  # list these jobs, so a failed E2E run turns the required contexts red.
+  # never blocks a pull request (skipped there). A failed E2E run turns the
+  # "Mobile E2E" context (e2e-gate) red, which is not a required check.
   e2e-backend:
     name: Mobile E2E backend (published image)
     # Nightly, and manually dispatchable so a change to the E2E setup itself
@@ -1649,3 +1650,25 @@ jobs:
           retention-days: 7
 
       - *stop-e2e-backend
+
+  # Asserts the Detox results in their own context. Deliberately not required
+  # in the branch ruleset: GitHub attaches contexts to the commit, so a manual
+  # E2E run on a pull request's branch must not be able to block that PR. A
+  # skipped E2E (pull requests, pushes) passes; a failed or cancelled one fails.
+  e2e-gate:
+    name: Mobile E2E
+    needs: [changes, e2e-backend, android-e2e, ios-e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Assert E2E job results
+        uses: ./.github/actions/require-job-results
+        with:
+          needs: ${{ toJSON(needs) }}
+          required: changes

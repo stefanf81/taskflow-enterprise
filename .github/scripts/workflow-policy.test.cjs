@@ -210,3 +210,19 @@ test('vendored upstream paths are never edited by a workflow', () => {
   }
   assert.deepEqual(offenders, []);
 });
+
+test('Detox results stay out of the required gates', () => {
+  // Contexts attach to the commit: if a required gate needed the Detox jobs, a manual E2E run
+  // on a pull request's branch could block that PR. E2E has its own context, "Mobile E2E".
+  const workflow = fs.readFileSync(path.join(workflowDir, 'react-native-ci.yml'), 'utf8');
+  const needs = (job) => jobBlock(workflow, job).find((line) => /^    needs:/.test(line)) ?? '';
+  for (const gate of ['android-gate', 'ios-gate']) {
+    assert.doesNotMatch(needs(gate), /e2e/, `${gate} must not depend on the E2E jobs`);
+  }
+  const e2eGate = jobBlock(workflow, 'e2e-gate').join('\n');
+  assert.match(e2eGate, /name: Mobile E2E/);
+  for (const job of ['e2e-backend', 'android-e2e', 'ios-e2e']) {
+    assert.match(needs('e2e-gate'), new RegExp(`\\b${job}\\b`));
+  }
+  assert.match(e2eGate, /if: \$\{\{ !cancelled\(\) \}\}/);
+});
