@@ -462,3 +462,21 @@ test('the DAST web scan with the AJAX spider must reach the backend like one', (
   const web = dast.slice(dast.indexOf('\n  dast-web:'));
   assert.match(web, /^\s+min-served: \$\{\{ env\.ENABLE_AJAX_SPIDER == 'true' && '\d{4,}' \|\| '\d+' \}\}$/m);
 });
+
+test('the dependency audit writes its issue from main, once a week', () => {
+  // A dispatch from any branch rewrote the tracking issue with that branch's results, and
+  // every Renovate run dispatched on a Monday started another full audit.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'dependency-health-audit.yml'), 'utf8');
+  const report = workflow.slice(workflow.indexOf('\n  report:\n'));
+  const condition = report.slice(report.indexOf('\n    if: |'), report.indexOf('\n    runs-on:'));
+  assert.match(condition, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+  assert.match(workflow, /^\s+RENOVATE_EVENT: \$\{\{ github\.event\.workflow_run\.event \}\}$/m);
+  assert.match(workflow, /if \[\[ "\$\{RENOVATE_EVENT\}" != "schedule" \]\]; then/);
+});
+
+test('Renovate never skips the release-age soak for releases without a timestamp', () => {
+  // `timestamp-optional` lets a release the registry reports no timestamp for through at once,
+  // automerge included. Such updates wait on the Dependency Dashboard instead (docs/agents/ci.md).
+  const config = fs.readFileSync(path.join(root, 'renovate.json'), 'utf8');
+  assert.doesNotMatch(config, /timestamp-optional/);
+});
