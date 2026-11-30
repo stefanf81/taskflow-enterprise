@@ -3425,3 +3425,46 @@ Do they make the current Java 25 image better without an upgrade?
    - Check that against the limit and the off-heap headroom (direct memory, metaspace, code cache) before adopting.
 2. Optionally `-XX:+UseCompactObjectHeaders` in the Dockerfile's training `RUN`, both validation `RUN`s and the `CMD` together. Setting it only in `JAVA_TOOL_OPTIONS` silently disables the AOT cache (ADR-020 decision 4). This mostly saves allocation.
 3. Confirm on the production Ryzen 5 7430U (Zen 3) with the same harness before either change, including pause distribution, which these runs did not capture per request.
+
+---
+
+## 🐳 88. The Backend Image Build Waited on archive.ubuntu.com (2026-11-30)
+
+**Goal:** find why `docker-backend` became the slowest job of `main` pushes, and why it failed four times on 2026-11-30.
+
+**Methodology:** per-step timings of the last 20 successful `ci.yml` runs through the Actions API, then BuildKit's own `#N DONE` times and apt's `Fetched … in …` lines in the Build Image logs. The fix was tried locally with the pinned Temurin base (Docker 29.9, the default `docker` builder, as in CI) against the Azure mirror, no mirror, and a dead mirror (`127.0.0.1:9`).
+
+### Results
+
+| Run (`main` push) | Build Image | `runtime` apt | `prod` apt | Index download (27.5 MB) |
+| :--- | ---: | ---: | ---: | :--- |
+| 46344619450 (nightly, normal) | 58 s | 6.4 s | 6.9 s | ~3 s |
+| 45784799630 | 142 s | 115 s | 8 s | 1 min 51 s (248 kB/s) |
+| 45799542177 | 214 s | 118 s | 74 s | 49 s and 34 s |
+| 45802034498 | 478 s | 76 s | 380 s | 43 s and 5 min 1 s (91 kB/s) |
+| 46429821558 | 137 s | 5 s | 90 s | 1 min 25 s |
+
+* **The image build, not the unit suite, set the pace of `main` pushes.** In every sampled push, `docker-backend` finished last, 80–520 s after `backend`. A build-cache hit leaves `backend` at 44–71 s, so the 11 s of slack measured for `docker-backend` in §67 is gone. The time went to apt. The CDS training (22–33 s) and every other layer stayed flat.
+* **Two cold index downloads per build.** The `runtime` stage (tini, wget) and the `prod` refresh each run `apt-get update`. With no layer cache in CI, both fetch the full 27.5 MB of indexes from `archive.ubuntu.com` and `security.ubuntu.com`. The runner's own apt uses Azure's in-region mirror, but nothing inside the build did.
+* **Four failures on 2026-11-30** (runs 46421042586 twice, 46425349402, 46425724502): `Unable to connect to archive.ubuntu.com:80` after 93–152 s of apt's own retries.
+
+| Local trial (`apt-get update` + `install tini wget`) | Wall time | Result |
+| :--- | ---: | :--- |
+| Azure mirror | 7 s | indexes at 13–16 MB/s |
+| No mirror (base image's sources) | 6 s | unchanged behaviour |
+| Dead mirror, fallback to the Ubuntu hosts | 40 s | succeeds after apt's default 3 retries (~7 s per file) |
+| Dead mirror with `Acquire::Retries "5"` | 2 min 40 s | succeeds; the 31 s backoff per file delays the fallback |
+
+### Adopted
+
+* **Dockerfile:** a small `apt-config` stage. Both apt `RUN`s bind-mount it at `/run/apt-config` and set `APT_CONFIG` for that `RUN` only.
+  * With `UBUNTU_MIRROR` set, the sources' archive and security URIs become `mirror+file:` lists: the mirror is tried first (`priority:1`) and the original host is the fallback.
+  * Nothing reaches a layer. The final image keeps the base's `ubuntu.sources`, and `/run/apt-config` does not exist in it.
+  * With `UBUNTU_MIRROR` empty, apt.conf is empty and apt uses the base image's own sources. That applies to compose, `pushdockerimage.yml`, and an arm64 base, whose sources name `ports.ubuntu.com`.
+* **`ci.yml`:** `docker-backend` passes `UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/`.
+
+### Not adopted
+
+* **`Acquire::Retries "5"`**: apt 3.2 already retries 3 times. More retries only lengthen the wait before the fallback (table above).
+* **A second Build Image step on failure**: the mirror fallback covers the outage that failed the builds, and a retry would duplicate the build configuration that `ContainerConfigGuardTest` reads.
+* **The mirror for release builds**: `pushdockerimage.yml` keeps the base image's sources. Releases are rare and not on a critical path.

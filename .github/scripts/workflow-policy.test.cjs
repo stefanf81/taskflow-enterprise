@@ -393,3 +393,28 @@ test('the DAST API scan sends its token and proves it', () => {
   assert.match(api, /^\s+require-success: \/api\/v1\/\S+$/m);
   assert.match(api, /^\s+token: \$\{\{ steps\.auth\.outputs\.token \}\}$/m);
 });
+
+test('a missing boolean input is never compared with false', () => {
+  // Scheduled and push runs have no inputs, and GitHub compares null and false as equal
+  // (both 0), so `inputs.x != false` is false there: every nightly DAST scan ran in audit
+  // mode without the AJAX spider, and k6 never ran its early-click check. Default with
+  // `github.event_name != 'workflow_dispatch' || inputs.x` instead.
+  const offenders = [];
+  for (const file of [...workflows, ...actions]) {
+    fs.readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+      if (line.trimStart().startsWith('#')) return;
+      if (/\binputs\.[\w-]+\s*[!=]=\s*false\b|\bfalse\s*[!=]=\s*inputs\./.test(line)) {
+        offenders.push(`${rel(file)}:${i + 1}`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('the DAST web scan with the AJAX spider must reach the backend like one', () => {
+  // Without the spider the web scan serves a few hundred requests, with it a few thousand
+  // (BENCHMARKS.md §69). One low floor for both let spider-less scans pass unnoticed.
+  const dast = fs.readFileSync(path.join(workflowDir, 'dast.yml'), 'utf8');
+  const web = dast.slice(dast.indexOf('\n  dast-web:'));
+  assert.match(web, /^\s+min-served: \$\{\{ env\.ENABLE_AJAX_SPIDER == 'true' && '\d{4,}' \|\| '\d+' \}\}$/m);
+});

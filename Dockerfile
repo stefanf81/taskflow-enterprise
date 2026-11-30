@@ -92,6 +92,36 @@ RUN --network=none env -i PATH="$PATH" LANG="$LANG" LC_ALL="$LC_ALL" \
          -jar application.jar \
     && test -s /tmp/application.aot
 
+# APT configuration for the two `apt-get` RUNs below, bind-mounted at
+# /run/apt-config and passed through APT_CONFIG for those RUNs only, so none of
+# it reaches an image layer. With UBUNTU_MIRROR set (ci.yml passes the runner's
+# own Azure mirror), apt reads a copy of the base image's sources whose archive
+# and security URIs become `mirror+file:` lists: the mirror first, the original
+# host as the fallback when the mirror fails (after apt's default 3 retries,
+# ~7 s). CI's traffic to archive.ubuntu.com made this build the slowest job of
+# main pushes (142-478 s instead of ~58 s) and failed it four times on
+# 2026-11-30 (archive unreachable); BENCHMARKS.md §88. With UBUNTU_MIRROR empty
+# (pushdockerimage.yml, compose) apt.conf stays empty and the base image's own
+# sources are used, as they are for a base whose sources name other hosts
+# (ports.ubuntu.com on arm64).
+FROM ${JAVA_IMAGE} AS apt-config
+ARG UBUNTU_MIRROR=""
+RUN --network=none set -eu; \
+    mkdir -p /apt-config/sources.list.d; \
+    : > /apt-config/apt.conf; \
+    if [ -n "$UBUNTU_MIRROR" ]; then \
+      printf '%s\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\n' "$UBUNTU_MIRROR" \
+        > /apt-config/archive-mirrors.txt; \
+      printf '%s\tpriority:1\nhttp://security.ubuntu.com/ubuntu/\tpriority:2\n' "$UBUNTU_MIRROR" \
+        > /apt-config/security-mirrors.txt; \
+      sed -e 's|http://archive\.ubuntu\.com/ubuntu/*|mirror+file:/run/apt-config/archive-mirrors.txt|g' \
+          -e 's|http://security\.ubuntu\.com/ubuntu/*|mirror+file:/run/apt-config/security-mirrors.txt|g' \
+          /etc/apt/sources.list.d/ubuntu.sources > /apt-config/sources.list.d/ubuntu.sources; \
+      if grep -q 'mirror+file:' /apt-config/sources.list.d/ubuntu.sources; then \
+        printf 'Dir::Etc::SourceParts "/run/apt-config/sources.list.d/";\n' >> /apt-config/apt.conf; \
+      fi; \
+    fi
+
 # Shared runtime: tini, application layers, the trained archive and the launch
 # command. A complete, runnable image; the targets below add only the prod
 # package refresh, the runtime user, the archive validation under that final
@@ -110,7 +140,10 @@ FROM java-base AS runtime
 # re-run apt; the prod target purges it again.
 # --error-on=any: by default a transient download failure is only a warning
 # and `apt-get update` still succeeds; fail the build instead.
-RUN apt-get update --error-on=any \
+# /run/apt-config: retries and the optional CI mirror (see the apt-config stage).
+RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config \
+    export APT_CONFIG=/run/apt-config/apt.conf \
+    && apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tini wget \
     && rm -rf /var/lib/apt/lists/*
 
@@ -182,7 +215,9 @@ FROM runtime AS prod
 # --error-on=any: without it, a failed index download is only a warning and the
 # upgrade below can succeed without checking every repository.
 ARG APT_BUST=stable
-RUN : "${APT_BUST}" \
+RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config \
+    : "${APT_BUST}" \
+    && export APT_CONFIG=/run/apt-config/apt.conf \
     && apt-get update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get purge -y --auto-remove curl wget gnupg \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
