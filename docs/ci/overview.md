@@ -100,7 +100,7 @@ Runs alongside `docker-backend` and `e2e` once `package` has uploaded the JAR.
 Handles the Angular 22 frontend linting, unit tests, and production distribution builds.
 
 - **`node_modules` Cache First, npm Download Cache Only on a Miss**:
-  The `npm-ci` composite (`cache-node-modules: "true"`, shared with E2E) restores an exact-match `node_modules` cache; a hit skips the npm upgrade and `npm ci`. The npm download cache (`~/.npm`, keyed on OS, architecture and both lockfiles, like setup-node's `cache: npm`) is restored only on a miss and saved after the install, so setup-node runs with `package-manager-cache: false`. setup-node used to restore `~/.npm` before the hit was known, which cost E2E's "Set up Node.js" step 3–6 s for nothing on every hit.
+  The `npm-ci` composite (`cache-node-modules: "true"`, shared with E2E) restores an exact-match `node_modules` cache; a hit skips `npm ci`. Both paths activate the declared npm version. The npm download cache (`~/.npm`, keyed on OS, architecture and both lockfiles, like setup-node's `cache: npm`) is restored only on a miss and saved after the install, so setup-node runs with `package-manager-cache: false`. setup-node used to restore `~/.npm` before the hit was known, which cost E2E's "Set up Node.js" step 3–6 s for nothing on every hit.
 - **No Angular Build Cache:**
   `frontend/.angular/cache` is not cached between runs. The former `actions/cache` step was keyed by the lockfile hash alone, so an exact hit never saved again and the entry stayed frozen at the first build of each lockfile. Measured warm against cold on 2026-11-30: `ng build` 7.0–7.4 s either way, `ng test` 0.4–0.8 s faster warm, about what the restore step cost.
 - **Bypassing Redundant Prettier Runs:**
@@ -178,9 +178,18 @@ Runs an OWASP ZAP API scan as an administrator and a frontend scan as a guest ag
 - **Interactive Security Reports:** Archives the HTML, JSON, Markdown, SARIF, the backend log and the backend's request counters as the `zap-api-scan` and `zap-web-scan` artifacts (14-day retention). The job summary shows what the backend answered by status code, followed by the collapsible ZAP report.
 - **GitHub Security (GHAS) Code Scanning Integration:** Translates raw API and web ZAP findings into SARIF via `scripts/zap2sarif.py` and uploads separate `dast-zap-api` and `dast-zap-web` categories. Invalid source reports and SARIF write failures fail the workflow rather than being reported as zero findings.
 
+## Gradle wrapper updates
+
+Update the official Gradle distribution URL and its published SHA-256 together.
+Generate the wrapper with `./gradlew wrapper --gradle-version <version>
+--gradle-distribution-sha256-sum <official-sha256>`, then run the same command
+again using the updated wrapper. CI compares the pin with Gradle’s published
+checksum before starting the Gradle jobs. Renovate leaves wrapper upgrades
+to this manual process because it cannot execute Gradle in its current configuration.
+
 ## 9c. Secret Scanning — see `gitleaks.yml`
 
-> Runs on pushes to and PRs against `main`, nightly (cron `24 22 * * *`, executing ~**03:24 UTC**), and via manual `workflow_dispatch`. `Gitleaks Secret Scan` is a required status check; the workflow has no path filter, so every PR reports it.
+> The standalone workflow scans pushes to `main`, runs nightly, and supports manual dispatch. Core CI calls the same workflow on every PR to `main`. Its scan must pass for the required `Backend` check to succeed.
 
 - **Direct CLI, pinned and verified:** downloads the gitleaks release named by `GITLEAKS_VERSION` and checks it against `GITLEAKS_SHA256` before extracting. Bump both together; the hash is in the release's `checksums.txt`. The workflow no longer uses `gitleaks/gitleaks-action`. That action hardcoded gitleaks 8.24.3, listed PR commits through the API without pagination (so only the first 30 commits of a PR were scanned), and uploaded a second copy of the SARIF report with default retention.
 - **Scan scope:** a PR scans only the commits it adds (`--log-opts=--no-merges <base>..<head>`), after checking that both commits are in the checkout, because gitleaks exits 0 on an invalid range. Push, schedule and manual runs scan the full history of every fetched branch (~2 s for this repository).
@@ -188,7 +197,7 @@ Runs an OWASP ZAP API scan as an administrator and a frontend scan as a guest ag
 - **One Code Scanning category (`gitleaks`):** every analysis on `main` covers the full history, so a push no longer replaces the nightly full-history analysis with a one-commit delta that would close its alerts. While `main` has no open alerts, a PR's analysis compared with `main` shows exactly the PR's findings.
 - **Concurrency:** superseded runs on the same ref are cancelled. This is safe because PR runs rescan all PR commits and every other run scans the full history.
 - **Fast reporting:** the scan's exit code is the gate, so the SARIF upload does not wait for Code Scanning processing (`wait-for-processing: "false"`, previously ~5 s per run). The `gitleaks-report` artifact (14-day retention) is uploaded only when the job fails. The job summary lists each finding with its `.gitleaksignore` fingerprint.
-- **Fork PRs:** the SARIF upload uses `continue-on-error` for PRs from forks. codeql-action supports fork uploads with the read-only token, but if GitHub ever rejects one, the required check still reflects only the scan.
+- **Fork PRs:** the SARIF upload uses `continue-on-error` for PRs from forks. codeql-action supports fork uploads with the read-only token, but if GitHub rejects the upload, the required check still reflects the scan result.
 - **Hardening:** checkout uses `persist-credentials: false`, the scan gets no `GITHUB_TOKEN`, and `security-events: write` is scoped to the job.
 
 ## 9d. Cache Housekeeping
@@ -396,12 +405,10 @@ complete:
 - `Frontend`
 - `End-to-End Tests`
 
-`Gitleaks Secret Scan` (from `gitleaks.yml`) runs on every PR with no path
-filter, but it is not a required check.
-
-GitHub's platform automerge waits for every required check above. Docker image
-builds and the hard Trivy image scan run in `ci.yml` and are not included in
-the active ruleset's required-status-check list. Major, pin, digest, and
+GitHub's platform automerge waits for these three contexts. The `Backend`
+gate requires the PR secret scan and includes workflow lint, Dockerfile lint,
+and the backend image build and Trivy scan when they run. The `Frontend`
+gate includes the frontend image build and Trivy scan when selected. Major, pin, digest, and
 lock-file-maintenance updates remain reviewable PRs.
 
 The `Backend`, `Frontend` and `End-to-End Tests` contexts are emitted by

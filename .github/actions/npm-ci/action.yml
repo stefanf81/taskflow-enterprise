@@ -26,8 +26,7 @@ inputs:
       shared/schemas/node_modules from an exact-match cache keyed on OS,
       architecture, Node and declared npm versions, install flags, the lockfile
       and package.json files (npm 12 allowScripts and overrides live in the root
-      one), the .npmrc and this action itself. On a hit, skip the npm upgrade
-      and `npm ci`. On a miss, install as usual and save. There are no restore
+      one), the .npmrc and this action itself. On a hit, skip `npm ci`. On a miss, install as usual and save. There are no restore
       keys, so a partial or stale tree is never reused. This mode also owns the
       npm download cache (~/.npm): it is restored only on a node_modules miss,
       so callers set `package-manager-cache: false` on setup-node and omit
@@ -68,8 +67,8 @@ runs:
           shared/schemas/node_modules
         key: ${{ steps.nm-key.outputs.key }}
 
-    # Only on a node_modules miss: on a hit nothing is downloaded, so the
-    # restore setup-node's `cache: npm` used to do here was wasted time.
+    # Only on a node_modules miss: on a hit npm only needs its own pinned
+    # CLI package, so restoring the full download cache is unnecessary.
     # Exact key, the same scheme as setup-node's (OS, architecture, lockfiles);
     # saved after the installs below when it missed.
     - name: Restore npm download cache
@@ -85,7 +84,6 @@ runs:
     # bundling Corepack, so install the declared npm explicitly. Derived from frontend/package.json so the pin
     # cannot drift; npm 12 also enforces the `allowScripts` allowlists.
     - name: Ensure declared npm version
-      if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ github.workspace }}
       # Installs the exact version frontend/package.json declares (packageManager).
@@ -103,7 +101,7 @@ runs:
 
         if [[ "$have" != "$want" ]]; then
           echo "npm $have -> installing npm $want (declared in frontend/package.json)"
-          npm install --global "npm@$want"
+          npm install --global --no-audit --no-fund "npm@$want"
         else
           echo "npm $want already active"
         fi

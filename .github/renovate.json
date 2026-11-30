@@ -110,6 +110,11 @@
   },
   "packageRules": [
     {
+      "description": "Update the Gradle wrapper manually with its official distribution checksum. This Renovate instance does not execute Gradle to refresh wrapper artifacts.",
+      "matchManagers": ["gradle-wrapper"],
+      "enabled": false
+    },
+    {
       "description": "Automerge patch, pin, and digest updates after required CI checks pass and a 3-day soak window",
       "matchUpdateTypes": ["patch", "pin", "digest"],
       "minimumReleaseAge": "3 days",
