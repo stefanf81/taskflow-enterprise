@@ -111,6 +111,72 @@ function jobBlock(workflow, name) {
   return lines.slice(start, end);
 }
 
+// The job IDs a job lists under `needs:`, in each form YAML allows here: a scalar
+// (`needs: changes`), a one-line flow list (`needs: [a, b]`) or a block list (one `- a` per
+// line). A flow list split over several lines fails the assertion instead of being misread.
+function jobNeeds(workflow, name) {
+  const lines = jobBlock(workflow, name);
+  const at = lines.findIndex((line) => /^ {4}needs:/.test(line));
+  if (at === -1) return [];
+  const strip = (text) => text.replace(/\s+#.*$/, '').trim();
+  const unquote = (id) => id.trim().replace(/^(['"])(.*)\1$/, '$2');
+  const value = strip(lines[at].replace(/^ {4}needs:/, ''));
+  if (value.startsWith('[')) {
+    assert.match(value, /\]$/, `${name}: write a flow-style needs list on one line`);
+    return value.slice(1, -1).split(',').map(unquote).filter(Boolean);
+  }
+  if (value !== '') return [unquote(value)];
+  const ids = [];
+  for (const line of lines.slice(at + 1)) {
+    if (line.trim() === '' || /^\s*#/.test(line)) continue;
+    const item = /^( {4,})- (.+)$/.exec(line);
+    if (!item) break;
+    ids.push(unquote(strip(item[2])));
+  }
+  assert.ok(ids.length > 0, `${name}: empty needs list`);
+  return ids;
+}
+
+// Every job `name` waits for, directly or through other jobs.
+function jobNeedsClosure(workflow, name, seen = new Set()) {
+  for (const dep of jobNeeds(workflow, name)) {
+    if (!seen.has(dep)) {
+      seen.add(dep);
+      jobNeedsClosure(workflow, dep, seen);
+    }
+  }
+  return seen;
+}
+
+test('jobNeeds reads scalar, flow and block needs', () => {
+  const workflow = [
+    'jobs:',
+    '  scalar:',
+    '    needs: changes # comment',
+    '  flow:',
+    "    needs: [changes, 'javascript', android]",
+    '  block:',
+    '    needs:',
+    '      - changes',
+    '',
+    '      # a comment',
+    '      - android-e2e # comment',
+    '    runs-on: ubuntu-26.04',
+    '  sameindent:',
+    '    needs:',
+    '    - ios',
+    '    if: ${{ !cancelled() }}',
+    '  none:',
+    '    runs-on: ubuntu-26.04',
+  ].join('\n');
+  assert.deepEqual(jobNeeds(workflow, 'scalar'), ['changes']);
+  assert.deepEqual(jobNeeds(workflow, 'flow'), ['changes', 'javascript', 'android']);
+  assert.deepEqual(jobNeeds(workflow, 'block'), ['changes', 'android-e2e']);
+  assert.deepEqual(jobNeeds(workflow, 'sameindent'), ['ios']);
+  assert.deepEqual(jobNeeds(workflow, 'none'), []);
+  assert.throws(() => jobNeeds('  split:\n    needs: [a,\n      b]\n', 'split'), /one line/);
+});
+
 test('a Trivy step that writes SARIF sets no severity filter it would drop', () => {
   // trivy-action (v0.36.0 entrypoint.sh) unsets TRIVY_SEVERITY for `format: sarif` unless
   // `limit-severities-for-sarif` is exactly `true`, so a `severity:` input without it only claims a
@@ -212,17 +278,17 @@ test('vendored upstream paths are never edited by a workflow', () => {
 });
 
 test('Detox results stay out of the required gates', () => {
-  // Contexts attach to the commit: if a required gate needed the Detox jobs, a manual E2E run
-  // on a pull request's branch could block that PR. E2E has its own context, "Mobile E2E".
+  // Contexts attach to the commit: if a required gate waited for the Detox jobs, directly or
+  // through another job, a manual E2E run on a pull request's branch could block that PR. E2E
+  // has its own, non-required context, "Mobile E2E" (e2e-gate).
   const workflow = fs.readFileSync(path.join(workflowDir, 'react-native-ci.yml'), 'utf8');
-  const needs = (job) => jobBlock(workflow, job).find((line) => /^    needs:/.test(line)) ?? '';
+  const detox = ['e2e-backend', 'android-e2e', 'ios-e2e'];
   for (const gate of ['android-gate', 'ios-gate']) {
-    assert.doesNotMatch(needs(gate), /e2e/, `${gate} must not depend on the E2E jobs`);
+    const reached = [...jobNeedsClosure(workflow, gate)].filter((job) => detox.includes(job));
+    assert.deepEqual(reached, [], `${gate} must not wait for the E2E jobs`);
   }
   const e2eGate = jobBlock(workflow, 'e2e-gate').join('\n');
   assert.match(e2eGate, /name: Mobile E2E/);
-  for (const job of ['e2e-backend', 'android-e2e', 'ios-e2e']) {
-    assert.match(needs('e2e-gate'), new RegExp(`\\b${job}\\b`));
-  }
+  for (const job of detox) assert.ok(jobNeeds(workflow, 'e2e-gate').includes(job), `e2e-gate needs ${job}`);
   assert.match(e2eGate, /if: \$\{\{ !cancelled\(\) \}\}/);
 });

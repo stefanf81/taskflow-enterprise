@@ -75,16 +75,10 @@ function parseArgs(argv) {
 const readConfig = () => JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
 const writeConfig = (config) => fs.writeFileSync(CONFIG, `${JSON.stringify(config, null, 2)}\n`);
 
-// Credentials for a private upstream reach git through GIT_CONFIG_* environment variables,
-// never argv (a failed command's error message prints its arguments, and `ps` shows them) and
-// never a config file. Every git call inherits them, the lazy blob fetches of the partial
-// clone included. Set by Upstream for its URL only.
-let gitAuthEnv = {};
-
 function git(cwd, args, options = {}) {
   return execFileSync('git', args, {
     cwd,
-    env: { ...process.env, ...gitAuthEnv },
+    env: options.env ?? process.env,
     encoding: options.encoding ?? 'utf8',
     maxBuffer: 512 * 1024 * 1024,
     stdio: ['ignore', 'pipe', options.quiet ? 'ignore' : 'inherit'],
@@ -95,13 +89,19 @@ function git(cwd, args, options = {}) {
 class Upstream {
   constructor(config, upstreamDir) {
     this.url = process.env.UPSTREAM_URL || `https://github.com/${config.repository}.git`;
-    gitAuthEnv = Upstream.authEnv(this.url);
+    // Before anything is created, so a bad URL leaves no temporary clone behind.
+    this.env = Upstream.gitEnv(this.url);
     this.temp = !upstreamDir;
     this.dir = upstreamDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'taskflow-upstream-'));
     if (this.temp) {
-      git(this.dir, ['init', '-q']);
-      git(this.dir, ['remote', 'add', 'origin', this.url]);
+      this.git(['init', '-q']);
+      this.git(['remote', 'add', 'origin', this.url]);
     }
+  }
+
+  /** Runs git in this upstream's repository, with this upstream's environment. */
+  git(args, options = {}) {
+    return git(this.dir, args, { ...options, env: this.env });
   }
 
   /** Makes `ref` (a SHA or branch) available and returns its commit SHA. */
@@ -113,12 +113,12 @@ class Upstream {
       if (local) return local;
     }
     // The temp clone is blob-less and shallow: trees only, and git archive/diff fetch the blobs
-    // they need lazily (authenticated through gitAuthEnv). A given checkout is the
+    // they need lazily (authenticated through this.env). A given checkout is the
     // developer's own clone: a plain fetch, so it is not made shallow or partial and needs no
     // credentials after this call.
     const shape = this.temp ? ['--depth=1', '--filter=blob:none'] : [];
-    git(this.dir, ['fetch', '-q', ...shape, this.url, ref]);
-    return git(this.dir, ['rev-parse', 'FETCH_HEAD^{commit}']).trim();
+    this.git(['fetch', '-q', ...shape, this.url, ref]);
+    return this.git(['rev-parse', 'FETCH_HEAD^{commit}']).trim();
   }
 
   /** Like resolve(), but returns null when the ref cannot be fetched (e.g. force-pushed away). */
@@ -130,21 +130,41 @@ class Upstream {
     }
   }
 
-  /** Sends UPSTREAM_READ_TOKEN, if set, to the upstream's host only (see gitAuthEnv). */
-  static authEnv(url) {
-    const token = process.env.UPSTREAM_READ_TOKEN;
-    if (!token || !/^https:\/\//.test(url)) return {};
-    const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`;
+  /**
+   * The environment for this upstream's git calls. With UPSTREAM_READ_TOKEN set, it adds an
+   * Authorization header for the upstream's origin only, as one more GIT_CONFIG_* entry after
+   * any the caller's environment already has. The header never goes on git's command line (a
+   * failed command's error message prints its arguments, and `ps` shows them) or into a config
+   * file; every git call gets it, the lazy blob fetches of the partial clone included.
+   */
+  static gitEnv(url, env = process.env) {
+    const token = env.UPSTREAM_READ_TOKEN;
+    if (!token) return env;
+    if (!/^https:\/\//i.test(url)) {
+      console.warn('warning: UPSTREAM_READ_TOKEN is only sent to an https upstream; this one is not, so it is not used.');
+      return env;
+    }
+    let origin;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      // The value itself is not printed: a URL can carry credentials.
+      throw new Error('the upstream URL (UPSTREAM_URL, or upstream.json repository) is not a valid https URL');
+    }
+    const count = env.GIT_CONFIG_COUNT || '0';
+    if (!/^\d+$/.test(count)) throw new Error(`GIT_CONFIG_COUNT in the environment is not a number: ${count}`);
+    const n = Number(count);
     return {
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: `http.${new URL(url).origin}/.extraHeader`,
-      GIT_CONFIG_VALUE_0: header,
+      ...env,
+      GIT_CONFIG_COUNT: String(n + 1),
+      [`GIT_CONFIG_KEY_${n}`]: `http.${origin}/.extraHeader`,
+      [`GIT_CONFIG_VALUE_${n}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
     };
   }
 
   tryRevParse(ref) {
     try {
-      return git(this.dir, ['rev-parse', '--verify', '-q', `${ref}^{commit}`], { quiet: true }).trim();
+      return this.git(['rev-parse', '--verify', '-q', `${ref}^{commit}`], { quiet: true }).trim();
     } catch {
       return null;
     }
@@ -155,7 +175,7 @@ class Upstream {
     const out = fs.mkdtempSync(path.join(os.tmpdir(), 'taskflow-upstream-files-'));
     const present = paths.filter((p) => this.exists(sha, p));
     if (present.length > 0) {
-      const tar = git(this.dir, ['archive', '--format=tar', sha, '--', ...present], { encoding: 'buffer' });
+      const tar = this.git(['archive', '--format=tar', sha, '--', ...present], { encoding: 'buffer' });
       execFileSync('tar', ['-x', '-C', out], { input: tar });
     }
     return out;
@@ -163,7 +183,7 @@ class Upstream {
 
   exists(sha, file) {
     try {
-      git(this.dir, ['cat-file', '-e', `${sha}:${file}`], { quiet: true });
+      this.git(['cat-file', '-e', `${sha}:${file}`], { quiet: true });
       return true;
     } catch {
       return false;
@@ -172,7 +192,7 @@ class Upstream {
 
   changed(from, to, paths) {
     if (paths.length === 0 || from === to) return [];
-    const out = git(this.dir, ['diff', '--no-renames', '--name-status', from, to, '--', ...paths]);
+    const out = this.git(['diff', '--no-renames', '--name-status', from, to, '--', ...paths]);
     return out
       .split('\n')
       .filter(Boolean)

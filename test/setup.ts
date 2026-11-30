@@ -1,4 +1,10 @@
-import { cleanup } from '@testing-library/react-native';
+// Imported for its side effect, before any hook below: loading the library registers its own
+// auto-cleanup afterEach (flush pending work, then unmount every rendered tree). Registered here,
+// it runs before this file's afterEach hooks, so a render error raised while a test's tree is
+// flushed or unmounted is already recorded when failOnUncaughtRenderErrors checks below. Without
+// this import the library registers that hook only when a test file imports it, after this
+// file's hooks, and such an error would fail the next test instead.
+import '@testing-library/react-native';
 
 import { server } from './mocks/server';
 
@@ -25,14 +31,8 @@ const failOnUncaughtRenderErrors = (when: string) => {
     throw new Error(`Uncaught render error(s) ${when}:\n${errors.join('\n')}`);
   }
 };
-// This hook is registered before the testing library's own auto-cleanup, and same-level
-// afterEach hooks run in definition order: unmount here first, so an error raised while this
-// test's tree is torn down is reported against this test, not the next one. The library's
-// later cleanup then finds nothing left to unmount.
-afterEach(async () => {
-  await cleanup();
-  failOnUncaughtRenderErrors('during the test');
-});
+// Runs after the library's cleanup (see the import at the top of this file).
+afterEach(() => failOnUncaughtRenderErrors('during the test'));
 // A render scheduled by a test's own teardown (a store reset re-running an effect, say) lands
 // after afterEach: still fail the file.
 afterAll(() => failOnUncaughtRenderErrors('after the last test of this file'));

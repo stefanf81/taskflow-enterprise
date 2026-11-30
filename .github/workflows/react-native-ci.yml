@@ -882,7 +882,7 @@ jobs:
     # Nightly, and manually dispatchable so a change to the E2E setup itself
     # can be verified without waiting a day for the schedule. Still outside
     # the required gates.
-    if: &e2e-gate |
+    if: &e2e-run-condition |
       github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.target != 'native')
     runs-on: ubuntu-26.04
@@ -978,7 +978,7 @@ jobs:
   android-e2e:
     name: Android Detox E2E
     needs: e2e-backend
-    if: *e2e-gate
+    if: *e2e-run-condition
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
@@ -1296,7 +1296,7 @@ jobs:
   ios-e2e:
     name: iOS Detox E2E
     needs: e2e-backend
-    if: *e2e-gate
+    if: *e2e-run-condition
     runs-on: macos-26
     timeout-minutes: 75
     env:
