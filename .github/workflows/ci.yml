@@ -1303,8 +1303,16 @@ jobs:
           # build so the image always ships the latest OS security patches.
           # Without this, a cached refresh layer carries stale OS packages with
           # known CVEs.
+          # UBUNTU_MIRROR: both apt steps read the runner's own Azure mirror, with
+          # archive/security.ubuntu.com as the fallback, instead of going to
+          # archive.ubuntu.com directly (the Dockerfile's apt-config stage). That
+          # traffic made this the slowest job of main pushes (Build Image 142-478 s
+          # instead of ~58 s) and failed it four times on 2026-11-30 (BENCHMARKS.md
+          # §88). pushdockerimage.yml does not pass it: releases keep the base
+          # image's sources.
           build-args: |
             APT_BUST=${{ github.run_id }}-${{ github.run_attempt }}
+            UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/
 
       ##########################################################
       # Production-image smoke test, part 2: boot the image just
