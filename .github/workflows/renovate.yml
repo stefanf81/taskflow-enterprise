@@ -3,10 +3,12 @@ name: Renovate
 on:
   schedule:
     # Fires daily at 22:40 UTC; GitHub's scheduler lag lands execution later
-    # (observed 2.5-3.6h for this cron, i.e. ~01:15-02:20 UTC). renovate.json
-    # schedules branch work "on monday" (UTC), so exactly one daily run lands in
-    # the weekly window whatever the lag is. The Dependency Maintenance Audit
-    # chains off this run's completion and gates on the same Monday.
+    # (4.0-7.7h for this cron over the last 14 runs, median 5.2h, i.e.
+    # ~02:40-06:20 UTC; see ci.yml). renovate.json schedules branch work "on
+    # monday" (UTC), so the run that lands on Monday does the weekly work;
+    # while the lag stays between 1h20 and 25h20 that is exactly one run. The
+    # Dependency Maintenance Audit chains off this run's completion and gates
+    # on the same Monday.
     - cron: "40 22 * * *"
   workflow_dispatch:
     inputs:
