@@ -447,6 +447,8 @@ tasks.register("testcontainersTest", Test) {
 	classpath = sourceSets.test.runtimeClasspath
 	maxParallelForks = 1
 	inputs.property("postgresImage", composePostgresImage)
+	inputs.file("scripts/prepare-booking-time-migration.sh")
+			.withPathSensitivity(PathSensitivity.RELATIVE)
 	// jacocoTestReport/-Verification read `test` only, so the agent here only
 	// slowed every Spring context start (see the `test` task).
 	jacoco {

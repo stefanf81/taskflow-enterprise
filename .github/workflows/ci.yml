@@ -83,6 +83,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       dependency_submission: ${{ steps.filter.outputs.dependency_submission }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      renovate_validator: ${{ steps.filter.outputs.renovate_validator }}
       renovate: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'renovate/') }}
 
       docker: ${{ steps.filter.outputs.docker }}
@@ -106,7 +107,14 @@ jobs:
             backend:
               - src/**
               - api/**
-              - scripts/**
+              - scripts/check-openapi-contract.js
+              - scripts/sync-api-types.js
+              - shared/schemas/src/generated/**
+              - scripts/prepare-booking-time-migration.sh
+              - spotbugs-exclude.xml
+              - .github/actions/build-backend-jar/action.yml
+              - .github/actions/start-backend/action.yml
+              - .github/actions/wait-backend/action.yml
               - '*.gradle'
               - gradle.properties
               - gradlew
@@ -116,7 +124,9 @@ jobs:
               - frontend/**
               - shared/**
               - api/**
-              - scripts/**
+              - scripts/check-component-map.js
+              - scripts/check-dependency-tree.js
+              - .github/actions/npm-ci/action.yml
               - package.json
               - package-lock.json
               - .npmrc
@@ -125,6 +135,10 @@ jobs:
               - '*.gradle'
               - gradle.properties
               - gradle/**
+
+            gradle_wrapper:
+              - gradle/wrapper/**
+              - .github/scripts/check-gradle-wrapper.sh
 
             workflows:
               - 'verify.sh'
@@ -146,6 +160,11 @@ jobs:
               - 'scripts/test_zap_scan_health.py'
               - '.zap/**'
 
+            renovate_validator:
+              - .github/renovate.json
+              - .github/workflows/renovate.yml
+              - .github/workflows/ci.yml
+
             docker:
               - Dockerfile*
               - frontend/Dockerfile
@@ -164,6 +183,8 @@ jobs:
               - docker-compose.yml
               - .dockerignore
               - .trivyignore
+              - .github/actions/install-trivy/action.yml
+              - .github/actions/upload-sarif/action.yml
               # containerConfigTest reads it (REDIS_PASSWORD must stay listed).
               - .env.example
               # The backend job's containerConfigTest asserts how these
@@ -171,16 +192,27 @@ jobs:
               # so a workflow-only edit must run it too.
               - .github/workflows/ci.yml
               - .github/workflows/pushdockerimage.yml
+              - docs/BENCHMARKS.md
+              - scripts/benchmark-cds-startup.sh
+              - scripts/benchmark-glibc-tuning.sh
+              - frontend/nginx*.conf
+              - frontend/src/styles.css
 
             docker_frontend:
               - frontend/Dockerfile
               - docker-compose.yml
               - frontend/.dockerignore
               - .trivyignore
+              - .github/actions/install-trivy/action.yml
+              - .github/actions/upload-sarif/action.yml
               # Glob covers nginx-upstream-server*.conf too, which the image
               # (default upstream) and the E2E ingress (CI upstream) both use.
               - frontend/nginx*.conf
               - frontend/docker-entrypoint.sh
+
+      - name: Verify the Gradle wrapper checksum
+        if: steps.filter.outputs.gradle_wrapper == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: bash .github/scripts/check-gradle-wrapper.sh
 
       - name: Select Docker components
         id: components
@@ -346,6 +378,7 @@ jobs:
       # variable, not here: inside this folded `run:` scalar a `#` line is shell
       # text, which would comment out the rest of the folded command.
       - name: Validate Renovate config
+        if: needs.changes.outputs.renovate_validator == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: >
           docker run --rm
           --volume "$PWD:/usr/src/app:ro"
@@ -549,13 +582,18 @@ jobs:
           retention-days: 14
 
   # Owns the required "Backend" context. A skipped job reports success to
-  # branch protection, so this gate fails when change detection or the build
-  # failed instead of letting a skipped `backend` job read as a pass. `package`
-  # and `contract` are asserted too: the contract job runs the OpenAPI
-  # contract verification against the packaged JAR.
+  # branch protection, so the gate asserts backend, workflow, and security checks.
+  secret-scan:
+    name: Secret scan
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/gitleaks.yml
+
   backend-gate:
     name: Backend
-    needs: [changes, backend, backend-integration, package, contract]
+    needs: [changes, backend, backend-integration, package, contract, lint, workflow-lint, secret-scan, docker-backend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -569,7 +607,7 @@ jobs:
         uses: ./.github/actions/require-job-results
         with:
           needs: ${{ toJSON(needs) }}
-          required: changes
+          required: ${{ github.event_name == 'pull_request' && 'changes secret-scan' || 'changes' }}
 
   ###########################################################
   # Backend Package
@@ -790,12 +828,16 @@ jobs:
           package-manager-cache: false
 
       # Same inputs as the E2E install, so both jobs share one exact-match
-      # node_modules cache key; a hit skips the npm upgrade and `npm ci`.
+      # node_modules cache key; a hit skips `npm ci`. The pinned npm runs on either path.
       - name: Install Dependencies
         uses: ./.github/actions/npm-ci
         with:
           package-path: frontend
           cache-node-modules: "true"
+
+      - name: Check component map
+        working-directory: .
+        run: node scripts/check-component-map.js
 
       - name: Check Formatting
         run: npx prettier --check .
@@ -916,7 +958,7 @@ jobs:
   # Owns the required "Frontend" context; see `backend-gate`.
   frontend-gate:
     name: Frontend
-    needs: [changes, frontend, frontend-bundle]
+    needs: [changes, frontend, frontend-bundle, docker-frontend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1069,7 +1111,7 @@ jobs:
           package-manager-cache: false
 
       # The E2E job only needs Playwright from these deps; an exact-match
-      # node_modules cache skips the npm upgrade + `npm ci` (~11 s) on a hit.
+      # The node_modules cache skips `npm ci` on a hit.
       - name: Install Frontend
         uses: ./.github/actions/npm-ci
         with:

@@ -188,7 +188,7 @@ jobs:
       - name: Check Unused Dependencies
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
 
           status=0
           npm run deps:unused > knip.log 2>&1 || status=$?
@@ -203,9 +203,15 @@ jobs:
               echo
               echo "Status: **PASS**"
             else
-              echo "Knip reported unused dependencies."
-              echo
-              echo "Status: **FINDINGS**"
+              if [[ "$status" -eq 1 ]]; then
+                echo "Knip reported unused dependencies."
+                echo
+                echo "Status: **FINDINGS**"
+              else
+                echo "Knip failed to execute (exit $status)."
+                echo
+                echo "Status: **ERROR**"
+              fi
               echo
               echo '<details><summary>Knip output</summary>'
               echo
@@ -216,8 +222,10 @@ jobs:
             fi
           } | tee -a node-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
 
-          # This scheduled audit reports findings through the tracking issue.
-          exit 0
+          # Findings go to the tracking issue. Execution errors also fail the job.
+          if (( status > 1 )); then
+            exit "$status"
+          fi
 
       - name: Upload Node audit summary
         if: ${{ !cancelled() }}

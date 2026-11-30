@@ -5,9 +5,7 @@ on:
     branches:
       - main
 
-  pull_request:
-    branches:
-      - main
+  workflow_call:
 
   schedule:
     # Fires 22:24 UTC to land execution ~03:24 UTC (GitHub scheduler lag ~5h),

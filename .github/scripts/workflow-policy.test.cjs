@@ -480,3 +480,51 @@ test('Renovate never skips the release-age soak for releases without a timestamp
   const config = fs.readFileSync(path.join(root, 'renovate.json'), 'utf8');
   assert.doesNotMatch(config, /timestamp-optional/);
 });
+
+test('CI path filters select the consumers of shared scripts and build inputs', () => {
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const filterBlock = ci.split('          filters: |\n')[1].split('\n      - name:')[0];
+  const filters = Object.fromEntries(filterBlock.split(/\n(?= {12}\w+:)/).map((block) => {
+    const name = block.split(':', 1)[0].trim();
+    const patterns = [...block.matchAll(/^ {14}- '?([^'#\n]+)'?$/gm)]
+      .map(([, pattern]) => pattern.trim());
+    return [name, patterns];
+  }));
+  const matches = (file, name) => filters[name].some((pattern) => path.matchesGlob(file, pattern));
+
+  for (const [file, names] of [
+    ['spotbugs-exclude.xml', ['backend']],
+    ['.github/actions/build-backend-jar/action.yml', ['backend', 'workflows']],
+    ['.github/actions/npm-ci/action.yml', ['frontend', 'workflows']],
+    ['.github/actions/install-trivy/action.yml', ['workflows', 'docker_backend', 'docker_frontend']],
+    ['scripts/check-component-map.js', ['frontend']],
+    ['scripts/prepare-booking-time-migration.sh', ['backend']],
+    ['scripts/check-openapi-contract.js', ['backend']],
+    ['shared/schemas/src/generated/api-types.ts', ['backend', 'frontend']],
+    ['scripts/benchmark-glibc-tuning.sh', ['docker_backend']],
+    ['scripts/test_zap_scan_health.py', ['workflows']],
+    ['.github/renovate.json', ['workflows', 'renovate_validator']],
+    ['gradle/wrapper/gradle-wrapper.properties', ['backend', 'gradle_wrapper']],
+  ]) {
+    for (const name of names) {
+      assert.ok(matches(file, name), `${file} must select ${name}`);
+    }
+  }
+
+  for (const file of ['scripts/README.md', 'scripts/benchmark-jdk-runtime.sh', 'scripts/test_zap_scan_health.py']) {
+    for (const name of ['backend', 'frontend', 'docker_backend', 'docker_frontend', 'renovate_validator']) {
+      assert.ok(!matches(file, name), `${file} must not select ${name}`);
+    }
+  }
+});
+
+test('required CI contexts include the applicable security and lint checks', () => {
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  assert.match(ci, /^  secret-scan:\n[\s\S]*?^    if: github\.event_name == 'pull_request'\n[\s\S]*?^    uses: \.\/\.github\/workflows\/gitleaks\.yml$/m);
+  const backend = ci.match(/^  backend-gate:\n[\s\S]*?(?=^  \w)/m)[0];
+  for (const job of ['workflow-lint', 'secret-scan', 'docker-backend']) {
+    assert.match(backend, new RegExp(`^    needs: \\[.*\\b${job}\\b.*\\]$`, 'm'));
+  }
+  assert.match(backend, /required: .*'changes secret-scan'/);
+  assert.match(ci, /^  frontend-gate:\n    name: Frontend\n    needs: \[changes, frontend, frontend-bundle, docker-frontend\]$/m);
+});
