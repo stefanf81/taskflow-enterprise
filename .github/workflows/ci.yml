@@ -1383,8 +1383,8 @@ jobs:
       # stale copy (~11 s) and downloaded 940 MiB again (~15 s): runs
       # 39133236130, 39134179024, 39178129916.
       #
-      # The vulnerability DB (`cache-trivy-<date>`, written by the nightly FS
-      # scans) is no longer restored here: a trivy-db goes stale 6 h after it
+      # The vulnerability DB (`cache-trivy-<date>`, which the nightly FS scans
+      # no longer write either) is not restored here: a trivy-db goes stale 6 h after it
       # was built (NextUpdate), and Trivy logged "Need to update DB" after
       # that restore in every sampled run, so it cost 4-7 s before the same
       # ~5 s download.
