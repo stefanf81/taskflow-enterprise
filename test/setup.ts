@@ -4,6 +4,10 @@
 // flushed or unmounted is already recorded when failOnUncaughtRenderErrors checks below. Without
 // this import the library registers that hook only when a test file imports it, after this
 // file's hooks, and such an error would fail the next test instead.
+// The flip side: a test file cannot opt out with `@testing-library/react-native/pure` or
+// `dont-cleanup-after-each`, because the hook is registered before it loads. The only switch is
+// RNTL_SKIP_AUTO_CLEANUP set before this file runs, which also drops the library's
+// act-environment setup for every test.
 import '@testing-library/react-native';
 
 import { server } from './mocks/server';
@@ -31,7 +35,9 @@ const failOnUncaughtRenderErrors = (when: string) => {
     throw new Error(`Uncaught render error(s) ${when}:\n${errors.join('\n')}`);
   }
 };
-// Runs after the library's cleanup (see the import at the top of this file).
+// Runs after the library's cleanup (see the import at the top of this file). A promise chain
+// that an unmount sets off still lands before it: Jest's step from one hook to the next settles
+// pending promises (checked with a 20-step chain reporting an error after unmount).
 afterEach(() => failOnUncaughtRenderErrors('during the test'));
 // A render scheduled by a test's own teardown (a store reset re-running an effect, say) lands
 // after afterEach: still fail the file.

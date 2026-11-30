@@ -112,28 +112,54 @@ function jobBlock(workflow, name) {
 }
 
 // The job IDs a job lists under `needs:`, in each form YAML allows here: a scalar
-// (`needs: changes`), a one-line flow list (`needs: [a, b]`) or a block list (one `- a` per
-// line). A flow list split over several lines fails the assertion instead of being misread.
+// (`needs: changes`), a one-line flow list (`needs: [a, b]`, on the key's line or the next) or a
+// block list (one `- a` per line). Forms it cannot read fail the assertion instead of being
+// misread: a flow list split over several lines, and YAML anchors or aliases (this guard reads
+// lines, it does not resolve `*name`).
 function jobNeeds(workflow, name) {
   const lines = jobBlock(workflow, name);
   const at = lines.findIndex((line) => /^ {4}needs:/.test(line));
   if (at === -1) return [];
   const strip = (text) => text.replace(/\s+#.*$/, '').trim();
   const unquote = (id) => id.trim().replace(/^(['"])(.*)\1$/, '$2');
+  const noAnchor = (text) =>
+    assert.doesNotMatch(text, /^[&*]/, `${name}: needs uses a YAML anchor or alias; write the job IDs out`);
+  const flowList = (text) => {
+    assert.match(text, /\]$/, `${name}: write a flow-style needs list on one line`);
+    return text.slice(1, -1).split(',').map(unquote).filter(Boolean);
+  };
   const value = strip(lines[at].replace(/^ {4}needs:/, ''));
-  if (value.startsWith('[')) {
-    assert.match(value, /\]$/, `${name}: write a flow-style needs list on one line`);
-    return value.slice(1, -1).split(',').map(unquote).filter(Boolean);
-  }
+  noAnchor(value);
+  if (value.startsWith('[')) return flowList(value);
   if (value !== '') return [unquote(value)];
   const ids = [];
   for (const line of lines.slice(at + 1)) {
     if (line.trim() === '' || /^\s*#/.test(line)) continue;
     const item = /^( {4,})- (.+)$/.exec(line);
-    if (!item) break;
-    ids.push(unquote(strip(item[2])));
+    if (item) {
+      const id = strip(item[2]);
+      noAnchor(id);
+      ids.push(unquote(id));
+      continue;
+    }
+    if (ids.length === 0 && /^ {5,}\[/.test(line)) return flowList(strip(line));
+    break;
   }
   assert.ok(ids.length > 0, `${name}: empty needs list`);
+  return ids;
+}
+
+// The IDs of the jobs under `jobs:` (not the `on:` triggers at the same indentation).
+function jobIds(workflow) {
+  const lines = workflow.split('\n');
+  const start = lines.indexOf('jobs:');
+  assert.notEqual(start, -1, 'no top-level jobs: key');
+  const ids = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line)) break;
+    const id = /^ {2}([A-Za-z_][\w-]*):\s*$/.exec(line);
+    if (id) ids.push(id[1]);
+  }
   return ids;
 }
 
@@ -175,6 +201,11 @@ test('jobNeeds reads scalar, flow and block needs', () => {
   assert.deepEqual(jobNeeds(workflow, 'sameindent'), ['ios']);
   assert.deepEqual(jobNeeds(workflow, 'none'), []);
   assert.throws(() => jobNeeds('  split:\n    needs: [a,\n      b]\n', 'split'), /one line/);
+  assert.deepEqual(jobNeeds('  nextline:\n    needs:\n      [changes, ios]\n', 'nextline'), ['changes', 'ios']);
+  for (const needs of ['*shared', '&shared [a, b]', '\n      - *shared']) {
+    assert.throws(() => jobNeeds(`  aliased:\n    needs: ${needs}\n`, 'aliased'), /anchor or alias/);
+  }
+  assert.deepEqual(jobIds('on:\n  push:\njobs:\n  a:\n    runs-on: x\n  b-c:\n    runs-on: x\n'), ['a', 'b-c']);
 });
 
 test('a Trivy step that writes SARIF sets no severity filter it would drop', () => {
@@ -278,17 +309,27 @@ test('vendored upstream paths are never edited by a workflow', () => {
 });
 
 test('Detox results stay out of the required gates', () => {
-  // Contexts attach to the commit: if a required gate waited for the Detox jobs, directly or
-  // through another job, a manual E2E run on a pull request's branch could block that PR. E2E
-  // has its own, non-required context, "Mobile E2E" (e2e-gate).
+  // Contexts attach to the commit: if a required gate waited for an E2E job, directly or through
+  // another job, a manual E2E run on a pull request's branch could block that PR. E2E has its
+  // own, non-required context, "Mobile E2E" (e2e-gate). The E2E jobs are read from the workflow,
+  // so a new one is covered too: every job on the shared E2E condition (`&e2e-run-condition` or
+  // its alias) and every job whose ID says e2e or detox, e2e-gate included.
   const workflow = fs.readFileSync(path.join(workflowDir, 'react-native-ci.yml'), 'utf8');
-  const detox = ['e2e-backend', 'android-e2e', 'ios-e2e'];
+  const onE2eCondition = (job) =>
+    jobBlock(workflow, job).some((line) => /^ {4}if: [&*]e2e-run-condition\b/.test(line));
+  const e2e = jobIds(workflow).filter((job) => onE2eCondition(job) || /e2e|detox/i.test(job));
+  for (const job of ['e2e-backend', 'android-e2e', 'ios-e2e', 'e2e-gate']) {
+    assert.ok(e2e.includes(job), `expected ${job} among the E2E jobs (${e2e.join(', ')})`);
+  }
   for (const gate of ['android-gate', 'ios-gate']) {
-    const reached = [...jobNeedsClosure(workflow, gate)].filter((job) => detox.includes(job));
+    const reached = [...jobNeedsClosure(workflow, gate)].filter((job) => e2e.includes(job));
     assert.deepEqual(reached, [], `${gate} must not wait for the E2E jobs`);
   }
   const e2eGate = jobBlock(workflow, 'e2e-gate').join('\n');
   assert.match(e2eGate, /name: Mobile E2E/);
-  for (const job of detox) assert.ok(jobNeeds(workflow, 'e2e-gate').includes(job), `e2e-gate needs ${job}`);
+  const asserted = jobNeeds(workflow, 'e2e-gate');
+  for (const job of e2e.filter((id) => id !== 'e2e-gate')) {
+    assert.ok(asserted.includes(job), `e2e-gate needs ${job}`);
+  }
   assert.match(e2eGate, /if: \$\{\{ !cancelled\(\) \}\}/);
 });

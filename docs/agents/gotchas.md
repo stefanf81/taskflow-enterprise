@@ -51,6 +51,11 @@ Things that bite in this repository. The mobile entries are carried over from up
 - **Credentials change only through `storage.startSession`/`rotateSession`/`clearSession`**
   (session epoch, ADR-023), never the single setters; tests that seed the `expo-secure-store` mock
   reset it with `storage.clearSession()` first.
+- **A test file cannot turn off the testing library's auto-cleanup**: `test/setup.ts` imports
+  `@testing-library/react-native` first, so its `afterEach(cleanup)` runs before the
+  uncaught-render-error check (a render error from teardown then fails the right test). Importing
+  `pure` or `dont-cleanup-after-each` in a test file comes too late; `RNTL_SKIP_AUTO_CLEANUP` set
+  before setup is the only switch, and it also drops the library's act-environment setup.
 - **No bulk Prettier runs**: the app has no `.prettierrc`; follow the existing style (single
   quotes).
 - **A vendored patch tarball rebuild changes its bytes**: refresh `package-lock.json`'s integrity

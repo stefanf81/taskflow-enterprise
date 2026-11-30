@@ -135,14 +135,30 @@ class Upstream {
    * Authorization header for the upstream's origin only, as one more GIT_CONFIG_* entry after
    * any the caller's environment already has. The header never goes on git's command line (a
    * failed command's error message prints its arguments, and `ps` shows them) or into a config
-   * file; every git call gets it, the lazy blob fetches of the partial clone included.
+   * file; every git call gets it, the lazy blob fetches of the partial clone included. Neither
+   * secret itself reaches git or anything git starts (credential helpers, ssh, hooks): the token
+   * travels only inside that header, and GHCR_TOKEN is for resolveImage().
    */
   static gitEnv(url, env = process.env) {
     const token = env.UPSTREAM_READ_TOKEN;
-    if (!token) return env;
+    const base = { ...env };
+    delete base.UPSTREAM_READ_TOKEN;
+    delete base.GHCR_TOKEN;
+    if (!token) return base;
     if (!/^https:\/\//i.test(url)) {
-      console.warn('warning: UPSTREAM_READ_TOKEN is only sent to an https upstream; this one is not, so it is not used.');
-      return env;
+      // Meant as https but mistyped (a leading space, `https:/`): stop instead of quietly
+      // fetching without the token and failing later with a misleading not-found error.
+      if (/^\s*https:/i.test(url)) {
+        throw new Error(
+          'the upstream URL (UPSTREAM_URL, or upstream.json repository) must start with exactly ' +
+            '"https://": check for a leading space or a missing slash',
+        );
+      }
+      console.warn(
+        'warning: UPSTREAM_READ_TOKEN is only sent to an https:// upstream; this one is not ' +
+          '(a local path, or an http:// or ssh URL), so the token is not used.',
+      );
+      return base;
     }
     let origin;
     try {
@@ -151,11 +167,11 @@ class Upstream {
       // The value itself is not printed: a URL can carry credentials.
       throw new Error('the upstream URL (UPSTREAM_URL, or upstream.json repository) is not a valid https URL');
     }
-    const count = env.GIT_CONFIG_COUNT || '0';
+    const count = base.GIT_CONFIG_COUNT || '0';
     if (!/^\d+$/.test(count)) throw new Error(`GIT_CONFIG_COUNT in the environment is not a number: ${count}`);
     const n = Number(count);
     return {
-      ...env,
+      ...base,
       GIT_CONFIG_COUNT: String(n + 1),
       [`GIT_CONFIG_KEY_${n}`]: `http.${origin}/.extraHeader`,
       [`GIT_CONFIG_VALUE_${n}`]: `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
