@@ -159,13 +159,9 @@ jobs:
       # All components are scanned sequentially in this one job (no matrix).
       # Trivy is installed once, from its GitHub release, by
       # ./.github/actions/install-trivy (both scans skip trivy-action's own
-      # setup, whose download host get.trivy.dev no longer resolves). The
-      # first scan seeds the vulnerability-DB cache (`cache-trivy-<date>`);
-      # the second hits it and skips its save attempt. The former 4-leg
-      # matrix raced to save those same keys every night, so three legs
-      # logged "Cache save failed". One job also means one checkout and one
-      # Trivy/DB download. Wall clock is unchanged: the nightly run is
-      # bounded by the CodeQL java-kotlin leg.
+      # setup, whose download host get.trivy.dev no longer resolves). One job
+      # means one checkout and one Trivy/DB download. Wall clock is unchanged:
+      # the nightly run is bounded by the CodeQL java-kotlin leg.
       #
       # Each scan uploads under its own category and output file — GitHub
       # Code Scanning rejects multiple SARIF uploads from the same tool with
@@ -191,12 +187,17 @@ jobs:
       # blocking every PR on unshipped source CVEs, or stop blocking on
       # vulnerable images entirely. Keep them different on purpose.
       #
-      # Cache ownership: this job owns `cache-trivy-<date>`. The image scans
-      # no longer restore it (a vulnerability DB is stale 6 h after its build,
-      # so they download it) and run with `cache: false`, so they cannot write
-      # a stale `java-db/` back into it. The Java index DB is cached
-      # separately (`trivy-java-db-*`, see ci.yml). `trivy-cache-retention`
-      # below keeps the newest default-branch entry per family and version.
+      # No vulnerability-DB cache: both scans run with `cache: false`, like
+      # every other Trivy step. trivy-action's `cache-trivy-<date>` entry was
+      # always yesterday's, and a trivy-db is stale 6 h after its build: each
+      # scan restored it (~5 s, 98 MB), logged "Need to update DB" and
+      # downloaded it again (~5 s), the second restore overwrote the DB the
+      # first scan had just fetched, and the second save failed ("another job
+      # may be creating this cache"), e.g. runs 46346533213, 46218285319,
+      # 46104762117. Both scans still share TRIVY_CACHE_DIR
+      # ($GITHUB_WORKSPACE/.cache/trivy, set by the action with `cache: false`
+      # too), so the first downloads the DB and the second reuses it. Only the
+      # Java index DB is cached (`trivy-java-db-*`, owned by ci.yml).
       #####################################################
 
       - name: Install Trivy
@@ -219,8 +220,7 @@ jobs:
       # A JAR scan needs Trivy's Java index DB (~960 MiB). ci.yml's
       # `docker-backend` job owns that cache (`trivy-java-db-*`); restore its
       # newest entry read-only, at the same path (the path is part of the cache
-      # version). It is removed again before the job ends, so trivy-action's own
-      # `cache-trivy-<date>` (saved in its post step) never carries it.
+      # version).
       - name: Restore Trivy Java DB cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -241,6 +241,8 @@ jobs:
           scan-type: rootfs
           scanners: vuln
           scan-ref: build/libs
+          # No vulnerability-DB cache; see the note above.
+          cache: false
           trivyignores: .trivyignore
           ignore-unfixed: true
           format: sarif
@@ -270,6 +272,8 @@ jobs:
           scan-type: fs
           scanners: vuln
           scan-ref: package-lock.json
+          # Reuses the DB the Backend scan downloaded (same TRIVY_CACHE_DIR).
+          cache: false
           trivyignores: .trivyignore
           ignore-unfixed: true
           format: sarif
@@ -284,19 +288,16 @@ jobs:
           category: trivy-fs-JavaScript
           wait-for-processing: "false"
 
-      # Keep the Java DB out of `cache-trivy-<date>` (see the restore step).
-      - name: Drop the Java DB before the cache is saved
-        if: always()
-        run: rm -rf "$GITHUB_WORKSPACE/.cache/trivy/java-db"
-
   ###########################################################
   # Trivy DB cache retention
   ###########################################################
 
-  # Two Trivy DB caches rotate on a schedule: trivy-action's vulnerability DB
-  # (`cache-trivy-<date>`, daily) and the Java index DB the backend image scan
-  # caches separately (`trivy-java-db-<version>-<DownloadedAt>`, ci.yml). Keep
-  # the newest existing default-branch entry per family and cache version.
+  # The Java index DB the backend image scan caches
+  # (`trivy-java-db-<version>-<DownloadedAt>`, ci.yml) rotates whenever Trivy
+  # downloads a new one. Keep the newest existing default-branch entry per
+  # cache version. Leftover `cache-trivy-<date>` entries (trivy-action's
+  # vulnerability-DB cache, no longer written) still count as their own family
+  # until delete-old-caches.yml drops them after 3 idle days.
   # Selecting from the API snapshot preserves a fallback when scans fail to
   # save or a run crosses midnight. Trivy still checks database freshness on
   # each scan. Wait for the Trivy scans to finish before taking the snapshot;

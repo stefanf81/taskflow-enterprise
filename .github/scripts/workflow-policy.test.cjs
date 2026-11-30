@@ -378,6 +378,22 @@ test('the publish workflow reads and writes no Actions cache', () => {
   }
 });
 
+test('every trivy-action step leaves its vulnerability-DB cache off', () => {
+  // trivy-action caches the DB under `cache-trivy-<date>`. A restored entry is always older
+  // than the DB's 6 h freshness window, so each scan restored it, downloaded the DB again
+  // and raced the other scans to save it. The steps share $GITHUB_WORKSPACE/.cache/trivy
+  // anyway; only the Java index DB is cached, by explicit actions/cache steps.
+  const offenders = [];
+  for (const file of workflows) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (!/^\s+(- )?uses: aquasecurity\/trivy-action@/.test(line)) return;
+      if (!stepBlock(lines, i).some((l) => l.trim() === 'cache: false')) offenders.push(`${rel(file)}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(offenders, [], 'set `cache: false` on the trivy-action step');
+});
+
 test('the DAST API scan sends its token and proves it', () => {
   const dast = fs.readFileSync(path.join(workflowDir, 'dast.yml'), 'utf8');
   // ZAP adds the auth header when the request's host name contains this value. A URL never
