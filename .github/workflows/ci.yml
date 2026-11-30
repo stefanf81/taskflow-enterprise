@@ -786,9 +786,10 @@ jobs:
 
     needs: changes
 
-    # A backend change pulls the frontend in only on pull requests, where E2E
-    # consumes the production bundle and the `frontend-gate` reports the
-    # required `Frontend` context. On `main` pushes E2E is skipped and the
+    # Formatting, lint, type checks and unit tests; the production bundle is
+    # built by `frontend-bundle`. A backend change pulls the frontend in only
+    # on pull requests, where E2E consumes the production bundle and the
+    # `frontend-gate` reports the required `Frontend` context. On `main` pushes E2E is skipped and the
     # frontend image only builds when frontend files changed, so building the
     # bundle for a backend-only push is wasted work (~48s per merge).
     if: |
@@ -869,6 +870,65 @@ jobs:
             --watch=false \
             --coverage
 
+      - name: Upload Coverage
+        if: always() && env.RUN_TESTS == 'true'
+
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Builds and publishes the production bundle on its own runner, so `e2e`
+  # and `docker-frontend` start as soon as it exists instead of waiting for
+  # Prettier, ESLint and the unit tests in `frontend` (the bundle was the last
+  # of its steps: `frontend` ended at 65-74 s of the run while `package` was
+  # done at 40-59 s, and `e2e` needs both). The same split as `package` for the
+  # backend. Gated like `frontend`; `frontend-gate` asserts both.
+  frontend-bundle:
+    name: Frontend bundle
+
+    needs: changes
+
+    if: |
+      needs.changes.outputs.renovate == 'true' ||
+      needs.changes.outputs.frontend == 'true' ||
+      needs.changes.outputs.docker_frontend == 'true' ||
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (
+        needs.changes.outputs.backend == 'true' &&
+        github.event_name == 'pull_request'
+      )
+
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      # Same inputs as `frontend` and E2E: one exact-match node_modules key.
+      - name: Install Dependencies
+        uses: ./.github/actions/npm-ci
+        with:
+          package-path: frontend
+          cache-node-modules: "true"
+
       - name: Build Production Bundle
         run: npx ng build
 
@@ -895,21 +955,10 @@ jobs:
           path: frontend/dist/frontend/browser
           retention-days: 14
 
-      - name: Upload Coverage
-        if: always() && env.RUN_TESTS == 'true'
-
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-
-        with:
-          name: frontend-coverage
-          path: frontend/coverage
-          if-no-files-found: ignore
-          retention-days: 14
-
   # Owns the required "Frontend" context; see `backend-gate`.
   frontend-gate:
     name: Frontend
-    needs: [changes, frontend, docker-frontend]
+    needs: [changes, frontend, frontend-bundle, docker-frontend]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -935,7 +984,7 @@ jobs:
     needs:
       - changes
       - package
-      - frontend
+      - frontend-bundle
 
     if: |
       !cancelled() &&
@@ -1197,10 +1246,11 @@ jobs:
 
   # Owns the required "End-to-End Tests" context. `e2e` is skipped whenever any
   # of its needs failed, which branch protection would otherwise read as a pass,
-  # so assert `package`/`frontend`/`e2e` did not fail as well as `changes`.
+  # so assert `package`/`frontend-bundle`/`e2e` did not fail as well as
+  # `changes`. Lint and unit-test failures are `frontend-gate`'s.
   e2e-gate:
     name: End-to-End Tests
-    needs: [changes, package, frontend, e2e]
+    needs: [changes, package, frontend-bundle, e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -1583,7 +1633,7 @@ jobs:
 
     needs:
       - changes
-      - frontend
+      - frontend-bundle
 
     if: |
       !cancelled() &&

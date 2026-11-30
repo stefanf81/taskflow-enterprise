@@ -526,5 +526,5 @@ test('required CI contexts include the applicable security and lint checks', () 
     assert.match(backend, new RegExp(`^    needs: \\[.*\\b${job}\\b.*\\]$`, 'm'));
   }
   assert.match(backend, /required: .*'changes secret-scan'/);
-  assert.match(ci, /^  frontend-gate:\n    name: Frontend\n    needs: \[changes, frontend, docker-frontend\]$/m);
+  assert.match(ci, /^  frontend-gate:\n    name: Frontend\n    needs: \[changes, frontend, frontend-bundle, docker-frontend\]$/m);
 });

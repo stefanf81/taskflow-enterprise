@@ -39,8 +39,8 @@ The repository maintains **10 dedicated workflow files** in `.github/workflows/`
 The `Protect main and require CI` branch protection ruleset requires the following **3 status checks** before pull requests can merge or automerge (the mobile contexts `Mobile JavaScript`, `Android build and test` and `iOS simulator build` moved to the mobile repository with `react-native-ci.yml`):
 
 1. **`Backend`** (emitted by `backend-gate` in `ci.yml`): Aggregates `changes`, `backend` (unit tests + JaCoCo coverage $\ge 80\%$), `backend-integration` (Testcontainers + SpotBugs), `package`, and `contract` (OpenAPI baseline).
-2. **`Frontend`** (emitted by `frontend-gate` in `ci.yml`): Aggregates `changes`, `frontend` (theme tokens, ESLint, strict TypeScript, and Vitest unit tests).
-3. **`End-to-End Tests`** (emitted by `e2e-gate` in `ci.yml`): Aggregates `changes`, `package`, `frontend`, and `e2e` (Playwright on Dockerized Nginx and backend).
+2. **`Frontend`** (emitted by `frontend-gate` in `ci.yml`): Aggregates `changes`, `frontend` (theme tokens, ESLint, strict TypeScript, and Vitest unit tests) and `frontend-bundle` (production build, CSP check of its HTML shells).
+3. **`End-to-End Tests`** (emitted by `e2e-gate` in `ci.yml`): Aggregates `changes`, `package`, `frontend-bundle`, and `e2e` (Playwright on Dockerized Nginx and backend).
 
 The required `Backend` check includes the secret scan on every pull request. It also checks Workflow Lint, Dockerfile lint, and the backend image jobs when selected. The required `Frontend` check includes the frontend image job when selected.
 
