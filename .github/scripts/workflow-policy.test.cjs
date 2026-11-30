@@ -100,6 +100,34 @@ test('the BuildKit image is pinned to a version and index digest', () => {
   ));
 });
 
+test('the release build pins its Dockerfile frontend and SBOM generator', () => {
+  // Both run inside the build of the signed release images, and both used floating Docker
+  // Hub tags (`docker/dockerfile:1`, BuildKit's default `buildkit-syft-scanner:stable-1`,
+  // which the attested SBOM recorded).
+  const pinned = (image) => new RegExp(`${escapeRegExp(image)}:\\d+\\.\\d+\\.\\d+@sha256:[a-f0-9]{64}$`);
+  for (const file of ['Dockerfile', path.join('frontend', 'Dockerfile')]) {
+    const first = fs.readFileSync(path.resolve(root, '..', file), 'utf8').split('\n')[0];
+    assert.match(first, new RegExp(`^# syntax=${pinned('docker/dockerfile').source}`), `${file}: pin the # syntax= frontend`);
+  }
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  const marker = '# syft-scanner-image: tracked by the dedicated regex manager in .github/renovate.json';
+  assert.match(workflow, new RegExp(
+    `${escapeRegExp(marker)}\\n\\s+sbom: generator=${pinned('docker/buildkit-syft-scanner').source}`, 'm',
+  ));
+  assert.doesNotMatch(workflow, /^\s+sbom:\s*true\s*$/m, 'sbom: true runs the floating default generator');
+});
+
+test("one component's failed artifact job does not block the other's publication", () => {
+  // A job-level `if` cannot read `matrix`: `!contains(needs.*.result, 'failure')` on `push`
+  // skipped both legs when one artifact job failed. Each leg checks its own artifact job.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  const push = workflow.slice(workflow.indexOf('\n  push:\n'), workflow.indexOf('\n  scan:\n'));
+  assert.match(push, /^ {4}if: \$\{\{ !cancelled\(\) && needs\.resolve\.result == 'success' \}\}$/m);
+  assert.match(push, /^ {6}- name: Require this component's artifact$/m);
+  assert.match(push, /needs\.backend-artifact\.result/);
+  assert.match(push, /needs\.frontend-artifact\.result/);
+});
+
 test('the Trivy binary is pinned to a release and the checksum of its tarball', () => {
   // The release's own checksums file proves nothing about a replaced asset or a malicious
   // release, so install-trivy compares the tarball with a SHA-256 kept here in Git.

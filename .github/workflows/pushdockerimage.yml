@@ -226,11 +226,14 @@ jobs:
       - backend-artifact
       - frontend-artifact
 
-    # Run regardless of which artifact job was skipped (we only `need` them
-    # to gate ordering — downloads are individually conditionally skipped).
-    # `cancelled` too: a cancelled artifact job leaves no artifact to download.
-    # `!cancelled()`, not `always()`: a cancelled run must not keep pushing.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    # Run whichever artifact job was skipped or failed: the artifact jobs are
+    # `needs` only for ordering, and each leg checks its own component's job
+    # in `Require this component's artifact`. A job-level `if` cannot read
+    # `matrix`, so `!contains(needs.*.result, 'failure')` here skipped both
+    # legs when one artifact job failed, and the healthy component was not
+    # published either. `!cancelled()`, not `always()`: a cancelled run must
+    # not keep pushing.
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
 
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -255,6 +258,25 @@ jobs:
       matrix: ${{ fromJSON(needs.resolve.outputs.matrix) }}
 
     steps:
+      # Fails only this leg: the other component's artifact job is not its
+      # concern (see the job's `if`). Picked with `case`, never `a && x || y`.
+      - name: Require this component's artifact
+        env:
+          COMPONENT: ${{ matrix.component }}
+          BACKEND_ARTIFACT: ${{ needs.backend-artifact.result }}
+          FRONTEND_ARTIFACT: ${{ needs.frontend-artifact.result }}
+        run: |
+          set -euo pipefail
+          case "$COMPONENT" in
+            backend) result="$BACKEND_ARTIFACT" ;;
+            frontend) result="$FRONTEND_ARTIFACT" ;;
+            *) echo "::error::unknown component '$COMPONENT'"; exit 1 ;;
+          esac
+          if [[ "$result" != "success" ]]; then
+            echo "::error::The $COMPONENT artifact job ended with '$result'; $COMPONENT is not published."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -359,7 +381,12 @@ jobs:
             index:org.opencontainers.image.description=${{ steps.images.outputs.description }}
 
           provenance: mode=max
-          sbom: true
+          # `sbom: true` ran BuildKit's default generator, the floating
+          # docker/buildkit-syft-scanner:stable-1 tag, and recorded that tag in
+          # the SBOM this workflow attests. Pinned to a version and index
+          # digest like every other image the release build runs.
+          # syft-scanner-image: tracked by the dedicated regex manager in .github/renovate.json
+          sbom: generator=docker/buildkit-syft-scanner:1.12.1@sha256:873a7458c3c8ac8e32c7b796c10e1600b07b963d2aa000a72a2d97aaaa2d6315
 
           # Cache-busting: force the runtime package refresh to run on every
           # build so the image always ships the latest OS security patches
@@ -558,6 +585,10 @@ jobs:
         with:
           path: trivy-results.sarif
           category: docker-${{ matrix.component }}
+          # Trivy's exit code is the gate, and `Record Scanned Digest` has
+          # already run: waiting for Code Scanning to process the upload
+          # (8-9 s against ~2 s) gated nothing and delayed `promote`.
+          wait-for-processing: "false"
 
   ###########################################################
   # Sign, attest, verify and promote the scanned digest
