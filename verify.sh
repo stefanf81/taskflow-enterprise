@@ -8,7 +8,7 @@ usage() {
   cat <<'EOF'
 Usage: ./verify.sh [--quick] [--stop-docker] [--help]
 
-Default: lint, baseline/type checks, web/mobile coverage, backend check,
+Default: lint, baseline/type checks, web coverage, backend check,
 PostgreSQL tests, a fresh Docker build, and Playwright through nginx.
 --quick        Skip the PostgreSQL parity tests, Docker startup and Playwright.
                The backend check still runs on PostgreSQL: it needs Docker for
@@ -112,7 +112,7 @@ for command in node npm java; do
   fi
 done
 if [ ! -x ./gradlew ] || [ ! -d node_modules ]; then
-  printf 'Run npm ci at the repository root (installs frontend, mobile and shared/schemas) and ensure ./gradlew is executable first.\n' >&2
+  printf 'Run npm ci at the repository root (installs frontend and shared/*) and ensure ./gradlew is executable first.\n' >&2
   exit 1
 fi
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
@@ -146,7 +146,6 @@ run_step 'workspace lint, types and formatting' npm run lint:all
 run_step 'OpenAPI baseline validation (not live drift)' npm run api:spec:check
 run_step 'generated API types' npm run sync:api-types:check
 run_step 'frontend tests and coverage' npm --prefix frontend test -- --watch=false --coverage
-run_step 'mobile security tests and coverage' npm --prefix mobile test -- --ci --coverage --maxWorkers=50%
 if [ "$QUICK" = true ] && [ -z "${TASKFLOW_TEST_POSTGRES_URL:-}" ]; then
   command -v docker >/dev/null 2>&1 || {
     printf 'The backend tests run on PostgreSQL: install Docker or set TASKFLOW_TEST_POSTGRES_URL.\n' >&2

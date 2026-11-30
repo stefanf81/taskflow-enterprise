@@ -5,7 +5,8 @@
  * Reads the reviewed OpenAPI baseline (api/openapi.json, refreshed by `npm run api:spec:update`) and
  * generates, once, into the shared workspace package:
  * - shared/schemas/src/generated/api-types.ts: TypeScript interfaces for every schema. Both clients
- *   re-export them from their own `types/api.ts` (frontend/src/app/types, mobile/src/types).
+ *   re-export them from their own `types/api.ts` (frontend/src/app/types here; the mobile app, in
+ *   its own repository, from a vendored copy of shared/schemas).
  * - shared/schemas/src/generated/api-responses.ts: structural zod/mini contracts for the response
  *   DTOs. The hand-written response schemas stay the runtime validators (they add enums, lengths,
  *   defaults); a parity test compares their fields with these, so a response field added by the

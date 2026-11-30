@@ -42,7 +42,6 @@ build/jacoco/
 build/dependencyUpdates/
 
 frontend/
-mobile/
 docs/
 k6/
 scripts/

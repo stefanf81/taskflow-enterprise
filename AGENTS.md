@@ -1,6 +1,8 @@
 # TaskFlow — Agent Instructions
 
-Barbershop booking platform: Spring Boot backend, Angular web app, React Native mobile app, one shared contract.
+Barbershop booking platform: Spring Boot backend, Angular web app and the shared contract. The React Native mobile app
+lives in its own repository ([taskflow-mobile](https://github.com/stefanf81/taskflow-mobile)) and consumes this one's contract (`shared/*`, `api/openapi.json`); this repository is its
+source of truth.
 This file is the short version. The detail (and the reasoning behind each rule) lives in `docs/agents/`; read the
 matching file before changing that area.
 
@@ -11,9 +13,8 @@ matching file before changing that area.
 | `src/main/java/com/example/taskflow/` | Spring Boot 4 / Java 25 / Gradle modular monolith: `appointment`, `auth`, `catalog`, `notification`, `review`, shared `core` | [backend](docs/agents/backend.md), [domain](docs/agents/domain.md), [security](docs/agents/security.md) |
 | `src/main/resources/db/` , `src/main/java/db/migration/` | Flyway SQL and Java migrations | [domain](docs/agents/domain.md) |
 | `frontend/` | Angular 22 (zoneless, signals), Tailwind, prerendered landing page | [frontend](docs/agents/frontend.md) |
-| `mobile/` | React Native / Expo, React Navigation, TanStack Query, Zustand | [mobile](docs/agents/mobile.md) |
-| `shared/schemas/` | zod/mini request and response schemas used by both clients (`@taskflow/schemas`) | [contracts](docs/agents/contracts.md) |
-| `shared/domain/` | Booking rules and time helpers both clients apply (`@taskflow/domain`) | [contracts](docs/agents/contracts.md) |
+| `shared/schemas/` | zod/mini request and response schemas used by both clients (`@taskflow/schemas`; mobile vendors it) | [contracts](docs/agents/contracts.md) |
+| `shared/domain/` | Booking rules and time helpers both clients apply (`@taskflow/domain`; mobile vendors it) | [contracts](docs/agents/contracts.md) |
 | `api/openapi.json` | Reviewed OpenAPI baseline (with error bodies and security); the shared API types are generated from it | [contracts](docs/agents/contracts.md) |
 | `Dockerfile`, `docker-compose.yml`, `frontend/nginx*.conf` | One Dockerfile, two targets (`prod`, `local`) | [infrastructure](docs/agents/infrastructure.md) |
 | `.github/` | Workflows and composite actions | [ci](docs/agents/ci.md) |
@@ -40,13 +41,10 @@ Surprises are collected in [gotchas](docs/agents/gotchas.md).
 # Frontend (frontend/)
 npm start | npm test | npm run lint | npm run build | npm run e2e
 
-# Mobile (mobile/)
-npm start | npm test | npm run lint
-
 # Whole repo (root)
-npm ci                          # installs every npm workspace (frontend, mobile, shared/*)
-npm run lint:all                # frontend ESLint + tsc + Prettier, mobile tsc
-npm run test:all                # frontend + mobile unit tests
+npm ci                          # installs every npm workspace (frontend, shared/*)
+npm run lint:all                # shared typecheck, frontend ESLint + tsc + Prettier, guards
+npm run test:all                # shared + frontend unit tests
 npm run api:spec:update         # refresh api/openapi.json from a running local backend
 npm run sync:api-types          # regenerate both clients' API types (and :check to verify)
 
@@ -91,24 +89,18 @@ Frontend
 - A prerendered `@defer` block that only reacts to clicks hydrates `on interaction` (with `prefetch on idle`), not `on idle`: idle hydration loses clicks made before the page has loaded (`e2e/early-interaction.spec.ts`).
 - No `@angular/common` pipes, `NgClass` or `CommonModule` (ESLint enforces it): they ship ~22 kB to every guest page; use `core/format.ts` and `[class]` bindings.
 - Build screens from the `core/ui` blocks (`appButton`, `app-alert`, `app-empty-state`, `app-icon`, …); a missing `Button` import fails silently. Icons, not emoji: import each from `core/ui/icons/<name>` (no barrel).
-- Colours live in `shared/theme/tokens.json` (web + mobile); never edit `tokens.generated.css` or hard-code one. Schemas use `zod/mini`; keep the check order, since it decides `issues[0]`.
+- Colours live in `shared/theme/tokens.json` (web, and mobile's vendored copy); never edit `tokens.generated.css` or hard-code one. Schemas use `zod/mini`; keep the check order, since it decides `issues[0]`.
 - Prettier: 100 columns, single quotes, run from `frontend/`.
 
-Mobile
-- Layout mirrors web (`src/features/<name>/`, shared code in `src/core/<domain>/`). Public calls go through `src/api/publicEndpoints.ts`; follow the Rules of React (the compiler bails out silently; `reactCompiler.test.ts`).
-- Subscribe to the auth store with per-field selectors, never the whole store. No bulk Prettier runs (mobile has no `.prettierrc`).
-- Never call zod's `toJSONSchema` or `z.core.compile`: Metro stubs them out of the bundle (`metro/zodLocales.js`).
-- Credentials change only through `storage.startSession`/`rotateSession`/`clearSession` (session epoch, ADR-023), never the single setters.
-
 Dependencies
-- npm workspaces (`frontend`, `mobile`, `shared/*`) share one root `package-lock.json`: always `npm ci`; never hand-edit or merge it. `overrides`, `allowScripts` and the `file:mobile/vendor/…` tarballs work only in the root `package.json`. `npm run check:dependency-tree` fails on a dependency resolved outside its range. New versions age 3 days (CONTRIBUTING).
+- npm workspaces (`frontend`, `shared/*`) share one root `package-lock.json`: always `npm ci`; never hand-edit or merge it. `overrides` and `allowScripts` work only in the root `package.json`. `npm run check:dependency-tree` fails on a dependency resolved outside its range. New versions age 3 days (CONTRIBUTING).
 - Backend versions come from the Spring Boot BOM via `platform()` (`*.version` properties do nothing). A fix ahead of the BOM is a `constraints { }` floor plus `checkBomOverrides` ([backend](docs/agents/backend.md)).
 
 Contracts
 - After a backend DTO or endpoint change: with the backend running, `npm run api:spec:update` and `npm run sync:api-types`; commit the baseline and `shared/schemas/src/generated/`; update the hand-written schema in `shared/schemas` (a parity spec fails otherwise); then `npm run sync:api-types:check`.
 - A new public endpoint also goes into `OpenApiSecurityConfig.PUBLIC_OPERATIONS` (`OpenApiSecurityDocumentationTest` checks it against the filter chain).
-- Rules both clients apply (opening days, booking window, who may cancel, time helpers) live once in `shared/domain`; the shop's values come from `/public/shop` (`ShopClock` / `useShopInfo`), never hard-coded.
-- Porting a feature between web and mobile: use both `component-map.json` files and `.opencode/skills/sync-to-mobile.md`; finish with `npm run lint:all` and `npm run test:all`.
+- Rules both clients apply (opening days, booking window, who may cancel, time helpers) live once in `shared/domain`; the shop's values come from `/public/shop` (`ShopClock`), never hard-coded.
+- `shared/*` and `api/openapi.json` are a published contract: the separate mobile repository vendors them at a pinned commit, and its CI flags when they move. Removing or renaming a field, export or endpoint, tightening a check or changing a message breaks it; prefer additive changes, and call out a breaking one in the commit/PR so mobile can follow ([contracts](docs/agents/contracts.md)). Keep `frontend/src/component-map.json` current: mobile maps its screens to those feature names.
 
 ## Writing to this file
 

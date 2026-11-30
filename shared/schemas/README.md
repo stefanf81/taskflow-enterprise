@@ -6,7 +6,7 @@ Shared Zod validation schemas and TypeScript types for the **TaskFlow Enterprise
 
 `@taskflow/schemas` is a local workspace package (`shared/schemas/`) providing single-source-of-truth runtime validation schemas and static types shared across:
 - **Web Frontend (`frontend/`):** Validates HTTP API request payloads, incoming `httpResource` API responses, and Server-Sent Events (SSE).
-- **Mobile Application (`mobile/`):** Validates transport boundaries (`mobile/src/api/contracts.ts`) for Axios REST responses and form inputs.
+- **Mobile Application (separate repository):** Vendors a read-only copy of this package (and `api/openapi.json`) pinned to a commit of this repository, and validates its Axios REST responses and form inputs with it. This package is therefore a published contract: a renamed export, a stricter check or a changed message is a breaking change for the mobile app (see `docs/agents/contracts.md`).
 
 ## Structure
 
@@ -26,9 +26,9 @@ shared/schemas/
 
 ### Installation in Consumer Packages
 
-`shared/schemas` is an npm workspace of the repository root. `frontend/package.json` and
-`mobile/package.json` depend on it as `"@taskflow/schemas": "*"`, which npm satisfies with the
-local workspace (a symlink in the root `node_modules`):
+`shared/schemas` is an npm workspace of the repository root. `frontend/package.json` depends on
+it as `"@taskflow/schemas": "*"`, which npm satisfies with the local workspace (a symlink in the
+root `node_modules`). The mobile repository declares the same dependency against its vendored copy:
 
 ```json
 "dependencies": {
@@ -38,7 +38,7 @@ local workspace (a symlink in the root `node_modules`):
 
 > **Important:** Run `npm ci` once at the repository root. It installs every workspace from the single root lockfile; no per-package install order is needed.
 
-### Consuming in TypeScript / Frontend / Mobile
+### Consuming in TypeScript
 
 ```typescript
 import {

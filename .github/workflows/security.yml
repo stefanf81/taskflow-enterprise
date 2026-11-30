@@ -110,10 +110,8 @@ jobs:
           # fixtures remain covered by the gitleaks workflow.
           config: |
             paths-ignore:
-              - '**/__tests__/**'
               - '**/*.spec.ts'
               - '**/*.test.ts'
-              - '**/*.test.tsx'
 
       # Manual build for java-kotlin: the same compile tasks autobuild runs
       # (`testClasses`), but in a single Gradle invocation. Autobuild spends a
@@ -142,7 +140,8 @@ jobs:
     name: Trivy FS
 
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    # The backend leg builds the boot JAR first (~1 min on a warm Gradle cache).
+    timeout-minutes: 20
 
     permissions:
       contents: read
@@ -205,6 +204,32 @@ jobs:
         with:
           version: ${{ env.TRIVY_VERSION }}
 
+      # Backend: Trivy's filesystem scan reads Gradle dependencies only from a
+      # `gradle.lockfile`, which this build does not keep (versions come from the
+      # Spring Boot BOM), so a `fs .` scan found nothing (`num=0`). The boot JAR
+      # holds every runtime library (BOOT-INF/lib), so the JAR is scanned instead:
+      # every severity, report-only, where the image scan in ci.yml gates only
+      # HIGH/CRITICAL. Built with the shared action, nothing uploaded.
+      - name: Build backend JAR
+        uses: ./.github/actions/build-backend-jar
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          gradle-task: bootJar
+
+      # A JAR scan needs Trivy's Java index DB (~960 MiB). ci.yml's
+      # `docker-backend` job owns that cache (`trivy-java-db-*`); restore its
+      # newest entry read-only, at the same path (the path is part of the cache
+      # version). It is removed again before the job ends, so trivy-action's own
+      # `cache-trivy-<date>` (saved in its post step) never carries it.
+      - name: Restore Trivy Java DB cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy/java-db
+          # Never an exact hit: the prefix restores the newest download.
+          key: trivy-java-db-${{ env.TRIVY_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            trivy-java-db-${{ env.TRIVY_VERSION }}-
+
       - name: Trivy FS (Backend)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -212,15 +237,10 @@ jobs:
           # Installed by the step above (get.trivy.dev, setup-trivy's
           # download host, no longer resolves).
           skip-setup-trivy: true
-          scan-type: fs
+          # rootfs, not fs: only rootfs and image scans analyse JAR files.
+          scan-type: rootfs
           scanners: vuln
-          scan-ref: .
-          # `.cache`: trivy-action keeps its DB under $GITHUB_WORKSPACE/.cache/trivy.
-          skip-dirs: frontend,mobile,shared,.git,.gradle,build,.cache
-          # The root package-lock.json (all JavaScript workspaces) is scanned
-          # as its own component below so findings are not misattributed to
-          # the Backend component.
-          skip-files: package-lock.json
+          scan-ref: build/libs
           trivyignores: .trivyignore
           ignore-unfixed: true
           format: sarif
@@ -238,9 +258,9 @@ jobs:
           category: trivy-fs-Backend
           wait-for-processing: "false"
 
-      # The single npm workspaces lockfile covers frontend, mobile, shared/schemas and the
-      # root tooling (knip). Trivy finds lockfiles, not package.json files, so scanning the
-      # frontend/, mobile/ and shared/schemas directories separately would match nothing now.
+      # The single npm workspaces lockfile covers frontend, shared/* and the root tooling
+      # (knip). Trivy finds lockfiles, not package.json files, so scanning the frontend/ and
+      # shared/ directories separately would match nothing now.
       - name: Trivy FS (JavaScript workspaces)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -263,6 +283,11 @@ jobs:
           path: trivy-results-javascript.sarif
           category: trivy-fs-JavaScript
           wait-for-processing: "false"
+
+      # Keep the Java DB out of `cache-trivy-<date>` (see the restore step).
+      - name: Drop the Java DB before the cache is saved
+        if: always()
+        run: rm -rf "$GITHUB_WORKSPACE/.cache/trivy/java-db"
 
   ###########################################################
   # Trivy DB cache retention

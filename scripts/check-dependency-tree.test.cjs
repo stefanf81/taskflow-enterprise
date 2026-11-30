@@ -17,17 +17,12 @@ test('the committed lockfile is fully pinned', () => {
   assert.deepEqual(lockfileProblems(require(path.join(ROOT, 'package-lock.json'))), []);
 });
 
-test('accepts registry packages, vendored patches, workspaces, links and bundled packages', () => {
+test('accepts registry packages, workspaces, links and bundled packages', () => {
   const problems = lockfileProblems(
     lock({
-      mobile: { version: '1.0.0' },
-      'node_modules/taskflow-mobile': { resolved: 'mobile', link: true },
+      frontend: { version: '1.0.0' },
+      'node_modules/taskflow-frontend': { resolved: 'frontend', link: true },
       'node_modules/fill-range': registry('fill-range', '7.1.1'),
-      'node_modules/braces': {
-        version: '3.0.3',
-        resolved: 'file:mobile/vendor/braces-3.0.3-patched.tgz',
-        integrity: 'sha512-BBBB',
-      },
       'node_modules/a/node_modules/tslib': { version: '2.8.1', inBundle: true },
     }),
   );
@@ -38,7 +33,7 @@ test('flags entries without resolved or integrity (the 2026-11-09 Renovate lockf
   const problems = lockfileProblems(
     lock({
       'node_modules/braces': { version: '3.0.3', dependencies: { 'fill-range': '^7.1.1' } },
-      'node_modules/deepmerge': { version: '4.3.1', resolved: 'file:mobile/vendor/x.tgz' },
+      'node_modules/deepmerge': { version: '4.3.1', resolved: registry('deepmerge', '4.3.1').resolved },
     }),
   );
   assert.deepEqual(problems, [
@@ -47,7 +42,7 @@ test('flags entries without resolved or integrity (the 2026-11-09 Renovate lockf
   ]);
 });
 
-test('flags URLs outside the public registry and the vendored patches', () => {
+test('flags URLs outside the public registry', () => {
   const mirror = registry('zod', '4.6.7');
   mirror.resolved = mirror.resolved.replace('registry.npmjs.org', 'nexus.corp.example/repository/npm');
   const outside = { ...registry('x', '1.0.0'), resolved: 'file:../elsewhere/x-1.0.0.tgz' };

@@ -5,15 +5,15 @@
 ### Prerequisites
 
 - Git
-- OpenJDK 25 (the Gradle wrapper supplies Gradle 9.9.2; local Android Detox builds use JDK 21)
-- Node.js 26.13.1 and npm 12.2.3 (mobile/.nvmrc pins the Node version)
+- OpenJDK 25 (the Gradle wrapper supplies Gradle 9.9.2)
+- Node.js 26.13.1 and npm 12.2.3 (.nvmrc pins the Node version)
 - Docker Desktop with a running daemon for the Docker stack and PostgreSQL tests
 - At least 5 GB available to Docker Desktop for the full Compose stack
 - OpenSSL, needed to create the local Compose RSA key pair
 
-For mobile native development, also install the platform-specific tools in
-`mobile/development-set.md`. iOS builds require macOS with Xcode and CocoaPods;
-Android builds require Android Studio, the Android SDK, and an emulator or device.
+The React Native / Expo mobile app is developed in its own repository,
+[stefanf81/taskflow-mobile](https://github.com/stefanf81/taskflow-mobile). It vendors `shared/*` and `api/openapi.json` from here: treat changes to them
+as changes to a published contract (`docs/agents/contracts.md`).
 
 ### Clone & Setup
 
@@ -37,8 +37,8 @@ ephemeral signing keys by default.
 
 ### JavaScript Dependencies
 
-Run these commands from the repository root. `frontend`, `mobile`, `shared/schemas` and
-`shared/domain` are npm workspaces with a single root `package-lock.json`, so one `npm ci` installs
+Run these commands from the repository root. `frontend`, `shared/schemas`, `shared/domain` and
+`shared/theme` are npm workspaces with a single root `package-lock.json`, so one `npm ci` installs
 all of them (dependencies are hoisted to the root `node_modules`).
 
 ```bash
@@ -48,41 +48,30 @@ npm run sync:api-types:check
 
 `overrides` and `allowScripts` only take effect in the **root** `package.json`; do not add
 them to a workspace. A package that a hoisted tool consumes as a peer (for example `jsdom`
-for the frontend's Vitest or `test-renderer` for React Native Testing Library) must resolve
-to the same version from the tool's location as from the app: pin the version the hoisted
-tool needs in the root `devDependencies`. The mobile test-renderer resolution guard checks
-that component tests actually use that pinned version, not an older hoisted peer.
+for the frontend's Vitest) must resolve to the same version from the tool's location as from the
+app: pin the version the hoisted tool needs in the root `devDependencies`.
 
-Keep Knip's `k6` and `eas` exceptions for those externally supplied tools. The dependency-only
+Keep Knip's `k6` exception for that externally supplied tool. The dependency-only
 scan can call them redundant, but a full scan needs them to avoid false positives.
 
 `npm run check:dependency-tree` (part of `lint:all`, and run by CI after every install) reads
 `npm ls --all` and fails when any package resolves a dependency outside the range it declares.
-`npm ci` does not check this, and `legacy-peer-deps` (which mobile needs) hides peer conflicts, so
-this is the only guard against one workspace's hoisted version serving another workspace's tools.
-Peer mismatches that cannot be fixed under `legacy-peer-deps` are listed, with a reason, in
+`npm ci` does not check this, so it is the only guard against one workspace's hoisted version
+serving another workspace's tools. Peer mismatches that cannot be fixed are listed, with a reason, in
 `KNOWN_PEER_MISMATCHES` in `scripts/check-dependency-tree.js`. Regenerate the lockfile with
 `npm install`; never hand-edit or merge lockfiles.
 
 Before reading the tree, the same script checks `package-lock.json` itself: every installed
 package needs a `resolved` URL and an `integrity` hash, and the URL must be
-`https://registry.npmjs.org/` or a `file:mobile/vendor/*.tgz` patch. Only workspaces, workspace
+`https://registry.npmjs.org/`. Only workspaces, workspace
 links and packages bundled inside another tarball are exempt. A lockfile that fails this was
 regenerated wrongly (Renovate lock file maintenance produced one on 2026-11-09, PR #195): do not
 merge it; regenerate it. Its tests: `npm run test:dependency-tree`.
 
-Security overrides that cross a major version are keyed by the vulnerable line only
-(`"minimatch@^9"`, `"minimatch@^10"`, `"glob@^10"`, `"glob@^13"` → minimatch 11 / glob 14 for
-GHSA-g3hv-75wg-m249 and GHSA-3g3m-2fjr-6pw4), so older lines with a different API (glob 6–8,
-minimatch 3/5, which do not contain the vulnerable code) keep their versions. Dependabot alert
-#89 still flags those minimatch 3/5 copies (its range is `< 11.0.1`, and no fixed 3.x/5.x
-release exists); minimatch 11 is not callable from CommonJS, so their consumers (`test-exclude`,
-Detox's `glob@8`, `bunyan` → `glob@6`) cannot take the override. Dismiss it as "vulnerable code
-not actually used"; `mobile/test/security/minimatch.test.cjs` fails if any installed copy below
-11.0.1 ships the globParts optimizer, or if a consumer stops getting a callable minimatch. Drop each entry
-once ESLint, Expo and Jest's `test-exclude` declare the fixed major themselves. npm does not
-re-resolve a lockfile entry that still satisfies its range when an override is added; check
-`npm ls glob minimatch --all` afterwards, since a nested copy can stay on the old version.
+Security overrides live in the root `package.json` `overrides` and are pinned exactly (Renovate's
+`rangeStrategy: pin`). npm does not re-resolve a lockfile entry that still satisfies its range when
+an override is added; check `npm ls <package> --all` afterwards, since a nested copy can stay on the
+old version.
 
 ### Backend (Spring Boot 4.2.0)
 
@@ -107,14 +96,6 @@ Install the browser required by Playwright once per machine:
 (cd frontend && npx playwright install chromium)
 # Linux CI or Linux workstations may use:
 # (cd frontend && npx playwright install --with-deps chromium)
-```
-
-### Mobile (React Native / Expo)
-
-```bash
-(cd mobile && npm start) # Start Expo Metro Bundler
-(cd mobile && npm test)  # Run Jest unit and component tests
-(cd mobile && npm run lint) # Typecheck TypeScript
 ```
 
 ### Full-Stack Docker
@@ -166,7 +147,9 @@ npm run sync:api-types:check       # confirm the generated files are committed a
 
 CI compares the live document with the baseline and fails on unreviewed changes. The rules
 (hand-written validators, `@Nullable` response fields, public operations in the security
-documentation) are in [docs/agents/contracts.md](docs/agents/contracts.md).
+documentation) are in [docs/agents/contracts.md](docs/agents/contracts.md). The mobile repository
+vendors the baseline and `shared/*`: keep changes additive where possible, and mark a breaking one
+`BREAKING (mobile):` in the commit or PR so the app can follow.
 
 ### Admin SSE Changes
 
@@ -192,32 +175,15 @@ vulnerability fixes bypass the quarantine soak to ensure prompt patching.
 The following ecosystems are intentionally grouped because their members are
 version-coupled: Angular/toolchain, Tailwind CSS, Zod across workspaces, Spring Boot
 plugin/BOM, Flyway, Hibernate, Log4j, Jackson (including BOMs), Tomcat Embed,
-OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, React Navigation, React Native test
-tooling, and GitHub Actions.
-
-Renovate excludes only the named direct Expo, React, React Native, and native
-test dependencies in `mobile/package.json` (and aligns `@types/react` to React 19);
-it does not infer the installed SDK's full native-module matrix. Add an
-Expo-compatible native module with `npx expo install <package>`. For an Expo SDK
-upgrade, first select the target `expo` version, then align its compatibility set with:
-
-```bash
-cd mobile
-npx expo install --fix
-npx expo install --check
-npx expo-doctor
-```
-
-Commit the resulting `package.json` and `package-lock.json` together, then run
-the mobile test and native build suites.
+OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, and GitHub Actions.
 
 ## Project Structure
 
 - `src/` — Spring Boot backend (Java 25, Gradle)
 - `frontend/` — Angular 22 SPA (TypeScript, Tailwind CSS)
-- `mobile/` — React Native / Expo application (TypeScript)
 - `shared/schemas/` — Shared Zod validation schemas (`@taskflow/schemas`)
 - `shared/domain/` — Booking rules and time helpers shared by both clients (`@taskflow/domain`)
+- `shared/theme/` — Design tokens shared by both clients (`@taskflow/theme`)
 - `api/` — Canonical OpenAPI contract baseline (`api/openapi.json`)
 - `scripts/` — Monorepo utility, benchmarking, and contract scripts
 - `docs/adr/` — Architecture Decision Records

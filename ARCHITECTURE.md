@@ -159,7 +159,7 @@ Through exhaustive benchmarking, the application has been tuned for maximum Requ
 12. **Frontend-Backend Connection Reuse, ETag & Cache-Control (P1-3, BENCHMARKS.md §44)**: Configured Tomcat Keep-Alives (`server.tomcat.max-keep-alive-requests=10000`, raised from 100 in BENCHMARKS.md §58 so the pooled nginx connections are not recycled every 100 requests) and Nginx HTTP/1.1 upstream keepalive pooling so proxied API requests reuse warm backend TCP connections. We also added a `ShallowEtagHeaderFilter` (restricted to GET requests only — POST/PUT/DELETE skip ETag buffering entirely) so the backend returns an instant `304 Not Modified` if the JSON payload hasn't changed. The filter skips the admin SSE stream (`/api/v1/appointments/events` or `Accept: text/event-stream`): wrapping it buffered every event until the stream closed (BENCHMARKS.md §58). **Tiered HTTP `Cache-Control`**: `CacheControl.noCache().cachePublic()` for `GET /api/v1/catalog` / `GET /api/v1/barbers` / `GET /api/v1/appointments/public/shop` (public but revalidated, ETag 304, since admins edit them from both clients and refetch right afterwards; the `@Cacheable` 10m TTL still serves the body and is invalidated after commit), `noCache()` for `GET /api/v1/appointments/public/busy-slots` (private) and `GET /api/v1/reviews/public/barber-ratings` (public) — revalidated on every request, because browsers and the mobile app's native HTTP cache otherwise answer the refetch that follows a booking or review, ETag still allows 304 — and `noStore()` for the responses with personal data: `GET /api/v1/appointments` (+ `/{id}`), `GET /api/v1/barbers/admin` and `GET /api/v1/customer/appointments`.
 13. **Browser Code Splitting & View Transitions**: Configured the Angular 22 Router with standalone `loadComponent()` routes for the admin, customer and booking features; the guest landing page (`''`) is eager since BENCHMARKS.md §58, which removes one round trip from the first paint, and its modals use `@defer (… prefetch on idle)`. The shared `@taskflow/schemas` are written with `zod/mini` (ADR-019), so the classic zod API is no longer in the initial bundle. No global `withPreloading(PreloadAllModules)` strategy is configured, avoiding unconditional background downloads. The native `withViewTransitions()` API improves perceived navigation continuity.
 14. **k6 Load Profiles (P2, BENCHMARKS.md §48)**: `k6/load.js` is the isolated-stack `ramping-vus` stress profile, **0→50 (30s) →200 (60s) →0 (30s)** `gracefulRampDown 10s`, with `http_req_failed rate<0.01`, `http_req_duration p(95)<500 p(99)<800`, and `checks rate==1.0`; its 200 VUs must not target the public deployment's 100 requests/minute per-IP limiter, so it refuses a non-local `BASE_URL` unless `ALLOW_REMOTE_LOAD=true`. `OPEN_MODEL=true` swaps the closed ramp for an open `ramping-arrival-rate` model (up to 500 requests/s, `dropped_iterations` gated). CI instead runs `k6/probe.js`, a one-request/second cacheable-public-API probe with the same availability, cache-header, and latency gates. Browser Core Web Vitals gates live in `k6/browser.js`.
-15. **Tightened Web Vitals Budgets & Lookbook Guard (P2, BENCHMARKS.md §49)**: `k6/browser.js` (`shared-iterations` 1 VU Chromium) tightens thresholds to CWV **good** thresholds (`ttfb<800 fcp<1800 lcp<2500`, per web.dev) vs previous lenient `p(95)<2500`/`lcp<6000`; Lookbook note — see Mobile §8.
+15. **Tightened Web Vitals Budgets & Lookbook Guard (P2, BENCHMARKS.md §49)**: `k6/browser.js` (`shared-iterations` 1 VU Chromium) tightens thresholds to CWV **good** thresholds (`ttfb<800 fcp<1800 lcp<2500`, per web.dev) vs previous lenient `p(95)<2500`/`lcp<6000`.
 
 ---
 
@@ -191,75 +191,55 @@ To match the clean code patterns of leading Angular repositories, we refactored 
 
 ---
 
-## 📱 8. Cross-Platform Mobile Application Architecture (`mobile/`)
+## 📱 8. Mobile Client (separate repository)
 
-The mobile client architecture mirrors the Angular web functionality while optimizing for native Android & iOS interaction patterns:
+The React Native / Expo app lives in its own repository, [stefanf81/taskflow-mobile](https://github.com/stefanf81/taskflow-mobile). This repository is
+its source of truth: the backend serves it and the shared packages define what it may send and expect. What the
+backend provides for it:
 
-```
-[ MOBILE CLIENT RUNTIME ]                                [ SPRING BOOT BACKEND ]
-  React Native / Expo App                                  REST API Controller
-    │                                                        │
-    ▼ (1. Screen Event / Gesture)                            │
-  HomeScreen / BookingScreen / Dashboard                     │
-    │                                                        │
-    ▼ (2. TanStack Query Hook Trigger)                       │
-  useAppointments / useCatalog / useCustomer                 │
-    │                                                        │
-    ▼ (3. Axios Request + Bearer Interceptor)                │
-  apiClient (src/api/client.ts) ────────────────────────────►│ (4. REST API Endpoint)
-    │                                                        │   Spring Security Filter
-    ▼ (Reads JWT from Secure Storage)                        │   JWT Validation
-  expo-secure-store (iOS Keychain / Android Keystore)        │
-```
-
-### Key Mobile Architectural Design Choices:
-1.  **Native Navigation Flow (`src/navigation/`):** Utilizes React Navigation 7 with specialized Bottom Tab Navigators for Guests (`GuestTabNavigator`), Customers (`CustomerTabNavigator`), and Administrators (`AdminTabNavigator`) wrapped in a root `NativeStack`.
-2.  **Server State Management via TanStack Query (`use*.ts` hooks beside their feature or in `src/core/<domain>/`) & QueryClient Tuning (P1-4, BENCHMARKS.md §45):** All asynchronous API states (appointments, service catalog, barbers, time-off, notifications, ratings) use TanStack Query for caching, retries, background refreshes, and mutation invalidations. `mobile/src/query/queryClient.ts` sets `staleTime: 60_000` (was 0, cuts catalog/barbers refetch ~50% on tab navigation), `gcTime: 5 * 60_000` (retain across navigation), exponential `retryDelay: min(1000 * 2^attempt, 30000)` with `retry:1` and `refetchOnWindowFocus:false`; `mobile/src/api/client.ts` sets `timeout: 10000` (was 15000; above the server's worst case for one query, its 4 s Hikari connection timeout plus the 5 s JPA query timeout. Those are per-phase limits, not a whole-request deadline: a request that runs several queries can still outlast the client).
-3.  **Client Application State via Zustand (`src/core/auth/useAuthStore.ts`):** JWT authentication credentials and user session metadata are handled by the lightweight `useAuthStore`; transient screen state stays local to screens/components or in TanStack Query where it represents server state.
-4.  **Hardware Secure Storage (`src/utils/storage.ts`):** JWT credentials and user session payloads are stored securely inside platform hardware stores (**iOS Keychain** and **Android Keystore**) via `expo-secure-store`.
-5.  **Styling & Design System (`src/theme/`):** Built with React Native `StyleSheet` consuming the `src/theme/colors.ts` palette (sourced from the mobile-local `src/theme/tokens.json`) of TaskFlow's Gold & Obsidian luxury salon color scheme.
-6.  **Lookbook Virtualization Fix (P2, BENCHMARKS.md §49):** `mobile/src/features/landing/LookbookGallery.tsx` replaces `FlatList scrollEnabled={false}` inside parent `ScrollView` (which defeats windowing — all items render at once) with plain `LOOKBOOK_DATA.map` + `View` + `Card` so the parent `ScrollView` owns scrolling; overhead ~0 for 4 static items, with documented upgrade path to `FlashList` when catalogue >50 items. CWV budgets in `k6/browser.js` tightened to `ttfb<800 fcp<1800 lcp<2500` (web.dev good) vs previous lenient `p(95)<2500`/`lcp<6000`.
-7.  **Backend Connectivity & Zero-Trust Security:**
-     *   **Local Routing**: iOS Simulator (`http://localhost:4200`), Android Emulator (`http://10.0.2.2:4200`), and Physical LAN Devices (`http://<LAN_IP>:4200`) use the Nginx ingress; the backend is not host-published by Compose.
-    *   **Production Deployment**: Replaces local API endpoints with public HTTPS domains (e.g. `https://api.taskflow.example.com`) via `EXPO_PUBLIC_API_URL` environment injection in `eas.json` or CLI flags (`EXPO_PUBLIC_API_URL=https://api.domain.com npx expo start -c`).
-     *   **Security Layers**: Asymmetric RSA-2048 JWT authentication, native bearer tokens stored in SecureStore, bearer-only CSRF exemption for non-browser requests, web double-submit CSRF headers, Redis rate-limiting (max 20 auth reqs/min per IP), production SPKI public-key pinning, and mandatory TLS 1.3/1.2 encryption.
+*   **Bearer authentication** (ADR-007): `POST /api/v1/auth/mobile/login` returns a bearer access token; bearer-only
+    requests skip the browser CSRF double-submit, while requests carrying the web `access_token` cookie stay protected.
+*   **Refresh sessions** (ADR-023): `POST /api/v1/auth/mobile/refresh` rotates the refresh secret sent in the body;
+    logout revokes the token's `jti` (`TokenRevocationList`).
+*   **Cache tiers for native HTTP caches**: personal data is `no-store` and post-mutation refetches are `no-cache` with an
+    ETag, because OkHttp (Android) and NSURLCache (iOS) answer a fresh response from disk (BENCHMARKS §44).
+*   **A 10 s client deadline** above the server's worst case for one query (4 s Hikari connection timeout + 5 s JPA query
+    timeout, BENCHMARKS §45); the web app uses the same deadline.
 
 ---
 
-## 🔁 9. Platform-local Contracts & AI Synchronization Framework
+## 🔁 9. Shared Contracts
 
-To prevent architectural drift between the Web Frontend (`frontend/`) and Mobile App (`mobile/`), TaskFlow keeps synchronized, platform-local contract files. The reviewed OpenAPI baseline is the source of truth for API shapes:
+The reviewed OpenAPI baseline is the source of truth for API shapes. The web app consumes the shared packages as npm
+workspaces; the mobile repository vendors the same files, read-only and pinned to a commit of this repository, and its
+CI flags when they move (rules for changing them: `docs/agents/contracts.md`).
 
 ```text
  ┌─────────────────────────────────────────────────────────────┐
-│         Reviewed OpenAPI Baseline (`api/openapi.json`)       │
+ │         Reviewed OpenAPI Baseline (`api/openapi.json`)       │
  └──────────────────────────────┬──────────────────────────────┘
-                                │
                                 │ npm run sync:api-types
                                 ▼
  ┌─────────────────────────────────────────────────────────────┐
-  │             Platform Client Contracts                      │
-  │  • shared/schemas/src/generated/  (DTO types + contracts)   │
-  │  • shared/domain/                 (shared booking rules)    │
-  │  • frontend/src/theme/tokens.json / mobile/src/theme/...   │
-  │  • frontend/src/app/core/time-utils.ts / mobile/src/utils/...   │
+ │                   Shared client contracts                   │
+ │  • shared/schemas/  (validators + generated DTO types)      │
+ │  • shared/domain/   (booking rules, time helpers)           │
+ │  • shared/theme/    (design tokens)                         │
  └──────────────┬──────────────────────────────┬───────────────┘
-                │                              │
+                │ npm workspaces               │ vendored at a pinned commit
                 ▼                              ▼
  ┌──────────────────────────────┐ ┌──────────────────────────────┐
- │     Web Frontend (@frontend) │ │     Mobile App (@mobile)     │
+ │  Web Frontend (frontend/)    │ │  Mobile App (own repository) │
  │  • Angular 22 Signals        │ │  • React Native + Expo       │
- │  • Tailwind CSS (@theme)     │ │  • NativeWind + Query        │
+ │  • Tailwind CSS (@theme)     │ │  • TanStack Query + Zustand  │
  └──────────────────────────────┘ └──────────────────────────────┘
 ```
 
-### Components of the Sync Framework:
 1. **Reviewed OpenAPI Contract**: `scripts/check-openapi-contract.js` authenticates to the local development backend, canonicalizes `/v3/api-docs`, and writes or compares `api/openapi.json`. CI performs the same authenticated comparison and rejects unreviewed API changes.
-2. **API Contract Generator (`scripts/sync-api-types.js`)**: Deterministically generates the DTO types (`shared/schemas/src/generated/api-types.ts`, re-exported by `frontend/src/app/types/api.ts` and `mobile/src/types/api.ts`) and the response contracts from the reviewed baseline. `npm run sync:api-types:check` rejects stale generated files.
-3. **Design Tokens**: `frontend/src/theme/tokens.json` and `mobile/src/theme/tokens.json` keep platform build inputs local while preserving the same Gold & Obsidian palette. They are consumed by `frontend/src/styles.css` (`@theme`) and `mobile/src/theme/colors.ts`.
-4. **Shared Business Rules**: `shared/domain` (`@taskflow/domain`) holds the time helpers and booking rules both clients apply (opening days, booking window, who may cancel); `frontend/src/app/core/time-utils.ts` and `mobile/src/utils/time-utils.ts` re-export them next to their platform-specific formatting.
-5. **Feature Mapping Matrix**: `frontend/src/component-map.json` and `mobile/src/component-map.json` map feature domains (e.g. Stylist Cards, Booking Wizard, Customer Portal, Admin Dashboard) between Angular Web components/stores and React Native screens/hooks.
-6. **Opencode AI Skill (`.opencode/skills/sync-to-mobile.md`)**: Instructs AI agents on framework translation rules (Angular Signals $\rightarrow$ TanStack Query / Zustand; Angular HTML $\rightarrow$ React Native JSX components).
+2. **API Contract Generator (`scripts/sync-api-types.js`)**: Deterministically generates the DTO types (`shared/schemas/src/generated/api-types.ts`, re-exported by `frontend/src/app/types/api.ts` and by the mobile app) and the response contracts from the reviewed baseline. `npm run sync:api-types:check` rejects stale generated files.
+3. **Design Tokens**: `shared/theme/tokens.json` (`@taskflow/theme`) is the one palette; the web build generates its Tailwind theme from it, the mobile app imports its exports.
+4. **Shared Business Rules**: `shared/domain` (`@taskflow/domain`) holds the time helpers and booking rules both clients apply (opening days, booking window, who may cancel); `frontend/src/app/core/time-utils.ts` re-exports them next to the web's formatting.
+5. **Feature Map**: `frontend/src/component-map.json` lists the web files behind each feature (e.g. Stylist Cards, Booking Wizard, Customer Portal, Admin Dashboard); the mobile repository maps its screens to the same feature names.
 
 ---
 

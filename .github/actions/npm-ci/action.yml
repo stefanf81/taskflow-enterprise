@@ -7,12 +7,12 @@ description: >-
 inputs:
   package-path:
     description: >-
-      Workspace to install (e.g. frontend, mobile). Use `.` to install every
+      Workspace to install (e.g. frontend). Use `.` to install every
       workspace and the root tooling.
     required: true
   shared-schemas:
     description: >-
-      Also install the shared/schemas workspace (the web and mobile apps import it). shared/domain
+      Also install the shared/schemas workspace (the web app imports it). shared/domain
       needs no install of its own: it has no runtime dependencies, and the app's install links it.
     required: false
     default: "true"
@@ -130,18 +130,12 @@ runs:
         if [[ "$IGNORE_SCRIPTS" == "true" ]]; then
           args+=(--ignore-scripts)
         fi
-        # `npm ci` prints `npm warn deprecated` for transitively-pinned
-        # unmaintained packages (glob 6/7/8, rimraf 2/4, inflight, abab,
-        # domexception, whatwg-encoding) pulled in by Jest 29 / jsdom 20 /
-        # detox->bunyan. Those majors are deliberately held back, so the
-        # warnings are not actionable in normal installs. Filter only those
-        # lines from stderr; every other warning and error still surfaces.
-        # (The dependency-health audit keeps them - deprecation is signal there.)
-        npm ci "${args[@]}" 2> >(grep --line-buffered -v '^npm warn deprecated' >&2)
+        # Deprecation warnings are not filtered: since the mobile app moved out, the lockfile
+        # holds no deprecated package, so a `npm warn deprecated` line is new and worth seeing.
+        npm ci "${args[@]}"
 
     # `npm ci` installs the lockfile without checking that each package got a version inside its
-    # declared range, and the workspace-wide legacy-peer-deps (needed by mobile) hides peer
-    # conflicts. With hoisting, one workspace's version can silently serve another's tools.
+    # declared range. With hoisting, one workspace's version can silently serve another's tools.
     - name: Check dependency tree
       shell: bash
       working-directory: ${{ github.workspace }}

@@ -1,8 +1,9 @@
 name: Build backend JAR
 description: >-
   Set up the backend JDK and a read-only (or no) Gradle cache, build the
-  executable JAR and upload it as an artifact. One copy of the packaging steps that ci.yml
-  (`package`), dast.yml, pushdockerimage.yml and react-native-ci.yml share.
+  executable JAR and (unless `artifact-name` is empty) upload it as an artifact. One copy of
+  the packaging steps that ci.yml (`package`), dast.yml, pushdockerimage.yml and security.yml
+  (the nightly JAR scan, which uses the JAR in place) share.
   Expects the repository to be checked out.
 inputs:
   java-version:
@@ -22,11 +23,13 @@ inputs:
     required: false
     default: read-only
   artifact-name:
-    description: Name of the uploaded artifact.
-    required: true
+    description: Name of the uploaded artifact; empty builds the JAR without uploading it.
+    required: false
+    default: ""
   retention-days:
     description: Days to keep the artifact (an intra-run hand-off needs only a few).
-    required: true
+    required: false
+    default: "1"
 runs:
   using: composite
   steps:
@@ -74,6 +77,7 @@ runs:
       run: ./gradlew --parallel --build-cache "$GRADLE_TASK" --stacktrace
 
     - name: Upload backend JAR
+      if: inputs.artifact-name != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}

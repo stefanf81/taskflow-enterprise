@@ -2,11 +2,11 @@
 # SessionStart hook for Claude Code cloud sessions: puts the repo's Node/npm on
 # PATH and installs the npm dependencies so lint and tests work from the start.
 #
-# - Node comes from mobile/.nvmrc (the base image ships an older Node that the
+# - Node comes from .nvmrc (the base image ships an older Node that the
 #   Angular CLI rejects); npm from frontend/package.json "packageManager"
 #   (older npm strips the "libc" markers from the lockfiles). Both follow
 #   Renovate's bumps of those files.
-# - One root `npm ci` installs every workspace (frontend, mobile, shared/schemas) from the
+# - One root `npm ci` installs every workspace (frontend, shared/*) from the
 #   single lockfile; `npm install` could rewrite the lockfile, and an install run inside a
 #   workspace folder replaces the root node_modules with that workspace's tree only.
 # - The Gradle wrapper works in the base image; the backend toolchain is Java 25,
@@ -22,7 +22,7 @@ fi
 
 cd "$CLAUDE_PROJECT_DIR"
 
-NODE_VERSION="$(tr -d ' \nv' < mobile/.nvmrc)"
+NODE_VERSION="$(tr -d ' \nv' < .nvmrc)"
 NPM_VERSION="$(sed -n 's/.*"packageManager": *"npm@\([^"]*\)".*/\1/p' frontend/package.json)"
 
 case "$(uname -m)" in

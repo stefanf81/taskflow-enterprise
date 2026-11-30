@@ -1,100 +1,55 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "name": "TaskFlow Cross-Platform Feature Mapping Matrix",
-  "description": "Used by AI agents and developer workflows to map features between Web Frontend (@frontend/) and Mobile App (@mobile/).",
+  "name": "TaskFlow Web Feature Map",
+  "description": "Used by AI agents and developer workflows to find the web files (@frontend/) that implement each feature. The separate mobile repository maps its screens to these feature names.",
   "mappings": [
     {
       "feature": "Stylist Card & Profiles",
       "webComponent": "frontend/src/app/features/booking/stylist-card/stylist-card.ts",
       "webProfiles": "frontend/src/app/features/booking/stylist-card/stylist-profiles.ts",
-      "mobileComponent": "mobile/src/features/booking/StylistCard.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/booking/public-barber.store.ts",
-        "mobile": "mobile/src/core/barbers/useBarbers.ts"
-      }
+      "storeHook": "frontend/src/app/features/booking/public-barber.store.ts"
     },
     {
       "feature": "Lookbook & Style Showcase",
       "webComponent": "frontend/src/app/features/landing/lookbook/lookbook.ts",
-      "webHandOff": "frontend/src/app/features/booking/lookbook-selection.ts",
-      "mobileComponent": "mobile/src/features/landing/LookbookScreen.tsx",
-      "mobileSubComponent": "mobile/src/features/landing/LookbookGallery.tsx"
+      "webHandOff": "frontend/src/app/features/booking/lookbook-selection.ts"
     },
     {
       "feature": "Booking Wizard & Slot Picker",
-      "description": "4-step wizard: Treatment → Stylist → Date/Slot → Contact (aligned across both platforms)",
+      "description": "4-step wizard: Treatment → Stylist → Date/Slot → Contact",
       "webComponent": "frontend/src/app/features/booking/booking-wizard.ts",
       "webTemplate": "frontend/src/app/features/booking/booking-wizard.html",
-      "mobileComponent": "mobile/src/features/booking/BookingScreen.tsx",
       "webSteps": [
         "frontend/src/app/features/booking/steps/service-step.ts",
         "frontend/src/app/features/booking/steps/stylist-step.ts",
         "frontend/src/app/features/booking/steps/date-time-step.ts",
         "frontend/src/app/features/booking/steps/contact-step.ts"
       ],
-      "mobileSteps": [
-        "mobile/src/features/booking/ServiceStep.tsx",
-        "mobile/src/features/booking/StylistStep.tsx",
-        "mobile/src/features/booking/DateTimeStep.tsx",
-        "mobile/src/features/booking/ContactStep.tsx"
-      ],
-      "mobileSubComponents": [
-        "mobile/src/features/booking/BookingHeader.tsx",
-        "mobile/src/features/booking/StepNavigation.tsx",
-        "mobile/src/features/booking/TimeSlotPicker.tsx",
-        "mobile/src/features/booking/ReceiptModal.tsx"
-      ],
-      "calendarRules": {
-        "web": "frontend/src/app/features/booking/booking-calendar.ts",
-        "mobile": "mobile/src/features/booking/bookingWizard.ts"
-      },
-      "storeHook": {
-        "web": "frontend/src/app/features/booking/booking.store.ts",
-        "mobile": "mobile/src/features/booking/useBookingWizard.ts"
-      },
-      "mobileQueryHooks": ["mobile/src/core/appointments/useAppointments.ts"],
+      "calendarRules": "frontend/src/app/features/booking/booking-calendar.ts",
+      "storeHook": "frontend/src/app/features/booking/booking.store.ts",
       "notes": "Web: the wizard shell keeps the WAI-ARIA tabs stepper, focus management, the app-wide banner, the footer navigation and the receipt; each step component reads BookingStore directly. Availability is an httpResource keyed on barber, date and service. The web wizard also has a sticky reservation summary (BookingSummary) beside the steps from lg, only free slots grouped by part of the day, a \"Check the next day\" action for a full day, and a date carousel that pages through the booking window.",
       "webSummary": "frontend/src/app/features/booking/summary/booking-summary.ts"
     },
     {
       "feature": "Customer Booking Entry (signed in)",
       "webComponent": "frontend/src/app/features/customer/customer-booking.ts",
-      "mobileComponent": "mobile/src/features/booking/BookingScreen.tsx",
-      "mobileNavigator": "mobile/src/navigation/CustomerTabNavigator.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/booking/booking.store.ts",
-        "mobile": "mobile/src/features/booking/useBookingWizard.ts"
-      },
-      "notes": "Web: route /customer/book hosts the same booking wizard, pre-filled from the session (BookingStore.prefillFromSession). Mobile: the customer tab navigator's booking tab."
+      "storeHook": "frontend/src/app/features/booking/booking.store.ts",
+      "notes": "Web: route /customer/book hosts the same booking wizard, pre-filled from the session (BookingStore.prefillFromSession)."
     },
     {
       "feature": "Customer Portal & History",
       "webComponent": "frontend/src/app/features/customer/customer-portal.ts",
       "webTemplate": "frontend/src/app/features/customer/customer-portal.html",
-      "mobileComponent": "mobile/src/features/customer/CustomerPortalScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/customer/customer.store.ts",
-        "mobile": "mobile/src/features/customer/useCustomer.ts"
-      },
-      "reschedulePicker": {
-        "web": "frontend/src/app/core/ui/reschedule-picker.ts",
-        "mobile": "mobile/src/core/appointments/ReschedulePicker.tsx"
-      },
-      "calendarExport": {
-        "web": "frontend/src/app/core/download.ts",
-        "mobile": "mobile/src/core/calendar/shareCalendarFile.ts"
-      },
+      "storeHook": "frontend/src/app/core/customer/customer.store.ts",
+      "reschedulePicker": "frontend/src/app/core/ui/reschedule-picker.ts",
+      "calendarExport": "frontend/src/app/core/download.ts",
       "rescheduleRules": "shared/domain/src/reschedule.ts"
     },
     {
       "feature": "Admin Dashboard & Management",
       "webComponent": "frontend/src/app/features/admin/admin-dashboard.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-dashboard.html",
-      "mobileComponent": "mobile/src/features/admin/AdminDashboardScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/admin/appointment.store.ts",
-        "mobile": "mobile/src/core/appointments/useAppointments.ts"
-      },
+      "storeHook": "frontend/src/app/features/admin/appointment.store.ts",
       "webTabs": [
         "frontend/src/app/features/admin/admin-appointments-tab.ts",
         "frontend/src/app/features/admin/admin-services-tab.ts",
@@ -102,178 +57,105 @@
         "frontend/src/app/features/admin/admin-notifications-tab.ts"
       ],
       "webLiveUpdates": "frontend/src/app/features/admin/admin-events.service.ts",
-      "notes": "Web: the sections are child routes of /admin (/admin/appointments, services, schedules, notifications), listed in a sidebar; the booking numbers are features/admin/admin-stats.ts at the top of the appointments section. Mobile keeps its own screens."
+      "notes": "Web: the sections are child routes of /admin (/admin/appointments, services, schedules, notifications), listed in a sidebar; the booking numbers are features/admin/admin-stats.ts at the top of the appointments section."
     },
     {
       "feature": "Admin Appointment List (filter, search, approve/deny/delete)",
       "webComponent": "frontend/src/app/features/admin/admin-appointments-tab.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-appointments-tab.html",
-      "mobileComponent": "mobile/src/features/admin/AdminDashboardScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/admin/appointment.store.ts",
-        "mobile": "mobile/src/core/appointments/useAppointments.ts"
-      },
-      "notes": "Mobile renders the list on the dashboard screen itself."
+      "storeHook": "frontend/src/app/features/admin/appointment.store.ts"
     },
     {
       "feature": "Admin Calendar (day per barber, week per day)",
       "webComponent": "frontend/src/app/features/admin/admin-calendar-tab.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-calendar-tab.html",
-      "mobileComponent": "mobile/src/features/admin/AdminCalendarScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/admin/calendar.store.ts",
-        "mobile": "mobile/src/core/appointments/useAppointments.ts"
-      },
+      "storeHook": "frontend/src/app/features/admin/calendar.store.ts",
       "rangeRules": "shared/domain/src/calendar.ts",
-      "notes": "Web draws a column per barber (day) or per day (week); a phone has no room for columns, so mobile lists the bookings per day with the barber as a filter (features/admin/calendarAgenda.ts). The data is GET /api/v1/appointments with from/to, all pages. Approve/decline/cancel: features/admin/useBookingActions.ts (mobile) and features/admin/appointment-actions.ts (web)."
+      "notes": "Web draws a column per barber (day) or per day (week). The data is GET /api/v1/appointments with from/to, all pages. Approve/decline/cancel: features/admin/appointment-actions.ts."
     },
     {
       "feature": "Admin Service Catalog Management",
       "webComponent": "frontend/src/app/features/admin/admin-services-tab.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-services-tab.html",
-      "mobileComponent": "mobile/src/features/admin/AdminCatalogScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/catalog/service-catalog.store.ts",
-        "mobile": "mobile/src/core/catalog/useCatalog.ts"
-      },
-      "notes": "The retired list and Restore live in features/admin/retired-services.store.ts (web) and the useRetiredServices/useRestoreService hooks (mobile)."
+      "storeHook": "frontend/src/app/core/catalog/service-catalog.store.ts",
+      "notes": "The retired list and Restore live in features/admin/retired-services.store.ts."
     },
     {
       "feature": "Admin Staff Schedules & Time Off",
       "webComponent": "frontend/src/app/features/admin/admin-schedules-tab.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-schedules-tab.html",
-      "mobileComponent": "mobile/src/features/admin/AdminSchedulesScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/admin/barber.store.ts",
-        "mobile": "mobile/src/core/barbers/useBarbers.ts"
-      },
-      "weeklyHoursEditor": {
-        "web": "frontend/src/app/features/admin/admin-weekly-schedule.ts",
-        "mobile": "mobile/src/features/admin/WeeklyHoursEditor.tsx"
-      },
-      "addBarber": {
-        "web": "frontend/src/app/features/admin/admin-schedules-tab.html",
-        "mobile": "mobile/src/features/admin/AddBarberCard.tsx"
-      },
-      "referenceDataRefresh": {
-        "web": "frontend/src/app/core/reference-data-events.ts",
-        "mobile": "mobile/src/core/barbers/useBarbers.ts"
-      }
+      "storeHook": "frontend/src/app/features/admin/barber.store.ts",
+      "weeklyHoursEditor": "frontend/src/app/features/admin/admin-weekly-schedule.ts",
+      "addBarber": "frontend/src/app/features/admin/admin-schedules-tab.html",
+      "referenceDataRefresh": "frontend/src/app/core/reference-data-events.ts"
     },
     {
       "feature": "Admin Notification Outbox",
       "webComponent": "frontend/src/app/features/admin/admin-notifications-tab.ts",
       "webTemplate": "frontend/src/app/features/admin/admin-notifications-tab.html",
-      "mobileComponent": "mobile/src/features/admin/AdminNotificationsScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/features/admin/notification.store.ts",
-        "mobile": "mobile/src/features/admin/useNotifications.ts"
-      }
+      "storeHook": "frontend/src/app/features/admin/notification.store.ts"
     },
     {
       "feature": "Public Guest Cancellation, Reschedule & Reviews",
       "webComponent": "frontend/src/app/features/landing/post-booking-actions/post-booking-actions.ts",
-      "mobileComponent": "mobile/src/features/landing/PublicActionsScreen.tsx",
-      "mobileCancelModal": "mobile/src/features/landing/PublicCancelModal.tsx",
-      "mobileReviewModal": "mobile/src/features/landing/PublicReviewModal.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/reviews/review.store.ts",
-        "mobile": "mobile/src/features/landing/useReviews.ts"
-      },
-      "mobileRescheduleModal": "mobile/src/features/landing/PublicRescheduleModal.tsx",
-      "reschedulePicker": {
-        "web": "frontend/src/app/core/ui/reschedule-picker.ts",
-        "mobile": "mobile/src/core/appointments/ReschedulePicker.tsx"
-      }
+      "storeHook": "frontend/src/app/core/reviews/review.store.ts",
+      "reschedulePicker": "frontend/src/app/core/ui/reschedule-picker.ts"
     },
     {
       "feature": "Auth & Login Modal",
       "webComponent": "frontend/src/app/features/landing/auth-modal/auth-modal.ts",
       "webSignOut": "frontend/src/app/core/auth/sign-out.ts",
-      "mobileComponent": "mobile/src/features/auth/LoginScreen.tsx",
-      "mobileRegister": "mobile/src/features/auth/RegisterScreen.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/auth/auth.state.ts",
-        "mobile": "mobile/src/core/auth/useAuthStore.ts"
-      }
+      "storeHook": "frontend/src/app/core/auth/auth.state.ts"
     },
     {
       "feature": "Landing Page",
       "webComponent": "frontend/src/app/features/landing/landing-page.ts",
       "webTemplate": "frontend/src/app/features/landing/landing-page.html",
-      "mobileComponent": "mobile/src/features/landing/HomeScreen.tsx",
-      "notes": "Web renders most sections inline in landing-page.html (the wizard, lookbook, FAQ and post-booking actions are deferred blocks); mobile has one component per section (see mobile/src/component-map.json)."
+      "notes": "Web renders most sections inline in landing-page.html (the wizard, lookbook, FAQ and post-booking actions are deferred blocks)."
     },
     {
       "feature": "FAQ Section",
-      "webComponent": "frontend/src/app/features/landing/faq-section/faq-section.ts",
-      "mobileComponent": "mobile/src/features/landing/FaqSection.tsx"
+      "webComponent": "frontend/src/app/features/landing/faq-section/faq-section.ts"
     },
     {
       "feature": "Announcement Bar",
-      "webComponent": "frontend/src/app/features/landing/announcement-bar/announcement-bar.ts",
-      "mobileComponent": "mobile/src/features/landing/AnnouncementBar.tsx"
+      "webComponent": "frontend/src/app/features/landing/announcement-bar/announcement-bar.ts"
     },
     {
       "feature": "Receipt Modal (Booking Confirmation)",
       "webComponent": "frontend/src/app/features/booking/receipt-modal/receipt-modal.ts",
-      "mobileComponent": "mobile/src/features/booking/ReceiptModal.tsx",
-      "calendarExport": {
-        "web": "frontend/src/app/core/download.ts",
-        "mobile": "mobile/src/core/calendar/shareCalendarFile.ts"
-      }
+      "calendarExport": "frontend/src/app/core/download.ts"
     },
     {
       "feature": "Flash Messages (alert banners)",
       "webComponent": "frontend/src/app/core/ui/flash-messages.ts",
-      "mobileComponent": "mobile/src/components/common/useFlashMessage.ts",
-      "notes": "Web: one app-wide service (cleared on sign-in and when a session ends), rendered by the booking wizard, the owner dashboard and the customer portal; the error stays until dismissed. Mobile: one hook per screen."
+      "notes": "Web: one app-wide service (cleared on sign-in and when a session ends), rendered by the booking wizard, the owner dashboard and the customer portal; the error stays until dismissed."
     },
     {
       "feature": "Shop Clock & Rules",
       "notes": "Time zone, booking window and opening hours from GET /api/v1/appointments/public/shop; the rules themselves (opening days, window, cancellable bookings, time helpers) live in shared/domain (@taskflow/domain).",
-      "storeHook": {
-        "web": "frontend/src/app/core/shop-clock.ts",
-        "mobile": "mobile/src/core/shop/useShopInfo.ts",
-        "mobileClock": "mobile/src/core/shop/useNow.ts"
-      }
+      "storeHook": "frontend/src/app/core/shop-clock.ts"
     },
     {
       "feature": "Session Renewal (refresh sessions, ADR-023)",
-      "description": "Web renews with the HttpOnly refresh cookie (only while the taskflow_session hint exists) on a boot-time or protected 401 and replays once; mobile rotates the SecureStore refresh token before an expired request and after a 401 of a request that carried a bearer token.",
+      "description": "Web renews with the HttpOnly refresh cookie (only while the taskflow_session hint exists) on a boot-time or protected 401 and replays once.",
       "webComponent": "frontend/src/app/core/auth/auth.interceptor.ts",
       "webState": "frontend/src/app/core/auth/auth.state.ts",
-      "webHint": "frontend/src/app/core/auth/session-hint.ts",
-      "mobileComponent": "mobile/src/api/client.ts",
-      "mobileStorage": "mobile/src/utils/storage.ts"
+      "webHint": "frontend/src/app/core/auth/session-hint.ts"
     },
     {
       "feature": "Client Telemetry (anonymous, off by default)",
       "webComponent": "frontend/src/app/core/telemetry/telemetry.service.ts",
       "webClient": "frontend/src/app/core/telemetry/client-telemetry.ts",
-      "webVitals": "frontend/src/app/core/telemetry/web-vitals.ts",
-      "mobileComponent": "mobile/src/core/telemetry/appTelemetry.ts",
-      "mobileClient": "mobile/src/core/telemetry/clientTelemetry.ts"
+      "webVitals": "frontend/src/app/core/telemetry/web-vitals.ts"
     },
     {
       "feature": "Shared UI building blocks",
-      "description": "Buttons, banners, empty states, status badges and icons both clients build screens from. Web icons are Lucide (core/ui/icons/), mobile uses Ionicons.",
-      "button": {
-        "web": "frontend/src/app/core/ui/button.ts",
-        "mobile": "mobile/src/components/common/Button.tsx"
-      },
-      "alert": {
-        "web": "frontend/src/app/core/ui/alert.ts",
-        "mobile": "mobile/src/components/common/ErrorMessage.tsx"
-      },
-      "emptyState": {
-        "web": "frontend/src/app/core/ui/empty-state.ts",
-        "mobile": "mobile/src/components/common/EmptyState.tsx"
-      },
-      "statusBadge": {
-        "web": "frontend/src/app/core/ui/status-badge.ts",
-        "mobile": "mobile/src/components/common/Badge.tsx"
-      },
+      "description": "Buttons, banners, empty states, status badges and icons the web screens are built from. Web icons are Lucide (core/ui/icons/).",
+      "button": "frontend/src/app/core/ui/button.ts",
+      "alert": "frontend/src/app/core/ui/alert.ts",
+      "emptyState": "frontend/src/app/core/ui/empty-state.ts",
+      "statusBadge": "frontend/src/app/core/ui/status-badge.ts",
       "webOnly": [
         "frontend/src/app/core/ui/segmented-control.ts",
         "frontend/src/app/core/ui/page-header.ts",
@@ -282,44 +164,25 @@
     },
     {
       "feature": "Retail Products (display only)",
-      "description": "The shop's over-the-counter products from GET /api/v1/catalog/products (V44); never booked. Web loads the landing rows in a deferred block (outside main.js); both admins add, edit and delete.",
+      "description": "The shop's over-the-counter products from GET /api/v1/catalog/products (V44); never booked. Web loads the landing rows in a deferred block (outside main.js); the admin adds, edits and deletes them.",
       "webComponent": "frontend/src/app/features/landing/retail-products/retail-products.ts",
       "webAdmin": "frontend/src/app/features/admin/admin-retail-products.ts",
-      "mobileComponent": "mobile/src/features/landing/ShopInfo.tsx",
-      "mobileAdmin": "mobile/src/features/admin/RetailProductsPanel.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/catalog/retail-product.store.ts",
-        "mobile": "mobile/src/core/catalog/useRetailProducts.ts"
-      },
-      "api": {
-        "web": "frontend/src/app/core/api/retail-products-api.ts",
-        "mobile": "mobile/src/core/catalog/retailProducts.ts"
-      }
+      "storeHook": "frontend/src/app/core/catalog/retail-product.store.ts",
+      "api": "frontend/src/app/core/api/retail-products-api.ts"
     },
     {
       "feature": "Landing Announcement (promo strip)",
       "description": "The owner's promo strip from `announcement` in GET /api/v1/appointments/public/shop (V45, catalog's ShopAnnouncementService); set with PUT /api/v1/catalog/announcement, empty hides it. Web reserves the strip's height in the prerendered page.",
       "webComponent": "frontend/src/app/features/landing/announcement-bar/announcement-bar.ts",
       "webAdmin": "frontend/src/app/features/admin/admin-announcement.ts",
-      "mobileComponent": "mobile/src/features/landing/AnnouncementBar.tsx",
-      "mobileAdmin": "mobile/src/features/admin/AnnouncementEditor.tsx",
-      "storeHook": {
-        "web": "frontend/src/app/core/shop-clock.ts",
-        "mobile": "mobile/src/core/shop/useShopInfo.ts"
-      },
-      "api": {
-        "web": "frontend/src/app/core/api/announcement-api.ts",
-        "mobile": "mobile/src/core/catalog/announcement.ts"
-      }
+      "storeHook": "frontend/src/app/core/shop-clock.ts",
+      "api": "frontend/src/app/core/api/announcement-api.ts"
     }
   ],
   "platformContracts": {
     "webApiTypes": "frontend/src/app/types/api.ts",
-    "mobileApiTypes": "mobile/src/types/api.ts",
     "sharedThemeTokens": "shared/theme/tokens.json",
     "webThemeGenerated": "frontend/src/theme/tokens.generated.css",
-    "mobileThemeColors": "mobile/src/theme/colors.ts",
-    "webTimeUtils": "frontend/src/app/core/time-utils.ts",
-    "mobileTimeUtils": "mobile/src/utils/time-utils.ts"
+    "webTimeUtils": "frontend/src/app/core/time-utils.ts"
   }
 }

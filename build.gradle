@@ -307,6 +307,12 @@ def composePostgresImage = providers.fileContents(layout.projectDirectory.file("
 	image.find() ? image.group(1) : "none"
 }
 
+// Testcontainers reaches Docker through JNA, which calls System::load from the classpath
+// (unnamed module). JDK 25 warns on every such restricted call and will block it in a
+// future release unless native access is granted to that module.
+tasks.withType(Test).configureEach {
+	jvmArgs "--enable-native-access=ALL-UNNAMED"
+}
 tasks.named("test") {
 	inputs.property("postgresImage", composePostgresImage)
 	useJUnitPlatform {

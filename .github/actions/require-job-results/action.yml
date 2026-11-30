@@ -58,7 +58,7 @@ runs:
               failed=1
             fi
           else
-            # Dependents may legitimately be skipped (e.g. non-mobile PRs),
+            # Dependents may legitimately be skipped (e.g. PRs that touch no frontend files),
             # but a real failure or cancellation must fail the gate.
             case "$result" in
               success|skipped) ;;

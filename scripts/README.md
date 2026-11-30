@@ -39,7 +39,7 @@ npm run api:spec:update
 ```
 
 #### Generate / Check Client TypeScript Types
-Generates client contracts for Angular Web and React Native Mobile:
+Generates the client contracts in `shared/schemas` (used by the web app here and vendored by the mobile repository):
 ```bash
 npm run sync:api-types
 # Runs: node scripts/sync-api-types.js api/openapi.json
