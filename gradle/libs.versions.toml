@@ -3,7 +3,7 @@ spring-boot = "4.2.0"
 dependency-check = "13.0.0"
 dependency-analysis = "3.20.4"
 versions-plugin = "0.67.0"
-spotbugs-plugin = "6.5.13"
+spotbugs-plugin = "6.5.15"
 spotbugs-tool = "4.10.5"
 spotless-plugin = "8.12.0"
 # Java formatter run by Spotless (4-space indent, 120 columns).
