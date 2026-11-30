@@ -1,4 +1,7 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+# The BuildKit frontend that parses this file runs inside the release build, so it is
+# pinned to a version and index digest like every other image (Renovate's dockerfile
+# manager keeps both current).
 
 # Spring Boot / Java 25 backend image. One Dockerfile, two final targets:
 #
