@@ -32,8 +32,12 @@ env:
   JAVA_VERSION: '25'
 
 jobs:
-  # `workflow_run` fires on every Renovate completion (daily). The weekly audit
-  # only proceeds on Mondays; `workflow_dispatch` always proceeds.
+  # `workflow_run` fires on every Renovate completion: the daily schedule and
+  # every manual dispatch. The weekly audit proceeds only after a scheduled
+  # Renovate run on a Monday; `workflow_dispatch` always proceeds. Without the
+  # event check, each Renovate run dispatched on a Monday (a rebase, a dry
+  # run) started another full audit that rewrote the tracking issue (runs
+  # 46484509975 and 46486306261 on 2026-11-30).
   gate:
     name: Weekly Gate
     runs-on: ubuntu-26.04
@@ -48,6 +52,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           RENOVATE_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RENOVATE_EVENT: ${{ github.event.workflow_run.event }}
           RENOVATE_CREATED_AT: ${{ github.event.workflow_run.created_at }}
         run: |
           set -euo pipefail
@@ -59,6 +64,12 @@ jobs:
 
           if [[ "${RENOVATE_CONCLUSION}" != "success" ]]; then
             echo "Renovate concluded '${RENOVATE_CONCLUSION}'; skipping the audit."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${RENOVATE_EVENT}" != "schedule" ]]; then
+            echo "Renovate was started by '${RENOVATE_EVENT}', not its schedule; skipping the audit."
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -344,13 +355,15 @@ jobs:
       - gate
       - node-audit
       - gradle-audit
+    # Only the default branch writes the tracking issue. A dispatch from any
+    # other branch audits that branch and leaves its summaries as artifacts:
+    # run 46203370709 on claude/brave-volta-2dpdgz rewrote the issue with a
+    # branch's results. (A `workflow_run` run always has the default branch
+    # as its ref.)
     if: |
       !cancelled() &&
       needs.gate.outputs.run == 'true' &&
-      (
-        github.event_name == 'workflow_run' ||
-        github.event_name == 'workflow_dispatch'
-      )
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-26.04
     timeout-minutes: 10
 
