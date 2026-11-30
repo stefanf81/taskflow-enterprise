@@ -101,8 +101,8 @@ Handles the Angular 22 frontend linting, unit tests, and production distribution
 
 - **`node_modules` Cache First, npm Download Cache Only on a Miss**:
   The `npm-ci` composite (`cache-node-modules: "true"`, shared with E2E) restores an exact-match `node_modules` cache; a hit skips the npm upgrade and `npm ci`. The npm download cache (`~/.npm`, keyed on OS, architecture and both lockfiles, like setup-node's `cache: npm`) is restored only on a miss and saved after the install, so setup-node runs with `package-manager-cache: false`. setup-node used to restore `~/.npm` before the hit was known, which cost E2E's "Set up Node.js" step 3–6 s for nothing on every hit.
-- **Angular Build Caching:**
-  We use `actions/cache` targeted directly at `frontend/.angular/cache`, keyed by the runner's OS and the `package-lock.json` hash. This stores compilation outputs across workflow runs and makes subsequent builds and tests significantly faster.
+- **No Angular Build Cache:**
+  `frontend/.angular/cache` is not cached between runs. The former `actions/cache` step was keyed by the lockfile hash alone, so an exact hit never saved again and the entry stayed frozen at the first build of each lockfile. Measured warm against cold on 2026-11-30: `ng build` 7.0–7.4 s either way, `ng test` 0.4–0.8 s faster warm, about what the restore step cost.
 - **Bypassing Redundant Prettier Runs:**
   Rather than calling `npm run test` and `npm run build`, we call `npx ng test` and `npx ng build` directly. This prevents triggering the NPM pre-lifecycle hooks (`pretest`, `prebuild`) which otherwise run formatting checks multiple redundant times.
 - **Conditional Testing:** Unit tests and coverage outputs run automatically by default on every Pull Request, and can be bypassed on manual triggers if `run_tests` is disabled.

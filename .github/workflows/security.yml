@@ -253,7 +253,7 @@ jobs:
           exit-code: 0
 
       - name: Upload Backend SARIF
-        if: always() && hashFiles('trivy-results-backend.sarif') != ''
+        if: ${{ !cancelled() && hashFiles('trivy-results-backend.sarif') != '' }}
         uses: ./.github/actions/upload-sarif
         with:
           path: trivy-results-backend.sarif
@@ -281,7 +281,7 @@ jobs:
           exit-code: 0
 
       - name: Upload JavaScript SARIF
-        if: always() && hashFiles('trivy-results-javascript.sarif') != ''
+        if: ${{ !cancelled() && hashFiles('trivy-results-javascript.sarif') != '' }}
         uses: ./.github/actions/upload-sarif
         with:
           path: trivy-results-javascript.sarif

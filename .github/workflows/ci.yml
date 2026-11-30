@@ -14,9 +14,10 @@ on:
     # Security-only scans (CodeQL, Trivy FS) moved to .github/workflows/security.yml.
     #
     # Compensated for GitHub's scheduler lag: this repo's scheduled workflows
-    # consistently execute ~5h after their cron time (observed 4:25-5:30h), so
-    # the cron fires at 22:00 UTC to land execution in the intended 03:00 UTC
-    # window. Revisit if the observed lag changes.
+    # start ~5h after their cron time (median 5.0-5.5h; 3.8-7.8h across the
+    # last 14 runs of each, 2026-11), so the cron fires at 22:00 UTC to land
+    # execution near the intended 03:00 UTC window. Revisit if the observed
+    # lag changes.
     - cron: "0 22 * * *"
 
   workflow_dispatch:
@@ -817,14 +818,6 @@ jobs:
         run: |
           npm run typecheck
           npm test
-
-      - name: Cache Angular Build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: frontend/.angular/cache
-          key: angular-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            angular-${{ runner.os }}-
 
       - name: Run Unit Tests
         if: env.RUN_TESTS == 'true'

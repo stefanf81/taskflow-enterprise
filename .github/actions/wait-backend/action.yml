@@ -44,7 +44,11 @@ runs:
           # in ~0 ms and is expected until Tomcat binds. Bounded so a hung
           # connection cannot stall the poll past the deadline.
           if curl -fs --connect-timeout 2 --max-time 3 "$url" > /dev/null; then
-            echo "Backend ready after ${SECONDS}s"
+            # SECONDS counts from this step, which usually starts long after
+            # the launch (startup overlaps other setup), so it read "0s" in
+            # every job; the process's own age is the startup time.
+            started="$(ps -o etimes= -p "$PID" | tr -d ' ' || true)"
+            echo "Backend ready ${started:-?}s after launch (waited ${SECONDS}s here)"
             exit 0
           fi
 
