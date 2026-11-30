@@ -72,11 +72,9 @@ test('job conditions use !cancelled(), never always()', () => {
 });
 
 test('scanner and load-test images are pinned to a tag and index digest', () => {
-  // testssl.sh and Nikto only publish rolling tags, and a Docker Hub tag can be pushed again:
-  // without the digest, what probes the production perimeter changes without a pull request.
+  // A Docker Hub tag can be pushed again: without the digest, what the load test runs changes
+  // without a pull request.
   const pins = [
-    ['nightly-external-server-scan.yml', 'testssl-image', 'TESTSSL_VERSION', 'ghcr.io/testssl/testssl.sh'],
-    ['nightly-external-server-scan.yml', 'nikto-image', 'NIKTO_VERSION', 'ghcr.io/sullo/nikto'],
     ['k6.yml', 'k6-image', 'K6_VERSION', 'grafana/k6'],
   ];
   for (const [file, marker, variable, image] of pins) {

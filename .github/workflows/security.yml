@@ -60,8 +60,8 @@ jobs:
           - language: javascript-typescript
             build-mode: none
 
-          # Scans scripts/*.py (the SARIF translators used by dast.yml and
-          # nightly-external-server-scan.yml) and the GitHub Actions workflow
+          # Scans scripts/*.py (the SARIF translator and scan-health check used
+          # by dast.yml) and the GitHub Actions workflow
           # YAML itself (script-injection / untrusted-input sinks). All matrix
           # legs run in parallel, so this adds no wall-clock time to the run.
           - language: python

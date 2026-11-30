@@ -231,7 +231,8 @@ Two critical architectural alignments were identified and resolved to ensure run
 *   **Resolution:** Added Micrometer distribution config: `percentiles-histogram.http.server.requests=true` + `slo.http.server.requests=50ms,100ms,200ms` (aligned to §32 `p50=7ms` `p99=29ms` at 50-pool VT). Exposes full Prometheus histograms `_bucket{le="…"}` at `/actuator/prometheus`, from which `histogram_quantile` derives **p50/p95/p99** (the client-side `percentiles=0.5,0.95,0.99` / `{quantile="…"}` series were removed in BENCHMARKS.md §58: per-instance only and not aggregatable) (together with `exposure.include=health,info,prometheus`). Verified `p95<500ms` / `p99<800ms` k6 gate (§48) can now be driven by `histogram_quantile(0.95, …)`. Overhead **~1–2% cardinality** per `[uri,method,status]` series, negligible at 10% OTel sampling (§46).
 
 ### Finding 33: External Server Security Pipeline Hardening
-*   **Location:** `.github/workflows/nightly-external-server-scan.yml`
+*   **Removed (2026-11-30):** the workflow and its helper scripts were deleted; the finding is kept as history.
+*   **Location:** `.github/workflows/nightly-external-server-scan.yml` (removed)
 *   **Issue:** The external security scanner suffered from multiple operational and security defects:
     1. `testssl.sh` and `Nikto` containers ran with `continue-on-error: true` and shell `|| true`, silently swallowing errors. Mounting `reports/` into container UID 1000 without relaxed permissions caused `EACCES` write failures that passed as clean scans.
     2. Quality gate evaluated only Nuclei, ignoring testssl.sh findings (expired certs, weak ciphers, POODLE/Heartbleed) and Nikto crashes.
