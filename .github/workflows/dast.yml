@@ -140,7 +140,11 @@ jobs:
       # The per-account login throttle is not raised; it is part of what gets scanned.
       APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE: "1000000"
       APP_RATE_LIMIT_AUTH_MAX_REQUESTS_PER_MINUTE: "1000000"
-      FAIL_ON_FINDINGS: ${{ inputs.fail_on_findings != false }}
+      # A scheduled run has no inputs, and `inputs.x != false` is false for a missing
+      # input (null and false both compare as 0), which ran every nightly in audit mode
+      # without the AJAX spider. Only a dispatch reads the inputs; every other event
+      # gets their `true` defaults (workflow-policy.test.cjs rejects the old form).
+      FAIL_ON_FINDINGS: ${{ github.event_name != 'workflow_dispatch' || inputs.fail_on_findings }}
 
     steps:
       - name: Checkout
@@ -325,8 +329,9 @@ jobs:
       # container's one address, so the per-IP limiter would throttle the scan.
       APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE: "1000000"
       APP_RATE_LIMIT_AUTH_MAX_REQUESTS_PER_MINUTE: "1000000"
-      FAIL_ON_FINDINGS: ${{ inputs.fail_on_findings != false }}
-      ENABLE_AJAX_SPIDER: ${{ inputs.enable_ajax_spider != false }}
+      # Dispatch inputs only; see dast-api.
+      FAIL_ON_FINDINGS: ${{ github.event_name != 'workflow_dispatch' || inputs.fail_on_findings }}
+      ENABLE_AJAX_SPIDER: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_ajax_spider }}
 
     steps:
       - name: Checkout
@@ -476,8 +481,10 @@ jobs:
           zap-exit-code: ${{ steps.zap.outputs.exit-code }}
           fail-on-findings: ${{ env.FAIL_ON_FINDINGS }}
           # Only API calls reach the backend, nginx serves the rest: 2,520 requests with the
-          # AJAX spider, 646 without (BENCHMARKS §69).
-          min-served: "200"
+          # AJAX spider, 646 without (BENCHMARKS §69); 2,817 and 301 on 2026-11-30. One floor
+          # for both let every sampled spider-less nightly scan (14) pass, so a scan
+          # that was meant to spider must also have reached the backend like one.
+          min-served: ${{ env.ENABLE_AJAX_SPIDER == 'true' && '1000' || '200' }}
 
       - name: Teardown DAST runtime resources
         if: always()
