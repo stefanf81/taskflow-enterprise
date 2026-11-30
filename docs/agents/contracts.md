@@ -19,7 +19,8 @@ _Detail moved out of [`AGENTS.md`](../../AGENTS.md); the text is unchanged._
 
 ## The mobile repository consumes this contract
 
-The React Native / Expo app lives in its own repository (ADR-006). It has no copy of the backend or the web app; this
+The React Native / Expo app lives in its own repository,
+[stefanf81/taskflow-mobile](https://github.com/stefanf81/taskflow-mobile) (ADR-006). It has no copy of the backend or the web app; this
 repository is its source of truth. It vendors, read-only and pinned to a commit of this repository:
 
 - `api/openapi.json` (the endpoints, DTOs, error bodies and security schemes it calls, including `bearerAuth`, the

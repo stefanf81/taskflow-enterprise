@@ -1,7 +1,7 @@
 # TaskFlow — Agent Instructions
 
 Barbershop booking platform: Spring Boot backend, Angular web app and the shared contract. The React Native mobile app
-lives in its own repository and consumes this one's contract (`shared/*`, `api/openapi.json`); this repository is its
+lives in its own repository ([taskflow-mobile](https://github.com/stefanf81/taskflow-mobile)) and consumes this one's contract (`shared/*`, `api/openapi.json`); this repository is its
 source of truth.
 This file is the short version. The detail (and the reasoning behind each rule) lives in `docs/agents/`; read the
 matching file before changing that area.

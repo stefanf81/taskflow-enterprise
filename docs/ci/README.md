@@ -46,7 +46,7 @@ The `Protect main and require CI` branch protection ruleset requires the followi
 
 > **Manual step when the mobile removal lands:** the ruleset lives in the repository settings, not in this tree, so `Mobile JavaScript`, `Android build and test` and `iOS simulator build` must be removed from it by hand (Settings → Rules → *Protect main and require CI*). Nothing reports those contexts any more, so until then every pull request to `main`, Renovate's included, waits on them forever.
 >
-> **Order:** create the mobile repository and push the `claude/mobile` branch there as its `main` *before* merging the removal. A branch of this repository gets no scheduled or manual runs (GitHub fires those only from the default branch), so in between the app is tested only on pushes to that branch.
+> **Mobile CI** (Detox E2E, native builds, Expo maintenance) runs in [stefanf81/taskflow-mobile](https://github.com/stefanf81/taskflow-mobile), which has its own ruleset.
 
 > **Aggregator Gate Architecture:** Because GitHub Actions marks skipped jobs as *success* under branch protection, dedicated aggregator jobs (`*-gate`) consume prerequisite results via the `.github/actions/require-job-results` composite action. If a required build fails, the gate fails closed and prevents unverified merges.
 

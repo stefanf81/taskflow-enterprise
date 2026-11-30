@@ -11,8 +11,8 @@
 - At least 5 GB available to Docker Desktop for the full Compose stack
 - OpenSSL, needed to create the local Compose RSA key pair
 
-The React Native / Expo mobile app is developed in its own repository (for now the `claude/mobile`
-branch of this one). It vendors `shared/*` and `api/openapi.json` from here: treat changes to them
+The React Native / Expo mobile app is developed in its own repository,
+[stefanf81/taskflow-mobile](https://github.com/stefanf81/taskflow-mobile). It vendors `shared/*` and `api/openapi.json` from here: treat changes to them
 as changes to a published contract (`docs/agents/contracts.md`).
 
 ### Clone & Setup
