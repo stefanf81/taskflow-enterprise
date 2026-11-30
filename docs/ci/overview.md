@@ -416,7 +416,9 @@ complete:
 - `Backend`
 - `Frontend`
 - `End-to-End Tests`
-- `Gitleaks Secret Scan` (from `gitleaks.yml`; runs on every PR, no path filter)
+
+`Gitleaks Secret Scan` (from `gitleaks.yml`) runs on every PR with no path
+filter, but it is not a required check.
 
 GitHub's platform automerge waits for every required check above. Docker image
 builds and the hard Trivy image scan run in `ci.yml` and are not included in
