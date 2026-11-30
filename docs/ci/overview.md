@@ -178,25 +178,6 @@ Runs an OWASP ZAP API scan as an administrator and a frontend scan as a guest ag
 - **Interactive Security Reports:** Archives the HTML, JSON, Markdown, SARIF, the backend log and the backend's request counters as the `zap-api-scan` and `zap-web-scan` artifacts (14-day retention). The job summary shows what the backend answered by status code, followed by the collapsible ZAP report.
 - **GitHub Security (GHAS) Code Scanning Integration:** Translates raw API and web ZAP findings into SARIF via `scripts/zap2sarif.py` and uploads separate `dast-zap-api` and `dast-zap-web` categories. Invalid source reports and SARIF write failures fail the workflow rather than being reported as zero findings.
 
-## 9b. External Server Security Scan — see `nightly-external-server-scan.yml`
-
-> The external production boundary scan lives in [`.github/workflows/nightly-external-server-scan.yml`](../../.github/workflows/nightly-external-server-scan.yml). It is **manual-only** (parameterized `workflow_dispatch`): the web/TLS scan takes ~30 minutes and probes the production perimeter, so it is not scheduled.
-
-Audits the public external perimeter, exposed ports, HTTP/TLS compliance, and web application attack surface against the production host.
-
-- **Two-Job Parallel Execution:** Runs the network and web scans as concurrent jobs, and the three web/TLS detectors concurrently within the web job, so the wall clock is bounded by the slowest scanner (Nuclei, ~23 min; observed end-to-end web scan ~30 min) instead of the former serial sum of 60–90 minutes:
-  - `network-scan`: Scans the target IP with Nmap across configurable port scopes (`top_1000` fast probe, `full_65k` deep audit, or `expected_only`) selected by the manual `port_scan_scope` input (default `top_1000`). Automatically flags any ports outside `EXPECTED_PUBLIC_TCP_PORTS: "80,443"` and runs non-intrusive safe service scripts on open ports.
-  - `external-security-scan`: Runs `Nuclei`, `testssl.sh`, and `Nikto` **concurrently** in one job (the slowest, Nuclei at ~23 min, sets the wall clock) under a 45-minute timeout, so a scan can no longer be cancelled mid-run as it was under the former serial 35-minute budget. The original job ID is retained to refresh the existing Nuclei Code Scanning configuration.
-- **Origin IP & SNI Alignment:** Pins `TARGET_HOST` to `TARGET_IP` in `/etc/hosts` and passes `--add-host` to containerized scanners, eliminating CDN/DNS resolution drift while preserving exact TLS SNI and HTTP `Host` virtual routing.
-- **Port 80 Redirect Verification:** Validates that port 80 enforces an immediate HTTP-to-HTTPS redirect (301/302/307/308) to the target domain, including it in web analysis rather than misclassifying it as a non-HTTP protocol.
-- **Strict Quality Gates:**
-  - Fails if unexpected public TCP ports are open.
-  - Fails if Nuclei detects `HIGH` or `CRITICAL` findings.
-  - Fails if `testssl.sh` detects `CRITICAL` or `HIGH` TLS vulnerabilities (e.g. SSLv3, POODLE, Heartbleed, expired certs).
-  - Fails on operational scanner crashes or missing/empty reports (preventing false successes).
-- **Reconnaissance Protection:** Raw network and scanner dumps are excluded from public artifacts by default (`upload_raw_artifacts: false`). Sanitized tables and metrics are rendered in GitHub Step Summary, while Nuclei findings upload to GitHub Code Scanning via SARIF.
-- **Reliable Nuclei SARIF:** `scripts/prepare-nuclei-sarif.py` adds execution metadata from the recorded exit status and completion markers. Confirmed successful zero-match scans upload an empty report (the upstream exporter omits it); failed scans retain any partial findings with `executionSuccessful: false`. Missing or inconsistent reports cannot become successful empty uploads, and upload failures fail the job. The `nightly-external-nuclei` category and `nuclei` tool identity stay stable. Regression tests run in the Workflow Lint job with `python3 -m unittest discover -s scripts -p 'test_nuclei_sarif.py' -v`.
-
 ## 9c. Secret Scanning — see `gitleaks.yml`
 
 > Runs on pushes to and PRs against `main`, nightly (cron `24 22 * * *`, executing ~**03:24 UTC**), and via manual `workflow_dispatch`. `Gitleaks Secret Scan` is a required status check; the workflow has no path filter, so every PR reports it.
@@ -373,12 +354,10 @@ match overrides an earlier one, so a rule moved above them would lose.
 Tool versions pinned in workflow `env` blocks are tracked through the
 `customManagers:githubActionsVersions` preset: put a
 `# renovate: datasource=… depName=…` comment directly above a `*_VERSION`
-variable (Trivy, Nuclei and CocoaPods do this). Images are pinned as
+variable (Trivy does this). Images are pinned as
 `tag@sha256:<index digest>` and tracked by dedicated regex managers through a
-`# <name>-image:` marker instead: Renovate, ZAP, BuildKit, actionlint, zizmor,
-the k6 image in `k6.yml`, and testssl.sh and Nikto in the external scan. The
-last two only publish rolling tags on GHCR, so their group ("External scanner
-images") is never automerged.
+`# <name>-image:` marker instead: Renovate, ZAP, BuildKit, actionlint, zizmor
+and the k6 image in `k6.yml`.
 `GITLEAKS_VERSION` is intentionally not annotated, because its release
 checksum (`GITLEAKS_SHA256`) must change in the same commit.
 Security vulnerability alerts bypass the release quarantine so CVE patches open

@@ -3366,7 +3366,7 @@ Both images train the AOT cache and pass the `-XX:AOTMode=on` boot validation.
 
 **Neither option is adopted; production stays on Java 25 LTS (ADR-020).** On amd64, the architecture production runs, both Java 27 images lose 9–18% throughput and add 2.5–3.3 ms at p50. In return they boot 0.4 s faster and pause less, at about twice the RSS. None of the 26/27 settings tried recovers the throughput. The regression arrived in JDK 26 and follows virtual threads, which this service runs on (ADR-001); it is not in GC, the JIT tier or the AOT cache (*Where the regression lives*). The cause is that virtual-thread continuation tasks lost the `NO_USER_HELP` bit in JDK 26 (*Root cause*).
 
-The branches stay as ready-made upgrades. `jdk-next` keeps testing 27 and 28 every week.
+The branches stay as ready-made upgrades. The weekly `jdk-next` workflow that tested 27 and 28 was removed on 2026-11-30; `./gradlew test -PtestJavaVersion=27` (or 28) runs the same test-JVM check by hand.
 
 **Re-run this section before any move to 28 or 29, on the production Ryzen host:**
 
