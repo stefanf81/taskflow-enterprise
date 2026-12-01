@@ -25,7 +25,7 @@ This page gets a checkout running. The rules for changing the code live in
 - Git and OpenSSL (for the local JWT key pair).
 - JDK 25. Gradle comes from the checked-in wrapper; without a local JDK 25 the foojay
   toolchain resolver downloads one.
-- Node.js 26.13.1 and npm 12.2.3 (`.nvmrc`, `packageManager` in `frontend/package.json`).
+- Node.js 26.14.0 and npm 12.2.3 (`.nvmrc`, `packageManager` in `frontend/package.json`).
 - For the full stack: Docker Engine 25+ (Compose 2.20.2+, the health checks use
   `start_interval`) with at least 5 GB for Docker.
 

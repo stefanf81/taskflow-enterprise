@@ -65,7 +65,7 @@ From the repository root, run `npm run sync:api-types` after the reviewed OpenAP
 
 ### Prerequisites
 
-Make sure you have **Node.js 26.13.1** and **npm 12.2.3** installed. The
+Make sure you have **Node.js 26.14.0** and **npm 12.2.3** installed. The
 repository pins these versions through `.nvmrc` and
 `frontend/package.json`.
 
