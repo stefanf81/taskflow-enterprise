@@ -6,7 +6,7 @@
 
 - Git
 - OpenJDK 25 (the Gradle wrapper supplies Gradle 9.9.2)
-- Node.js 26.13.1 and npm 12.2.3 (.nvmrc pins the Node version)
+- Node.js 26.14.0 and npm 12.2.3 (.nvmrc pins the Node version)
 - Docker Desktop with a running daemon for the Docker stack and PostgreSQL tests
 - At least 5 GB available to Docker Desktop for the full Compose stack
 - OpenSSL, needed to create the local Compose RSA key pair
