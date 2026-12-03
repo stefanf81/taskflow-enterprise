@@ -384,6 +384,27 @@ test('a Trivy step that writes SARIF sets no severity filter it would drop', () 
   assert.equal(gates.length, 3, `expected the three image gates: ${gates}`);
 });
 
+test('the nightly scan of the published images lists every CVE and never gates', () => {
+  // The image gates report only fixable HIGH/CRITICAL findings; this scan is the one place that
+  // lists everything in the published images (docs/agents/ci.md). A severity or ignore-unfixed
+  // filter would hide exactly what it is for, and GITHUB_TOKEN in its environment makes Trivy
+  // send that token to ghcr.io, which then refuses even a public image.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'security.yml'), 'utf8');
+  const job = jobBlock(workflow, 'trivy');
+  const start = job.findIndex((line) => line.trim() === '- name: Trivy Image (published)');
+  assert.notEqual(start, -1, 'security.yml trivy job scans the published images');
+  const step = stepBlock(job, start + 1).join('\n');
+  assert.match(step, /trivy image \\/);
+  assert.match(step, /ghcr\.io\/\$\{owner\}\/taskflow-\$\{component\}:latest/);
+  assert.match(step, /for component in backend frontend; do/);
+  assert.doesNotMatch(step, /--severity|--ignore-unfixed|--exit-code/, 'report every severity, fixed or not');
+  const code = job.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  assert.doesNotMatch(code, /GITHUB_TOKEN|GH_TOKEN|secrets\./, 'no token in the trivy job');
+  for (const component of ['backend', 'frontend']) {
+    assert.match(job.join('\n'), new RegExp(`^ {10}category: trivy-image-${component}$`, 'm'));
+  }
+});
+
 test('the publish workflow reads and writes no Actions cache', () => {
   // A release build must not restore what another workflow (or a pull request) saved: a
   // poisoned cache would flow into a signed image or its scan. `cache-mode: none` makes the

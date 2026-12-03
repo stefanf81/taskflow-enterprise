@@ -137,7 +137,7 @@ jobs:
   ###########################################################
 
   trivy:
-    name: Trivy FS
+    name: Trivy (FS and published images)
 
     runs-on: ubuntu-26.04
     # The backend leg builds the boot JAR first (~1 min on a warm Gradle cache).
@@ -286,6 +286,82 @@ jobs:
         with:
           path: trivy-results-javascript.sarif
           category: trivy-fs-JavaScript
+          wait-for-processing: "false"
+
+      #####################################################
+      # Published images: every CVE, report-only
+      #
+      # The image gates (ci.yml `docker-backend`/`docker-frontend`,
+      # pushdockerimage.yml `scan`) report only what fails them: a HIGH or
+      # CRITICAL vulnerability that has a fix. And nothing scanned an image
+      # again once it was published. So a CVE fixed in the base OS after the
+      # release build, a MEDIUM/LOW, or one without a fix yet was visible
+      # nowhere without running Trivy by hand (2026-12-03: the backend
+      # `:latest` of 2026-12-02 had 38 such CVEs, 11 of them fixed in Ubuntu).
+      #
+      # This scans the published `:latest` images (the signed, promoted
+      # digests) every night: every severity, fixed or not, listed in Code
+      # Scanning (categories `trivy-image-<component>`; an alert closes when a
+      # re-published image no longer has it) and as a table in the run's job
+      # summary. Report-only like the FS scans above: no severity filter, no
+      # ignore-unfixed, never fails on a finding; it fails only when an image
+      # could not be scanned. The gates stay as they are.
+      #
+      # The images are public: no registry login and no `packages` token.
+      # Keep GITHUB_TOKEN out of this step's environment: Trivy would send it
+      # to ghcr.io as a credential, and GHCR answers DENIED for a token that
+      # may not read packages, even for a public image.
+      #
+      # One `trivy image` pass per image writes JSON; `trivy convert` turns it
+      # into SARIF and .github/scripts/trivy-image-summary.jq into the summary,
+      # so both list the same scan. Same cache dir as the trivy-action steps
+      # above: the vulnerability DB they downloaded and the restored Java DB
+      # are reused (Trivy still downloads either if it is missing or stale).
+      #####################################################
+
+      - name: Trivy Image (published)
+        if: ${{ !cancelled() }}
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          failed=0
+          for component in backend frontend; do
+            image="ghcr.io/${owner}/taskflow-${component}:latest"
+            report="trivy-image-${component}.json"
+            if ! trivy image \
+                --cache-dir "$GITHUB_WORKSPACE/.cache/trivy" \
+                --image-src remote \
+                --scanners vuln \
+                --format json \
+                --output "$report" \
+                "$image"; then
+              echo "::error::Trivy could not scan ${image}"
+              rm -f "$report"
+              failed=1
+              continue
+            fi
+            trivy convert --format sarif --output "trivy-image-${component}.sarif" "$report"
+            jq -r --arg image "$image" -f .github/scripts/trivy-image-summary.jq "$report" \
+              >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$failed"
+
+      - name: Upload published backend image SARIF
+        if: ${{ !cancelled() && hashFiles('trivy-image-backend.sarif') != '' }}
+        uses: ./.github/actions/upload-sarif
+        with:
+          path: trivy-image-backend.sarif
+          category: trivy-image-backend
+          wait-for-processing: "false"
+
+      - name: Upload published frontend image SARIF
+        if: ${{ !cancelled() && hashFiles('trivy-image-frontend.sarif') != '' }}
+        uses: ./.github/actions/upload-sarif
+        with:
+          path: trivy-image-frontend.sarif
+          category: trivy-image-frontend
           wait-for-processing: "false"
 
   ###########################################################
