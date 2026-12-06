@@ -1,7 +1,7 @@
-import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { asyncScheduler, merge, throttleTime } from 'rxjs';
+import { asyncScheduler, throttleTime } from 'rxjs';
 import { AuthState } from '../../core/auth/auth.state';
 import { NotificationItem } from '../../types/api';
 import { NotificationsApi } from '../../core/api/notifications-api';
@@ -12,8 +12,9 @@ import { AdminEventsService } from './admin-events.service';
 
 /**
  * The owner's notification outbox. It lives for the whole app, but the section that shows it is
- * mounted only while open: the section calls {@link show}, and the list is reloaded on every visit
- * after the first and on each booking change while it is open (an approval queues a message).
+ * mounted only while open: the section calls {@link show}. Nothing loads before its first visit in
+ * a session; every later visit reloads, and so does each booking change while it is open (an
+ * approval queues a message).
  */
 @Injectable({ providedIn: 'root' })
 export class NotificationStore {
@@ -22,8 +23,8 @@ export class NotificationStore {
   private readonly sessionEvents = inject(SessionEvents);
   private readonly destroyRef = inject(DestroyRef);
   private readonly refreshTick = signal(0);
-  /** The section has been opened since the store was created (or the session changed). */
-  private visited = false;
+  /** The section has been opened in this session: until then nothing is loaded. */
+  private readonly wanted = signal(false);
   /** The section is mounted. */
   private shown = false;
 
@@ -32,6 +33,7 @@ export class NotificationStore {
       if (!this.authState.isLoggedIn() || this.authState.role() !== 'ROLE_ADMIN') {
         return undefined;
       }
+      if (!this.wanted()) return undefined;
       this.refreshTick();
       return { url: this.notificationsApi.listUrl };
     },
@@ -50,12 +52,12 @@ export class NotificationStore {
   });
 
   constructor() {
-    merge(this.sessionEvents.sessionEnded, this.sessionEvents.sessionStarted)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => {
-        this.notificationsResource.set([]);
-        this.refreshTick.update((n) => n + 1);
-      });
+    // Every session starts after one ended (or with the page): the next admin loads the outbox
+    // when they open it, once, rather than at sign-in and again then.
+    this.sessionEvents.sessionEnded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.wanted.set(false);
+      this.notificationsResource.set([]);
+    });
 
     inject(AdminEventsService)
       .appointmentChanges.pipe(
@@ -68,12 +70,12 @@ export class NotificationStore {
   }
 
   /**
-   * Called by the outbox section while it is mounted. Messages are queued and sent while it is
-   * closed, so every visit after the first reloads the list (the first load is already running).
+   * Called by the outbox section while it is mounted. The first visit of a session starts the
+   * load; messages are queued and sent while the section is closed, so every later one reloads.
    */
   show(owner: DestroyRef): void {
-    if (this.visited) this.loadNotifications();
-    this.visited = true;
+    if (untracked(this.wanted)) this.loadNotifications();
+    else this.wanted.set(true);
     this.shown = true;
     owner.onDestroy(() => (this.shown = false));
   }
