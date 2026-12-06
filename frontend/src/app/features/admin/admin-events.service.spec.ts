@@ -4,6 +4,7 @@ import {
   AdminEventsService,
   EVENT_SOURCE_FACTORY,
   EventSourceFactory,
+  OWN_ECHO_WINDOW_MS,
 } from './admin-events.service';
 import { SessionEvents } from '../../core/session-events';
 
@@ -97,6 +98,76 @@ describe('AdminEventsService', () => {
     );
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  describe("this tab's own changes", () => {
+    let reload: ReturnType<typeof vi.fn<() => void>>;
+    const changed = (appointmentId: number) =>
+      source().emit(
+        'appointment.updated',
+        JSON.stringify({ type: 'UPDATED', appointmentId, occurredAt: '2026-08-06T12:00:00Z' }),
+      );
+
+    beforeEach(() => {
+      reload = vi.fn<() => void>();
+      service.appointmentChanges.subscribe(reload);
+      service.connect();
+      source().open();
+    });
+
+    it('drops the echo that arrives while the request is still in flight', () => {
+      const settle = service.expectOwnChange(7);
+      changed(7);
+      settle(true);
+      expect(reload).not.toHaveBeenCalled();
+
+      // A second event is somebody else's change.
+      changed(7);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the echo that arrives after the answer, within the window', () => {
+      service.expectOwnChange(8)(true);
+      vi.advanceTimersByTime(OWN_ECHO_WINDOW_MS);
+      changed(8);
+      expect(reload).not.toHaveBeenCalled();
+
+      changed(8);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the event on once the window has passed', () => {
+      service.expectOwnChange(9)(true);
+      vi.advanceTimersByTime(OWN_ECHO_WINDOW_MS + 1);
+      changed(9);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the event on after a failed change, and for other bookings', () => {
+      service.expectOwnChange(10)(false);
+      changed(10);
+      service.expectOwnChange(11);
+      changed(12);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('counts only the first settle', () => {
+      const settle = service.expectOwnChange(13);
+      settle(true);
+      settle(false);
+      changed(13);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('forgets the expected echoes when the stream is closed', () => {
+      service.expectOwnChange(14)(true);
+      service.close();
+      service.connect();
+      source(1).open();
+      reload.mockClear();
+      changed(14);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('closes the stream and clears connected state', () => {

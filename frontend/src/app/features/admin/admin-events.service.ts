@@ -15,6 +15,8 @@ export const EVENT_SOURCE_FACTORY = new InjectionToken<EventSourceFactory>('EVEN
 const READY_STATE_CLOSED = 2;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 30_000;
+/** How long after an action's answer the stream's event for it is still taken as its echo. */
+export const OWN_ECHO_WINDOW_MS = 10_000;
 
 /**
  * Owns the admin-only browser event stream without exposing authentication data to JavaScript.
@@ -51,6 +53,11 @@ export class AdminEventsService {
   private everOpened = false;
   /** True between connect() and close(): the only state in which reconnecting is allowed. */
   private wanted = false;
+  /**
+   * Changes this tab is making itself, by booking id (see {@link expectOwnChange}): `until` is
+   * Infinity while the request is in flight, then the end of {@link OWN_ECHO_WINDOW_MS}.
+   */
+  private readonly ownChanges = new Map<number, { echoed: boolean; until: number }>();
 
   readonly connected = signal(false);
   /** The server replaced this tab's stream (too many tabs) and it is not reconnecting. */
@@ -91,7 +98,29 @@ export class AdminEventsService {
     this.connect();
   }
 
+  /**
+   * Announces a change this tab is making to booking `id`. The server sends its event to every
+   * open dashboard, this one included, but the action reloads what it changed when its request
+   * answers: passing the echo on cost a second load of the list (and of the calendar) per click.
+   * So the first event for `id` is dropped, whether it comes before the answer or within
+   * {@link OWN_ECHO_WINDOW_MS} after it; a later or second one is someone else's change. Call the
+   * returned function once the request has settled, with whether it succeeded (a failed change
+   * sends no event). Only the first call counts.
+   */
+  expectOwnChange(id: number): (succeeded: boolean) => void {
+    const entry = { echoed: false, until: Infinity };
+    this.ownChanges.set(id, entry);
+    let settled = false;
+    return (succeeded) => {
+      if (settled || this.ownChanges.get(id) !== entry) return;
+      settled = true;
+      if (succeeded && !entry.echoed) entry.until = Date.now() + OWN_ECHO_WINDOW_MS;
+      else this.ownChanges.delete(id);
+    };
+  }
+
   close(): void {
+    this.ownChanges.clear();
     this.wanted = false;
     this.evicted.set(false);
     this.reconnectAttempts = 0;
@@ -164,16 +193,31 @@ export class AdminEventsService {
 
   private handleAppointmentEvent(event: Event): void {
     if (!(event instanceof MessageEvent) || typeof event.data !== 'string') return;
-    if (!this.isAppointmentEvent(event.data)) return;
+    const id = this.appointmentIdOf(event.data);
+    if (id === null || this.isOwnEcho(id)) return;
     this.appointmentChangesSubject.next();
   }
 
-  /** Validates the SSE payload against the shared zod contract. */
-  private isAppointmentEvent(data: string): boolean {
+  /** Whether this event is the echo of a change this tab made (and consumes it). */
+  private isOwnEcho(id: number): boolean {
+    const entry = this.ownChanges.get(id);
+    if (!entry || entry.echoed) return false;
+    if (entry.until === Infinity) {
+      // Still in flight: keep the entry, so its answer knows the echo has come.
+      entry.echoed = true;
+      return true;
+    }
+    this.ownChanges.delete(id);
+    return entry.until >= Date.now();
+  }
+
+  /** The booking id of a payload valid against the shared zod contract, or null. */
+  private appointmentIdOf(data: string): number | null {
     try {
-      return appointmentEventSchema.safeParse(JSON.parse(data)).success;
+      const parsed = appointmentEventSchema.safeParse(JSON.parse(data));
+      return parsed.success ? parsed.data.appointmentId : null;
     } catch {
-      return false;
+      return null;
     }
   }
 }

@@ -1,7 +1,8 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Subject, finalize, firstValueFrom } from 'rxjs';
+import { Observable, Subject, finalize, firstValueFrom, tap } from 'rxjs';
 import { AppointmentsApi } from '../../core/api/appointments-api';
 import { FlashMessages } from '../../core/ui/flash-messages';
+import { AdminEventsService } from './admin-events.service';
 import { AppointmentStore } from './appointment.store';
 
 /** How many approvals a bulk approve has in flight at once. */
@@ -23,6 +24,7 @@ export interface ActionTarget {
 export class AppointmentActions {
   private readonly api = inject(AppointmentsApi);
   private readonly store = inject(AppointmentStore);
+  private readonly events = inject(AdminEventsService);
   private readonly flash = inject(FlashMessages);
   private readonly changedSubject = new Subject<void>();
 
@@ -33,31 +35,25 @@ export class AppointmentActions {
 
   approve(id: number): void {
     if (!this.lock(id)) return;
-    this.api
-      .updateAppointmentStatus(id, 'APPROVED')
-      .pipe(finalize(() => this.unlock(id)))
-      .subscribe({
-        next: () => {
-          this.flash.showSuccess('Appointment APPROVED! Client notification email queued.');
-          this.reload();
-        },
-        // 409 = invalid transition / conflict: the server's message says why.
-        error: (err) => this.flash.reportActionError(err, 'Failed to approve appointment.'),
-      });
+    this.send(id, this.api.updateAppointmentStatus(id, 'APPROVED')).subscribe({
+      next: () => {
+        this.flash.showSuccess('Appointment APPROVED! Client notification email queued.');
+        this.reload();
+      },
+      // 409 = invalid transition / conflict: the server's message says why.
+      error: (err) => this.flash.reportActionError(err, 'Failed to approve appointment.'),
+    });
   }
 
   deny(id: number): void {
     if (!this.lock(id)) return;
-    this.api
-      .updateAppointmentStatus(id, 'DENIED')
-      .pipe(finalize(() => this.unlock(id)))
-      .subscribe({
-        next: () => {
-          this.flash.showSuccess('Appointment DECLINED. Client notification email queued.');
-          this.reload();
-        },
-        error: (err) => this.flash.reportActionError(err, 'Failed to decline appointment.'),
-      });
+    this.send(id, this.api.updateAppointmentStatus(id, 'DENIED')).subscribe({
+      next: () => {
+        this.flash.showSuccess('Appointment DECLINED. Client notification email queued.');
+        this.reload();
+      },
+      error: (err) => this.flash.reportActionError(err, 'Failed to decline appointment.'),
+    });
   }
 
   /** Cancels a pending or approved booking after the owner confirms. */
@@ -71,17 +67,14 @@ export class AppointmentActions {
     if (!confirm('Are you sure you want to cancel this booking?')) return;
     if (!this.lock(appointment.id)) return;
 
-    this.api
-      .deleteAppointment(appointment.id)
-      .pipe(finalize(() => this.unlock(appointment.id)))
-      .subscribe({
-        next: () => {
-          this.flash.showSuccess('Booking cancelled.');
-          // If this emptied the last page, AppointmentStore steps back by itself.
-          this.reload();
-        },
-        error: (err) => this.flash.reportActionError(err, 'Failed to cancel booking.'),
-      });
+    this.send(appointment.id, this.api.deleteAppointment(appointment.id)).subscribe({
+      next: () => {
+        this.flash.showSuccess('Booking cancelled.');
+        // If this emptied the last page, AppointmentStore steps back by itself.
+        this.reload();
+      },
+      error: (err) => this.flash.reportActionError(err, 'Failed to cancel booking.'),
+    });
   }
 
   /**
@@ -98,12 +91,10 @@ export class AppointmentActions {
       while (next < targets.length) {
         const id = targets[next++]!;
         try {
-          await firstValueFrom(this.api.updateAppointmentStatus(id, 'APPROVED'));
+          await firstValueFrom(this.send(id, this.api.updateAppointmentStatus(id, 'APPROVED')));
           results.push({ id, error: null });
         } catch (error) {
           results.push({ id, error });
-        } finally {
-          this.unlock(id);
         }
       }
     };
@@ -115,6 +106,21 @@ export class AppointmentActions {
   private reload(): void {
     this.store.refresh();
     this.changedSubject.next();
+  }
+
+  /**
+   * The request that changes booking `id` (locked by the caller): unlocked once it settles, and the
+   * event stream told to drop the echo of this change, since {@link reload} already covers it.
+   */
+  private send<T>(id: number, request: Observable<T>): Observable<T> {
+    const settle = this.events.expectOwnChange(id);
+    return request.pipe(
+      tap({ next: () => settle(true), error: () => settle(false) }),
+      finalize(() => {
+        settle(false);
+        this.unlock(id);
+      }),
+    );
   }
 
   private lock(id: number): boolean {
