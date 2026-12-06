@@ -474,6 +474,37 @@ describe('AuthState (HTTP + interceptor)', () => {
       expect(unauthorizedCalls).toBe(0);
     });
 
+    it('replays a 401 that answers after the shared renewal finished, without renewing again', () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      setHint();
+      const http = TestBed.inject(HttpClient);
+      const late: unknown[] = [];
+      http.get('/api/v1/appointments').subscribe();
+      http.get('/api/v1/notifications').subscribe({ next: (body) => late.push(body) });
+
+      httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
+      httpTesting
+        .expectOne('/api/v1/auth/refresh')
+        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      httpTesting.expectOne('/api/v1/appointments').flush([]);
+
+      // Sent with the old cookie, answered once the renewal is over.
+      httpTesting.expectOne('/api/v1/notifications').flush(null, { status: 401, statusText: 'x' });
+      httpTesting.expectNone('/api/v1/auth/refresh');
+      httpTesting.expectOne('/api/v1/notifications').flush(['outbox']);
+
+      expect(late).toEqual([['outbox']]);
+      expect(unauthorizedCalls).toBe(0);
+
+      // A request sent after the renewal that still gets a 401 renews as usual.
+      http.get('/api/v1/barbers/admin').subscribe();
+      httpTesting.expectOne('/api/v1/barbers/admin').flush(null, { status: 401, statusText: 'x' });
+      httpTesting
+        .expectOne('/api/v1/auth/refresh')
+        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      httpTesting.expectOne('/api/v1/barbers/admin').flush([]);
+    });
+
     it('refetches the CSRF token once when the renewal is refused with 403', () => {
       authState.applyRole('ROLE_ADMIN', 'admin');
       setHint();

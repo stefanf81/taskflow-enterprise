@@ -200,7 +200,10 @@ export class AuthState {
         switchMap((me: LoginResponse) =>
           overtaken() ? throwError(() => new SessionChangedError()) : of(me),
         ),
-        tap((me: LoginResponse) => this.setPrincipal(me.role, me.username)),
+        tap((me: LoginResponse) => {
+          this.setPrincipal(me.role, me.username);
+          this.sessionEvents.renewals++;
+        }),
         finalize(() => {
           if (this.renewal === renewal) this.renewal = null;
         }),
