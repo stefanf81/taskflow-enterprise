@@ -77,6 +77,11 @@ export class AdminSchedulesTab {
       this.barberStore.actionErrorMessage.set('Start and end dates are required.');
       return;
     }
+    // Time off belongs to one barber; the store would otherwise drop the request without a word.
+    if (!this.selectedBarberId()) {
+      this.barberStore.actionErrorMessage.set('Add a barber first, then select them on the left.');
+      return;
+    }
     this.barberStore.actionSuccessMessage.set(null);
     const saved = await this.barberStore.addTimeOff({
       startDate: model.startDate,
