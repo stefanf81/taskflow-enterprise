@@ -1,0 +1,9 @@
+/* The Playwright suite, for the type-aware ESLint pass (eslint.typed.config.mjs); never built. It is
+   not type-checked with tsc: Node's types are not installed, so `process` and `node:*` read as any. */
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["**/*.ts"]
+}

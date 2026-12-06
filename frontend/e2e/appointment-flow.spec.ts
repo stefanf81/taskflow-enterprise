@@ -156,8 +156,10 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     await page.fill('#customerEmail', guestEmailAddress);
     await page.fill('#customerPhone', '555-1122');
 
-    // Submit Booking Request
-    await page.waitForTimeout(500);
+    // Submit Booking Request once the form holds every value and flags none of them: the state
+    // the submit handler reads, instead of a fixed pause.
+    await expect(page.locator('#customerPhone')).toHaveValue('555-1122');
+    await expect(page.locator('#step-panel-4 [aria-invalid="true"]')).toHaveCount(0);
     await page.click('button:has-text("Confirm & Request Booking")');
 
     // Assert receipt modal is visible
