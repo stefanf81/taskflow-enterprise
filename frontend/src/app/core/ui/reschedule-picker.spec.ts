@@ -2,7 +2,7 @@ import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { WritableSignal } from '@angular/core';
+import { Component, WritableSignal, signal } from '@angular/core';
 import {
   DEFAULT_SHOP_RULES,
   DEFAULT_TIME_SLOTS,
@@ -18,6 +18,21 @@ interface PickerInternals {
   selectedDate: WritableSignal<string>;
   selectedTime: WritableSignal<string>;
   dates: () => string[];
+}
+
+/** Opens and closes the picker the way its real hosts do: behind an `@if`. */
+@Component({
+  imports: [ReschedulePicker],
+  template: `
+    <button id="opener" type="button">Reschedule</button>
+    <input id="elsewhere" aria-label="Elsewhere" />
+    @if (open()) {
+      <app-reschedule-picker publicId="abc-1" (cancelled)="open.set(false)" />
+    }
+  `,
+})
+class PickerHost {
+  readonly open = signal(false);
 }
 
 describe('ReschedulePicker', () => {
@@ -65,6 +80,50 @@ describe('ReschedulePicker', () => {
   afterEach(async () => {
     await answerAvailability();
     httpMock.verify();
+  });
+
+  describe('keyboard focus', () => {
+    let host: ComponentFixture<PickerHost>;
+    const opener = () =>
+      (host.nativeElement as HTMLElement).querySelector('#opener') as HTMLButtonElement;
+    const openPicker = async () => {
+      opener().focus();
+      host.componentInstance.open.set(true);
+      host.detectChanges();
+      await answerAvailability();
+    };
+
+    beforeEach(() => {
+      host = TestBed.createComponent(PickerHost);
+      host.detectChanges();
+    });
+
+    it('goes back to the control that opened the picker when it closes', async () => {
+      await openPicker();
+      const close = Array.from(
+        (host.nativeElement as HTMLElement).querySelectorAll('app-reschedule-picker button'),
+      ).find((b) => b.textContent?.trim() === 'Close') as HTMLButtonElement;
+      close.focus();
+      close.click(); // the host closes the picker on (cancelled)
+      host.detectChanges();
+      await Promise.resolve();
+
+      expect(host.nativeElement.querySelector('app-reschedule-picker')).toBeNull();
+      expect(document.activeElement).toBe(opener());
+    });
+
+    it('is left alone when the user has already moved it elsewhere', async () => {
+      await openPicker();
+      const elsewhere = (host.nativeElement as HTMLElement).querySelector(
+        '#elsewhere',
+      ) as HTMLInputElement;
+      elsewhere.focus();
+      host.componentInstance.open.set(false);
+      host.detectChanges();
+      await Promise.resolve();
+
+      expect(document.activeElement).toBe(elsewhere);
+    });
   });
 
   it('keeps the chosen day and time while the shop clock ticks', async () => {

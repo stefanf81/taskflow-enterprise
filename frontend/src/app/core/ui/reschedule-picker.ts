@@ -1,5 +1,6 @@
 import {
   Component,
+  DOCUMENT,
   DestroyRef,
   computed,
   inject,
@@ -126,7 +127,19 @@ export class ReschedulePicker {
   private readonly appointmentsApi = inject(AppointmentsApi);
 
   constructor() {
-    this.shopClock.watch(inject(DestroyRef));
+    const destroyRef = inject(DestroyRef);
+    this.shopClock.watch(destroyRef);
+    // Closing the picker (its Close button, or the host after a save) removes the control that
+    // had focus, which sends a keyboard or screen-reader user back to the top of the page. Give
+    // focus back to whatever opened it (the host's Reschedule button), if it is still there.
+    const document = inject(DOCUMENT);
+    const opener = document.activeElement;
+    destroyRef.onDestroy(() =>
+      queueMicrotask(() => {
+        const focusLost = !document.activeElement || document.activeElement === document.body;
+        if (focusLost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      }),
+    );
   }
 
   /** The booking to move; a guest also passes the email it was booked with. */

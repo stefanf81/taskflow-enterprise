@@ -1,7 +1,12 @@
 <!-- HEADER: what is shown, with previous / today / next -->
 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-4">
   <div class="min-w-0">
-    <h2 class="text-lg font-extrabold text-zinc-100 m-0 leading-tight" aria-live="polite">
+    <h2
+      id="calendar-heading"
+      tabindex="-1"
+      class="text-lg font-extrabold text-zinc-100 m-0 leading-tight focus:outline-none"
+      aria-live="polite"
+    >
       {{ title() }}
     </h2>
     <p class="text-xs text-zinc-500 m-0 mt-1 flex flex-wrap items-center gap-x-3">
@@ -94,7 +99,13 @@
       >
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2.5">
-            <h3 class="m-0 text-sm font-extrabold text-zinc-100">{{ appt.customerName }}</h3>
+            <h3
+              id="calendar-panel-heading"
+              tabindex="-1"
+              class="m-0 text-sm font-extrabold text-zinc-100 focus:outline-none"
+            >
+              {{ appt.customerName }}
+            </h3>
             <app-status-badge [status]="appt.status" />
           </div>
           <p class="m-0 mt-0.5 text-xs text-zinc-300">
@@ -233,7 +244,7 @@
                         ', ' +
                         appt.status.toLowerCase()
                       "
-                      (click)="select(appt)"
+                      (click)="select(appt, $event)"
                     >
                       <span class="font-bold">{{ time(appt.bookingTime) }}</span>
                       <span class="font-semibold"> {{ appt.customerName }}</span>
