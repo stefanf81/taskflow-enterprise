@@ -3468,3 +3468,34 @@ Do they make the current Java 25 image better without an upgrade?
 * **`Acquire::Retries "5"`**: apt 3.2 already retries 3 times. More retries only lengthen the wait before the fallback (table above).
 * **A second Build Image step on failure**: the mirror fallback covers the outage that failed the builds, and a retry would duplicate the build configuration that `ContainerConfigGuardTest` reads.
 * **The mirror for release builds**: `pushdockerimage.yml` keeps the base image's sources. Releases are rare and not on a critical path.
+
+---
+
+## 📦 89. The Admin Section's Tailwind Utilities Leave `styles.css` (2026-12-06)
+
+**Question:** the initial bundle was 449.40 kB against its 450 kB warning budget. What can leave it without changing what a page looks like?
+
+**Method:** `ng build --stats-json`, grouping `main.js` by package and file, then scratch builds removing one candidate at a time.
+
+| Candidate | Initial bundle saved | Outcome |
+| :--- | ---: | :--- |
+| zod at boot (shop, catalog, session validation) | ~35 kB | Not adopted: measured in §81, ADR-019 stays |
+| `throttleTime`/`forkJoin`, used only by lazy admin code (rxjs's barrel keeps them in `main.js`) | 0.46 kB | Not adopted: three hand-written throttles for half a kilobyte. The async scheduler stays either way, since Angular uses it |
+| `@angular/core`, `@angular/router`, `@angular/common` | — | Framework runtime the landing page needs |
+| Tailwind utilities that only `features/admin/` uses | **6.05 kB raw / 0.66 kB transfer** | **Adopted** |
+| Tailwind utilities that only `features/customer/` uses | 0.64 kB | Not adopted: too small for a second sheet |
+
+### Adopted
+
+* **`styles.css` skips `features/admin/`** (`@source not`). The admin shell (`AdminDashboard`, `ViewEncapsulation.None`) carries `features/admin/admin-utilities.css`, a Tailwind utilities sheet built from the same theme (`src/theme/tailwind-theme.css`). Angular inserts it with the lazy component.
+* **It also scans `core/` and the app shell.** A utility both sheets declare comes later from the admin sheet, so a class there (`p-4`) would beat a responsive class that only `styles.css` has (`md:p-6`) on a shared `core/ui` element. With every template an admin page renders scanned, Tailwind orders that page's utilities within one sheet. An ESLint `no-restricted-imports` rule keeps the admin section from importing another feature.
+
+| `ng build`, production | Before | After |
+| :--- | ---: | ---: |
+| Initial total, raw | 449.40 kB | **443.35 kB** |
+| Initial total, estimated transfer | 117.49 kB | 116.83 kB |
+| `styles.css`, raw | 51.09 kB | 45.03 kB |
+| Admin shell chunk, raw / transfer | 5.21 kB / 2.13 kB | 33.16 kB / 6.43 kB (26.00 kB of it the utilities sheet) |
+
+* **Cost:** an admin downloads ~4.3 kB more (transfer) once, mostly utilities that `styles.css` also has. The `anyComponentStyle` warning budget is 32 kB (was 20 kB) to fit the sheet.
+* **Verified:** every element's computed style and box on the landing page and the five admin sections, at 390, 768, 1280 and 1536 px, plus the calendar with two bookings and its booking panel open, is identical before and after (32 snapshots, 0 differences; 108 utilities exist only in the admin sheet and are in use there). Angular 22 namespaces custom properties in component styles (`--%NS%`), but only under `provideCssVarNamespacing`, which the app does not use.

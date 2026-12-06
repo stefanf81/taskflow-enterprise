@@ -1,4 +1,4 @@
-import { Component, inject, DestroyRef, signal } from '@angular/core';
+import { Component, inject, DestroyRef, signal, ViewEncapsulation } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asyncScheduler, filter, throttleTime } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
@@ -37,6 +37,8 @@ export const REFRESH_THROTTLE_MS = 300;
   selector: 'app-admin-dashboard',
   imports: [Alert, Button, Icon, PageHeader, RouterLink, RouterOutlet],
   templateUrl: './admin-dashboard.html',
+  styleUrl: './admin-utilities.css',
+  encapsulation: ViewEncapsulation.None,
 })
 export class AdminDashboard {
   private readonly store = inject(AppointmentStore);
