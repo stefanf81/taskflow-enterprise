@@ -1,3 +1,4 @@
+import { DestroyRef, EnvironmentInjector, createEnvironmentInjector, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import {
@@ -5,10 +6,14 @@ import {
   TestRequest,
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Subject } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuthState } from '../../core/auth/auth.state';
 import { SessionEvents } from '../../core/session-events';
+import { ShopClock } from '../../core/shop-clock';
 import { AppointmentDashboardResponse, AppointmentResponse } from '../../types/api';
+import { AdminEventsService } from './admin-events.service';
+import { AppointmentActions } from './appointment-actions';
 import { CalendarStore } from './calendar.store';
 
 const item = (id: number, date = '2026-11-24'): AppointmentResponse => ({
@@ -30,8 +35,9 @@ const dashboard = (
   content: AppointmentResponse[],
   number = 0,
   totalPages = 1,
+  totalElements = content.length,
 ): AppointmentDashboardResponse => ({
-  page: { content, page: { number, size: 100, totalElements: content.length, totalPages } },
+  page: { content, page: { number, size: 100, totalElements, totalPages } },
   stats: {
     total: 0,
     pending: 0,
@@ -46,6 +52,20 @@ const dashboard = (
 describe('CalendarStore', () => {
   let store: CalendarStore;
   let http: HttpTestingController;
+  /** The shop's wall clock (its local components are the shop's date and time). */
+  let shopNow: ReturnType<typeof signal<Date>>;
+  let streamChanges: Subject<void>;
+  let ownChanges: Subject<void>;
+  /** The calendar section, mounted while this injector lives. */
+  let section: EnvironmentInjector;
+  const open = () => {
+    section = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    store.show(section.get(DestroyRef));
+  };
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
   const requests = () => http.match((r) => r.url === '/api/v1/appointments' && r.method === 'GET');
   const only = () => {
     const found = requests();
@@ -54,13 +74,27 @@ describe('CalendarStore', () => {
   };
 
   beforeEach(() => {
+    shopNow = signal(new Date(2026, 10, 24, 12));
+    streamChanges = new Subject<void>();
+    ownChanges = new Subject<void>();
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ShopClock, useValue: { now: () => shopNow() } },
+        { provide: AdminEventsService, useValue: { appointmentChanges: streamChanges } },
+        { provide: AppointmentActions, useValue: { changed: ownChanges } },
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(AuthState).applyRole('ROLE_ADMIN', 'admin');
     store = TestBed.inject(CalendarStore);
     store.goTo('2026-11-24');
+    open();
+  });
+
+  afterEach(() => {
+    delete (document as { visibilityState?: unknown }).visibilityState;
   });
 
   it('loads just the shown day and keeps it', () => {
@@ -110,6 +144,25 @@ describe('CalendarStore', () => {
 
     expect(store.appointments().map((a) => a.id)).toEqual([1, 11, 12]);
     expect(store.isLoading()).toBe(false);
+    // The pages agree on the total: nothing slipped past, so no second load.
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it('keeps a booking once when a booking added meanwhile shifts it onto the next page, and reloads', () => {
+    TestBed.tick();
+    // Page 0 was read with three bookings in the range; a fourth arrived before page 1 was read,
+    // pushing booking 2 (last on page 0) onto page 1 as well.
+    only().flush(dashboard([item(3), item(2)], 0, 2, 3));
+    only().flush(dashboard([item(2), item(1)], 1, 2, 4));
+
+    expect(store.appointments().map((a) => a.id)).toEqual([3, 2, 1]);
+    // The totals disagree, so a booking may be missing: one more load.
+    TestBed.tick();
+    only().flush(dashboard([item(4), item(3), item(2), item(1)], 0, 1));
+    expect(store.appointments().map((a) => a.id)).toEqual([4, 3, 2, 1]);
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
   });
 
   it('drops the answer for a range the owner has already left', () => {
@@ -203,11 +256,106 @@ describe('CalendarStore', () => {
     expect(requests()).toHaveLength(0);
   });
 
+  it('reloads on a server event or an action of the owner while the calendar is open', () => {
+    TestBed.tick();
+    only().flush(dashboard([item(1)]));
+
+    streamChanges.next();
+    TestBed.tick();
+    only().flush(dashboard([item(1), item(2)]));
+
+    ownChanges.next();
+    TestBed.tick();
+    only().flush(dashboard([item(2)]));
+    expect(store.appointments().map((a) => a.id)).toEqual([2]);
+  });
+
+  it('catches up once on changes made while the calendar section was closed', () => {
+    TestBed.tick();
+    only().flush(dashboard([item(1)]));
+
+    section.destroy();
+    streamChanges.next();
+    ownChanges.next();
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+
+    open();
+    TestBed.tick();
+    only().flush(dashboard([item(1), item(2)]));
+    expect(store.appointments().map((a) => a.id)).toEqual([1, 2]);
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it('opens without a reload when nothing changed while it was closed', () => {
+    TestBed.tick();
+    only().flush(dashboard([item(1)]));
+
+    section.destroy();
+    open();
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+  });
+
+  it('holds changes for a hidden tab until it is shown again', () => {
+    TestBed.tick();
+    only().flush(dashboard([item(1)]));
+
+    setVisibility('hidden');
+    streamChanges.next();
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+
+    setVisibility('visible');
+    TestBed.tick();
+    only().flush(dashboard([item(1), item(2)]));
+    expect(store.appointments().map((a) => a.id)).toEqual([1, 2]);
+  });
+
+  it("shows today in the shop's time zone until the owner moves, and again after Today", () => {
+    TestBed.tick();
+    only().flush(dashboard([]));
+    store.goToToday();
+    expect(store.anchor()).toBe('2026-11-24');
+
+    // The shop's zone became known (or midnight passed there): it is already the 25th.
+    shopNow.set(new Date(2026, 10, 25, 0, 30));
+    expect(store.anchor()).toBe('2026-11-25');
+
+    store.goTo('2026-11-20');
+    shopNow.set(new Date(2026, 10, 26, 9));
+    expect(store.anchor()).toBe('2026-11-20');
+
+    store.goToToday();
+    expect(store.anchor()).toBe('2026-11-26');
+    shopNow.set(new Date(2026, 10, 27, 0, 1));
+    expect(store.anchor()).toBe('2026-11-27');
+    TestBed.tick();
+    http.match(() => true).forEach((r) => r.flush(dashboard([])));
+  });
+
   it('empties when the session ends', () => {
     TestBed.tick();
     only().flush(dashboard([item(1)]));
 
     TestBed.inject(SessionEvents).notifySessionEnded();
     expect(store.appointments()).toEqual([]);
+  });
+
+  it('loads nothing for the next admin until the calendar is opened again', () => {
+    TestBed.tick();
+    only().flush(dashboard([item(1)]));
+    section.destroy();
+
+    TestBed.inject(SessionEvents).notifySessionEnded();
+    TestBed.inject(AuthState).applyRole('ROLE_ADMIN', 'other-admin');
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+
+    open();
+    TestBed.tick();
+    only().flush(dashboard([item(5)]));
+    expect(store.appointments().map((a) => a.id)).toEqual([5]);
   });
 });

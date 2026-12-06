@@ -1,6 +1,4 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { asyncScheduler, throttleTime } from 'rxjs';
 import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
 import { ShopClock } from '../../core/shop-clock';
 import { formatLocalDate, formatTime12Hour } from '../../core/time-utils';
@@ -13,7 +11,6 @@ import { chevronLeftIcon } from '../../core/ui/icons/chevron-left';
 import { chevronRightIcon } from '../../core/ui/icons/chevron-right';
 import { SegmentedControl, SegmentOption } from '../../core/ui/segmented-control';
 import { AppointmentResponse } from '../../types/api';
-import { AdminEventsService } from './admin-events.service';
 import { AppointmentActions } from './appointment-actions';
 import {
   CalendarRow,
@@ -172,16 +169,10 @@ export class AdminCalendarTab {
   });
 
   constructor() {
-    this.shopClock.watch(inject(DestroyRef));
-    // A booking changed somewhere (a customer booked, another tab approved): refresh what is shown.
-    inject(AdminEventsService)
-      .appointmentChanges.pipe(
-        throttleTime(300, asyncScheduler, { leading: true, trailing: true }),
-        takeUntilDestroyed(),
-      )
-      .subscribe(() => this.store.refreshWhenIdle());
-    // The owner approved, denied or cancelled a booking from the panel.
-    this.actions.changed.pipe(takeUntilDestroyed()).subscribe(() => this.store.refresh());
+    const destroyRef = inject(DestroyRef);
+    this.shopClock.watch(destroyRef);
+    // Loads the range, and catches up on bookings changed while the section was closed.
+    this.store.show(destroyRef);
   }
 
   protected select(appointment: AppointmentResponse): void {
