@@ -1,5 +1,6 @@
 import {
   ApplicationConfig,
+  DOCUMENT,
   ErrorHandler,
   inject,
   provideAppInitializer,
@@ -12,17 +13,24 @@ import {
   Router,
   provideRouter,
   withInMemoryScrolling,
+  withNavigationErrorHandler,
   withViewTransitions,
 } from '@angular/router';
 import { catchError, filter, firstValueFrom, map, of, retry, take, timeout } from 'rxjs';
 
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { isChunkLoadError, reloadForFreshChunks } from './core/chunk-load';
+import { FlashMessages } from './core/ui/flash-messages';
 import { AuthApi } from './core/api/auth-api';
 import { requestTimeoutInterceptor } from './core/http/request-timeout.interceptor';
 import { isServerRender } from './core/platform';
 import { telemetryRoute } from './core/telemetry/client-telemetry';
 import { TelemetryErrorHandler, TelemetryService } from './core/telemetry/telemetry.service';
 import { routes } from './app.routes';
+
+/** Banner when a page's code could not be loaded and a reload did not help (or is not allowed). */
+export const PAGE_LOAD_FAILED_MESSAGE =
+  'This page could not be loaded. Please check your connection and reload the page.';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -50,6 +58,15 @@ export const appConfig: ApplicationConfig = {
       withInMemoryScrolling({
         scrollPositionRestoration: 'enabled',
         anchorScrolling: 'enabled',
+      }),
+      // A lazy route whose chunk cannot be loaded (a deploy replaced it, or the network dropped)
+      // fails the navigation, and the link silently does nothing. Load the target URL afresh
+      // instead, once; if that is not possible, say so on the app-wide banner.
+      withNavigationErrorHandler((error) => {
+        if (!isChunkLoadError(error.error)) return;
+        const win = inject(DOCUMENT).defaultView;
+        if (win && reloadForFreshChunks(win, error.url)) return;
+        inject(FlashMessages).errorMessage.set(PAGE_LOAD_FAILED_MESSAGE);
       }),
     ),
 

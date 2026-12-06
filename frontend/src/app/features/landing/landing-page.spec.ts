@@ -1,4 +1,9 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import {
+  TestBed,
+  ComponentFixture,
+  DeferBlockBehavior,
+  DeferBlockState,
+} from '@angular/core/testing';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -39,6 +44,38 @@ describe('LandingPage before the shop hours are known', () => {
     const badge = openClosedBadge(pending.nativeElement);
     expect(badge).toBeTruthy();
     expect(badge?.classList).toContain('invisible');
+  });
+});
+
+describe('LandingPage when the sign-in chunk cannot be loaded', () => {
+  it('says so instead of leaving the Sign in button dead, and can be dismissed', async () => {
+    TestBed.configureTestingModule({
+      imports: [LandingPage],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: DashboardPrefetch, useValue: { prefetch: vi.fn() } },
+      ],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    const fixture = TestBed.createComponent(LandingPage);
+    fixture.componentInstance.showAdminLoginModal.set(true);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    // The auth modal's block is the page's last @defer.
+    const blocks = await fixture.getDeferBlocks();
+    await blocks.at(-1)!.render(DeferBlockState.Error);
+
+    const alert = root.querySelector<HTMLElement>('[role="alert"]');
+    expect(alert?.textContent).toContain('Sign-in could not be loaded.');
+    expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/');
+
+    alert?.querySelector<HTMLButtonElement>('button')?.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.showAdminLoginModal()).toBe(false);
+    expect(root.textContent).not.toContain('Sign-in could not be loaded.');
   });
 });
 
