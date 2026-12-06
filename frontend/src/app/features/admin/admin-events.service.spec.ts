@@ -72,6 +72,7 @@ describe('AdminEventsService', () => {
   afterEach(() => {
     service.close();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('opens a same-origin cookie-authenticated stream once', () => {
@@ -240,6 +241,73 @@ describe('AdminEventsService', () => {
       expect(source().close).toHaveBeenCalled();
       expect(factory).toHaveBeenCalledTimes(1);
       expect(service.connected()).toBe(false);
+    });
+
+    describe('after an eviction', () => {
+      let visibility: DocumentVisibilityState;
+
+      beforeEach(() => {
+        visibility = 'hidden';
+        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+        service.connect();
+        source().open();
+        source().emit('evicted', 'connection-limit');
+      });
+
+      const showTab = (state: DocumentVisibilityState) => {
+        visibility = state;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+
+      it('reports that the tab is no longer live', () => {
+        expect(service.evicted()).toBe(true);
+        expect(service.connected()).toBe(false);
+      });
+
+      it('takes the stream back on resume() and catches up on what it missed', () => {
+        const changes = vi.fn();
+        service.appointmentChanges.subscribe(changes);
+
+        service.resume();
+        expect(service.evicted()).toBe(false);
+        expect(factory).toHaveBeenCalledTimes(2);
+
+        source(1).open();
+        expect(service.connected()).toBe(true);
+        expect(changes).toHaveBeenCalledTimes(1);
+      });
+
+      it('resumes by itself when the owner comes back to the tab', () => {
+        showTab('visible');
+
+        expect(service.evicted()).toBe(false);
+        expect(factory).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not reconnect while the tab stays hidden', () => {
+        showTab('hidden');
+        vi.advanceTimersByTime(60_000);
+
+        expect(service.evicted()).toBe(true);
+        expect(factory).toHaveBeenCalledTimes(1);
+      });
+
+      it('forgets the eviction once closed, so returning to the tab reconnects nothing', () => {
+        service.close();
+        expect(service.evicted()).toBe(false);
+
+        showTab('visible');
+        expect(factory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not reconnect a stream that was not evicted when the tab becomes visible', () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      service.connect();
+      source().open();
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(factory).toHaveBeenCalledTimes(1);
     });
 
     it('stops reconnecting when the session ends (logout)', () => {

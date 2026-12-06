@@ -69,6 +69,13 @@ export class AdminDashboard {
     return current === path || current.startsWith(`${path}/`);
   }
 
+  /** This tab's live stream was replaced by a newer one (see AdminEventsService). */
+  protected readonly liveUpdatesEvicted = this.adminEvents.evicted;
+
+  protected resumeLiveUpdates(): void {
+    this.adminEvents.resume();
+  }
+
   protected readonly errorMessage = this.flash.errorMessage;
   protected readonly successMessage = this.flash.successMessage;
 

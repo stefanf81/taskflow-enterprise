@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subject, merge } from 'rxjs';
 import { appointmentEventSchema } from '@taskflow/schemas';
@@ -26,6 +26,12 @@ const RECONNECT_MAX_MS = 30_000;
  * service is destroyed, the session ends (logout / 401 elsewhere), or the server
  * sends `evicted` (this stream was replaced because the admin opened too many tabs).
  *
+ * An evicted tab does not reconnect by itself, or two tabs would keep evicting each other. It
+ * sets `evicted` (the dashboard shows a notice with a Reconnect button, `resume()`) and resumes
+ * on its own when the owner comes back to it (the tab becomes visible again): the tab being
+ * looked at is the one that should get the live updates, and a hidden one cannot take the
+ * stream back, so there is no loop.
+ *
  * Events can be missed while there is no stream, so `appointmentChanges` also emits a
  * "reload everything" tick on every open but the first (that one is skipped: `AppointmentStore`'s
  * reactive mount load is already in flight), and once per failed attempt (which doubles as a
@@ -47,6 +53,8 @@ export class AdminEventsService {
   private wanted = false;
 
   readonly connected = signal(false);
+  /** The server replaced this tab's stream (too many tabs) and it is not reconnecting. */
+  readonly evicted = signal(false);
   /** Emits when the appointment list should be refetched (an event, or a catch-up after reconnect). */
   readonly appointmentChanges: Observable<void> = this.appointmentChangesSubject.asObservable();
 
@@ -56,6 +64,15 @@ export class AdminEventsService {
     merge(this.sessionEvents.sessionEnded, this.sessionEvents.unauthorized)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.close());
+
+    const document = inject(DOCUMENT);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && this.evicted()) this.resume();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    this.destroyRef.onDestroy(() =>
+      document.removeEventListener('visibilitychange', onVisibilityChange),
+    );
   }
 
   connect(): void {
@@ -64,8 +81,19 @@ export class AdminEventsService {
     this.open();
   }
 
+  /**
+   * Takes the stream back after an eviction. Opening it evicts the admin's oldest other stream,
+   * and its first open catches up on what this tab missed.
+   */
+  resume(): void {
+    if (!this.evicted()) return;
+    this.evicted.set(false);
+    this.connect();
+  }
+
   close(): void {
     this.wanted = false;
+    this.evicted.set(false);
     this.reconnectAttempts = 0;
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -109,10 +137,12 @@ export class AdminEventsService {
       source.addEventListener(eventName, (event) => this.handleAppointmentEvent(event));
     }
     // The server replaced this stream (another tab of the same admin hit the connection limit).
-    // Stop for good: the browser would otherwise reconnect after the close and evict the other
-    // tab in turn, looping forever.
+    // Stop: the browser would otherwise reconnect after the close and evict the other tab in
+    // turn, looping forever. Only the owner (resume(), or coming back to this tab) restarts it.
     source.addEventListener('evicted', () => {
-      if (this.source === source) this.close();
+      if (this.source !== source) return;
+      this.close();
+      this.evicted.set(true);
     });
   }
 

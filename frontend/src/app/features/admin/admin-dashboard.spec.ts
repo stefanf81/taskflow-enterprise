@@ -163,6 +163,21 @@ describe('AdminDashboard shell', () => {
     }
   });
 
+  it('says when live updates are paused and reconnects on request', () => {
+    const adminEvents = TestBed.inject(AdminEventsService);
+    const resume = vi.spyOn(adminEvents, 'resume');
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.live-updates-paused')).toBeNull();
+
+    adminEvents.evicted.set(true);
+    fixture.detectChanges();
+    const notice = root.querySelector<HTMLElement>('.live-updates-paused');
+    expect(notice?.textContent).toContain('Live updates are paused');
+
+    notice?.querySelector<HTMLButtonElement>('button')?.click();
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the live stream when the dashboard is destroyed', () => {
     const adminEvents = TestBed.inject(AdminEventsService);
     const close = vi.spyOn(adminEvents, 'close');
