@@ -16,9 +16,10 @@ import {
   withNavigationErrorHandler,
   withViewTransitions,
 } from '@angular/router';
-import { catchError, filter, firstValueFrom, map, of, retry, take, timeout } from 'rxjs';
+import { filter, firstValueFrom, map, take } from 'rxjs';
 
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { prefetchCsrfToken } from './core/auth/csrf-prefetch';
 import { isChunkLoadError, reloadForFreshChunks } from './core/chunk-load';
 import { FlashMessages } from './core/ui/flash-messages';
 import { AuthApi } from './core/api/auth-api';
@@ -78,13 +79,7 @@ export const appConfig: ApplicationConfig = {
         headerName: 'X-XSRF-TOKEN',
       }),
     ),
-    // Protected mutations need the readable double-submit cookie before Angular
-    // attaches X-XSRF-TOKEN. The fetch is started but NOT awaited: blocking
-    // bootstrap on it held first render for up to the timeout on slow networks
-    // for no benefit — Angular reads the cookie when the first mutation is sent.
-    // Failures are retried (twice, with a short pause) so one slow/failed boot request
-    // does not leave the session without a CSRF cookie; AuthState.logout() additionally
-    // refetches the token itself when the server answers 403.
+    // Telemetry, and the CSRF cookie for a browser that holds a session (prefetchCsrfToken).
     // Not while prerendering: there is no backend at build time.
     provideAppInitializer(() => {
       if (isServerRender()) return;
@@ -103,14 +98,7 @@ export const appConfig: ApplicationConfig = {
           ),
         ),
       );
-      inject(AuthApi)
-        .fetchCsrfToken()
-        .pipe(
-          timeout(5000),
-          retry({ count: 2, delay: 1500 }),
-          catchError(() => of(void 0)),
-        )
-        .subscribe();
+      prefetchCsrfToken(inject(AuthApi));
     }),
   ],
 };
