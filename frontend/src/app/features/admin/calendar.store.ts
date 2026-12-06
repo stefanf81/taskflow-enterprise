@@ -130,6 +130,9 @@ export class CalendarStore {
         this.appointments.set([]);
         this.loadError.set(null);
         this.isLoading.set(false);
+        // The next admin starts where a fresh page would: today's day view, following today.
+        this.view.set('day');
+        this.goToToday();
       });
 
     // A booking changed somewhere (a customer booked, another tab approved).

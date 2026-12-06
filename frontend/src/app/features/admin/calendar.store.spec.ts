@@ -343,6 +343,23 @@ describe('CalendarStore', () => {
     expect(store.appointments()).toEqual([]);
   });
 
+  it("starts the next admin on today's day view, following today", () => {
+    TestBed.tick();
+    only().flush(dashboard([]));
+    store.setView('week');
+    store.goTo('2026-12-15');
+    section.destroy();
+
+    TestBed.inject(SessionEvents).notifySessionEnded();
+    expect(store.view()).toBe('day');
+    expect(store.anchor()).toBe('2026-11-24');
+    // ...and it moves on at midnight again.
+    shopNow.set(new Date(2026, 10, 25, 0, 1));
+    expect(store.anchor()).toBe('2026-11-25');
+    TestBed.tick();
+    expect(requests()).toHaveLength(0);
+  });
+
   it('loads nothing for the next admin until the calendar is opened again', () => {
     TestBed.tick();
     only().flush(dashboard([item(1)]));

@@ -350,6 +350,19 @@ describe('AdminCalendarTab', () => {
       expect(panel()).toBeNull();
     });
 
+    it('does not open again by itself when its booking is back on screen', async () => {
+      chip('Customer 2').click();
+      fixture.detectChanges();
+      (el().querySelector('button[aria-label="Next day"]') as HTMLButtonElement).click();
+      await answer([]);
+      expect(panel()).toBeNull();
+
+      (el().querySelector('button[aria-label="Previous day"]') as HTMLButtonElement).click();
+      await answer([item(2, 'Sara', '2026-11-24', '10:30')]);
+      expect(chip('Customer 2')).toBeDefined();
+      expect(panel()).toBeNull();
+    });
+
     describe('keyboard focus', () => {
       const closeButton = () =>
         Array.from(panel()?.querySelectorAll('button') ?? []).find(

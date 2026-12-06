@@ -193,13 +193,18 @@ export class AdminCalendarTab {
     this.store.show(destroyRef);
 
     // The panel closes by its Close button, or when its booking leaves the calendar (denied,
-    // cancelled, filtered out). Either way the control that had focus is gone: give focus back to
-    // the booking that opened it, or to the calendar's heading when that booking is gone too.
+    // cancelled, filtered out, another day shown). Either way the control that had focus is gone:
+    // give focus back to the booking that opened it, or to the calendar's heading when that
+    // booking is gone too. The booking is forgotten as well, or its panel would open again by
+    // itself once it is back on screen (the owner returns to that day).
     let panelWasOpen = false;
     effect(() => {
       const open = this.selected() !== null;
       untracked(() => {
-        if (panelWasOpen && !open) this.afterRender(() => this.restoreFocus());
+        if (panelWasOpen && !open) {
+          this.selectedId.set(null);
+          this.afterRender(() => this.restoreFocus());
+        }
         panelWasOpen = open;
       });
     });
