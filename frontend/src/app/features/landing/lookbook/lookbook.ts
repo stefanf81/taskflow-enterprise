@@ -5,12 +5,24 @@ import { sparklesIcon } from '../../../core/ui/icons/sparkles';
 import { windIcon } from '../../../core/ui/icons/wind';
 import { Icon } from '../../../core/ui/icon';
 
+/** The catalog service a lookbook card books. */
+export interface LookbookStyle {
+  serviceId: number;
+  serviceName: string;
+  category: string;
+}
+
 /**
  * Standalone Lookbook Showcase component.
  *
  * Displays signature style cards that users can click to auto-select
  * a treatment package. This component is designed for @defer lazy-loading
  * since it sits below the hero section and is non-critical for FCP.
+ *
+ * Each card names the catalog service it books by the id and name the seed migration
+ * (V5__create_service_catalog.sql) gave it. The owner can rename or replace services, so the
+ * wizard matches the id first, then the name in any case, and otherwise offers the card's
+ * category (`BookingStore.selectLookbookStyle`).
  */
 @Component({
   selector: 'app-lookbook',
@@ -33,7 +45,7 @@ import { Icon } from '../../../core/ui/icon';
         <!-- Style 1 -->
         <button
           type="button"
-          (click)="selectStyle('Classic Haircut', 'hair')"
+          (click)="selectStyle(1, 'Classic Haircut', 'hair')"
           class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.scissors" /></span>
@@ -54,7 +66,7 @@ import { Icon } from '../../../core/ui/icon';
         <!-- Style 2 -->
         <button
           type="button"
-          (click)="selectStyle('Modern Skin Fade', 'hair')"
+          (click)="selectStyle(2, 'Modern Skin Fade', 'hair')"
           class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.wind" /></span>
@@ -75,7 +87,7 @@ import { Icon } from '../../../core/ui/icon';
         <!-- Style 3 -->
         <button
           type="button"
-          (click)="selectStyle('Beard Trim & Shave', 'beard')"
+          (click)="selectStyle(3, 'Beard Trim & Shave', 'beard')"
           class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.sparkles" /></span>
@@ -96,7 +108,7 @@ import { Icon } from '../../../core/ui/icon';
         <!-- Style 4 -->
         <button
           type="button"
-          (click)="selectStyle('The Executive Package', 'combo')"
+          (click)="selectStyle(5, 'The Executive Package', 'combo')"
           class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.crown" /></span>
@@ -125,9 +137,9 @@ export class LookbookComponent {
     wind: windIcon,
   };
   /** Emitted when a user clicks a lookbook style card. */
-  readonly styleSelected = output<{ serviceName: string; category: string }>();
+  readonly styleSelected = output<LookbookStyle>();
 
-  protected selectStyle(serviceName: string, category: string): void {
-    this.styleSelected.emit({ serviceName, category });
+  protected selectStyle(serviceId: number, serviceName: string, category: string): void {
+    this.styleSelected.emit({ serviceId, serviceName, category });
   }
 }

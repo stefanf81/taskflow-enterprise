@@ -10,6 +10,7 @@ import { AuthState } from '../../core/auth/auth.state';
 import { NETWORK_ERROR_MESSAGE } from '../../core/api/extract-api-error';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { LookbookSelectionBus } from './lookbook-selection';
+import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
 
 /** A bookable (non-Sunday, within 90 days, never today) date for tests that run on the real clock. */
@@ -246,6 +247,63 @@ describe('BookingStore', () => {
     expect(store.selectedCategory()).toBe('hair');
     expect(store.activeStep()).toBe(2);
     expect(flash().successMessage()).toContain('Lookbook Style selected');
+  });
+
+  describe('a catalog the owner has edited', () => {
+    /** Answers a fresh catalog request with `services`. */
+    const reloadCatalog = async (services: ServiceItem[]) => {
+      TestBed.inject(ServiceCatalogStore).loadServices();
+      TestBed.tick();
+      httpMock.expectOne((req) => req.url.includes('/api/v1/catalog')).flush(services);
+      await fixture.whenStable();
+    };
+
+    it('finds a renamed lookbook service by its id', () => {
+      store.selectLookbookStyle('Classic Haircut', 'hair', 2);
+      expect(store.bookingService()).toBe('Modern Skin Fade');
+      expect(store.activeStep()).toBe(2);
+      expect(flash().successMessage()).toContain('Modern Skin Fade');
+    });
+
+    it('finds a lookbook service by name in any case when its id is gone', () => {
+      store.selectLookbookStyle('beard trim & shave', 'beard', 99);
+      expect(store.bookingService()).toBe('Beard Trim & Shave');
+      expect(store.selectedCategory()).toBe('beard');
+    });
+
+    it("offers the card's category when the catalog has no such service", () => {
+      store.selectLookbookStyle('Bespoke Sculpt', 'beard', 99);
+      expect(store.activeStep()).toBe(1);
+      expect(store.activeCategory()).toBe('beard');
+      expect(flash().errorMessage()).toContain('Bespoke Sculpt is not available');
+    });
+
+    it("shows the whole menu when the card's category is gone too", () => {
+      store.setServiceCategory('hair');
+      store.selectLookbookStyle('Kids Cut', 'kids', 99);
+      expect(store.activeCategory()).toBe('all');
+    });
+
+    it('builds the category tabs from the categories the catalog uses', async () => {
+      await reloadCatalog([
+        { ...mockServices[0]!, category: 'Hair' },
+        { ...mockServices[1]!, id: 7, name: 'Junior Cut', category: 'Kids' },
+      ]);
+
+      expect(store.categoryOptions().map((o) => o.label)).toEqual(['All', 'Hair', 'Kids']);
+      store.setServiceCategory('kids');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Junior Cut']);
+      store.setServiceCategory('hair');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Classic Haircut']);
+    });
+
+    it('falls back to All when the selected category leaves the catalog', async () => {
+      store.setServiceCategory('beard');
+      await reloadCatalog([mockServices[0]!]);
+
+      expect(store.activeCategory()).toBe('all');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Classic Haircut']);
+    });
   });
 
   it('applies a lookbook pick made through the bus after the wizard exists', () => {

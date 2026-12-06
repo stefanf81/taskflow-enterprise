@@ -70,7 +70,7 @@
            is prefetched on idle, so that first click does not wait for the network. This suits
            blocks that only react to clicks and keys; see the wizard below for one that cannot. -->
       @defer (on idle; on viewport; prefetch on idle; hydrate on interaction) {
-        <app-lookbook (styleSelected)="selectLookbookStyle($event.serviceName, $event.category)" />
+        <app-lookbook (styleSelected)="selectLookbookStyle($event)" />
       } @placeholder {
         <div class="h-64 mb-16"></div>
       }
