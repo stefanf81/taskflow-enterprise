@@ -2,7 +2,10 @@
 
    Every colour, radius, shadow and the font come from shared/theme/tokens.json, generated into
    tokens.generated.css as Tailwind theme variables (`--color-accent`, `--radius-md`,
-   `--shadow-ring`, …). Nothing here defines its own palette: change a colour in the JSON.
+   `--shadow-ring`, …). Nothing here defines its own palette: change a colour in the JSON. A
+   translucent shade is a `--shade-*` variable (tokens.json `shade`: a semantic colour at an
+   opacity, generated as a plain rgba()); pure white is `--color-fg-strong`, pure black
+   `--color-page`.
 
    The classes live in `@layer components`, so a Tailwind utility on the same element wins over
    them (`btn btn-submit py-2 px-6`). Before this layer existed they were unlayered and silently
@@ -38,14 +41,14 @@
   /* Card */
   .card {
     background-color: var(--color-surface);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--shade-line);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-ring);
     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   .card:hover {
-    border-color: rgba(255, 255, 255, 0.15);
+    border-color: var(--shade-line-strong);
     box-shadow: var(--shadow-raised);
   }
 
@@ -82,13 +85,13 @@
     position: relative;
     background-color: var(--color-accent);
     color: var(--color-on-accent);
-    box-shadow: 0 2px 4px rgba(197, 160, 89, 0.15);
+    box-shadow: 0 2px 4px var(--shade-accent-glow);
   }
 
   .btn-submit:hover:not(:disabled) {
     background-color: var(--color-accent-hover);
     transform: translateY(-1px);
-    box-shadow: 0 4px 10px rgba(197, 160, 89, 0.25);
+    box-shadow: 0 4px 10px var(--shade-accent-glow-strong);
   }
 
   /* The 1px lift moves the hit box off a pointer resting on the bottom edge: the button loses
@@ -110,13 +113,13 @@
   .btn-secondary {
     background-color: var(--color-surface);
     color: var(--color-fg-muted);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--shade-line);
     box-shadow: var(--shadow-sm);
   }
 
   .btn-secondary:hover:not(:disabled) {
-    background-color: rgba(255, 255, 255, 0.05);
-    border-color: rgba(0, 0, 0, 0.15);
+    background-color: var(--shade-wash);
+    border-color: var(--shade-press);
     color: var(--color-fg);
   }
 
@@ -128,14 +131,14 @@
 
   /* Destructive actions: cancel, deny, sign out. */
   .btn-danger {
-    background-color: color-mix(in oklab, var(--color-danger) 10%, transparent);
+    background-color: var(--shade-danger-wash);
     color: var(--color-danger);
-    border: 1px solid color-mix(in oklab, var(--color-danger) 20%, transparent);
+    border: 1px solid var(--shade-danger-line);
   }
 
   .btn-danger:hover:not(:disabled) {
     background-color: var(--color-danger-strong);
-    color: #ffffff;
+    color: var(--color-fg-strong);
   }
 
   .btn-danger:disabled {
@@ -191,7 +194,7 @@
   .status-badge.alarm {
     border-color: var(--color-danger-strong);
     background-color: var(--color-danger-strong);
-    color: #ffffff;
+    color: var(--color-fg-strong);
   }
 
   /* <app-alert> */
@@ -213,8 +216,8 @@
     width: 2.25rem;
     height: 2.25rem;
     border-radius: var(--radius-md);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--shade-line);
+    background-color: var(--shade-wash);
     color: var(--color-fg-muted);
     display: inline-flex;
     align-items: center;
@@ -225,8 +228,8 @@
 
   .action-btn.btn-delete:hover:not(:disabled) {
     color: var(--color-danger);
-    border-color: rgba(248, 113, 113, 0.4);
-    background-color: rgba(248, 113, 113, 0.1);
+    border-color: var(--shade-danger-line-strong);
+    background-color: var(--shade-danger-wash);
   }
 
   .action-btn:disabled {
@@ -240,7 +243,7 @@
     font-size: 0.9rem;
     line-height: 1.25rem;
     padding: 0.65rem 0.85rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--shade-line);
     border-radius: var(--radius-md);
     color: var(--color-fg);
     background-color: var(--color-surface);
@@ -251,7 +254,7 @@
   .form-control:focus {
     border-color: var(--color-accent);
     background-color: var(--color-surface);
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+    box-shadow: 0 0 0 2px var(--shade-focus);
   }
 
   .search-input {
@@ -260,7 +263,7 @@
     font-size: 0.9rem;
     line-height: 1.25rem;
     padding: 0.65rem 1rem 0.65rem 2.5rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--shade-line);
     border-radius: var(--radius-md);
     background-color: var(--color-surface);
     color: var(--color-fg);
@@ -271,7 +274,7 @@
   .search-input:focus {
     background-color: var(--color-surface);
     border-color: var(--color-accent);
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
+    box-shadow: 0 0 0 2px var(--shade-focus);
   }
 
   /* Modal */
@@ -281,7 +284,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background-color: rgba(0, 0, 0, 0.8);
+    background-color: var(--shade-scrim);
     backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
@@ -296,8 +299,8 @@
     max-height: calc(100dvh - 2rem);
     overflow-y: auto;
     background-color: var(--color-surface);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    border: 1px solid var(--shade-line);
+    box-shadow: 0 25px 50px -12px var(--shade-drop);
   }
 
   .modal-card > .modal-close {
@@ -307,8 +310,8 @@
     width: 2.25rem;
     height: 2.25rem;
     border-radius: var(--radius-md);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--shade-line);
+    background-color: var(--shade-wash);
     color: var(--color-fg-muted);
     display: inline-flex;
     align-items: center;
@@ -345,7 +348,7 @@
   /* Booking wizard: date chips and time slots. One self-contained component per element (no
      .card/.btn underneath), so the states below need no !important. */
   .slot-picker-btn {
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--shade-wash);
     border-radius: var(--radius-md);
     background-color: var(--color-page);
     color: var(--color-fg-muted);
@@ -363,7 +366,7 @@
     background: var(--color-accent);
     color: var(--color-on-accent);
     border-color: var(--color-accent);
-    box-shadow: 0 0 15px rgba(255, 255, 255, 0.15);
+    box-shadow: 0 0 15px var(--shade-line-strong);
   }
 
   .slot-picker-btn:disabled {
@@ -415,7 +418,7 @@
     font-size: 1.35rem;
     font-weight: 900;
     margin: 0.15rem 0;
-    color: #ffffff;
+    color: var(--color-fg-strong);
   }
 
   .date-chip-month {
@@ -457,7 +460,7 @@
     z-index: -1;
     pointer-events: none;
     background-image:
-      linear-gradient(to bottom, rgba(0, 0, 0, 0.9), rgba(9, 13, 22, 0.94)),
+      linear-gradient(to bottom, var(--shade-backdrop-top), var(--shade-backdrop-bottom)),
       url('../assets/barber-bg.jpg');
     background-size: cover;
     background-position: center;

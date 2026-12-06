@@ -20,7 +20,8 @@
 
 @import './theme/tokens.generated.css';
 
-/* Accessibility override (not part of the palette source). */
+/* Accessibility override: Tailwind's zinc-500 fails AA on the dark surfaces, so it is the
+   palette's muted text colour (`fg-subtle`, checked by theme-contrast.mjs) instead. */
 @theme {
-  --color-zinc-500: #8a8a93;
+  --color-zinc-500: var(--color-fg-subtle);
 }

@@ -46,7 +46,7 @@ export interface LookbookStyle {
         <button
           type="button"
           (click)="selectStyle(1, 'Classic Haircut', 'hair')"
-          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
+          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_var(--shade-accent-glow-card)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.scissors" /></span>
           <span
@@ -67,7 +67,7 @@ export interface LookbookStyle {
         <button
           type="button"
           (click)="selectStyle(2, 'Modern Skin Fade', 'hair')"
-          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
+          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_var(--shade-accent-glow-card)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.wind" /></span>
           <span
@@ -88,7 +88,7 @@ export interface LookbookStyle {
         <button
           type="button"
           (click)="selectStyle(3, 'Beard Trim & Shave', 'beard')"
-          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
+          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_var(--shade-accent-glow-card)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.sparkles" /></span>
           <span
@@ -109,7 +109,7 @@ export interface LookbookStyle {
         <button
           type="button"
           (click)="selectStyle(5, 'The Executive Package', 'combo')"
-          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_rgba(197,160,89,0.2)] cursor-pointer text-center transition-all duration-300"
+          class="group shrink-0 w-[78%] snap-center sm:w-full p-6 rounded-2xl border border-white/5 bg-zinc-900/50 hover:bg-accent/10 hover:border-accent/30 hover:shadow-[0_0_15px_var(--shade-accent-glow-card)] cursor-pointer text-center transition-all duration-300"
         >
           <span class="text-3xl block mb-3"><app-icon [icon]="icons.crown" /></span>
           <span

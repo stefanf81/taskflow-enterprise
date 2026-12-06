@@ -4,6 +4,7 @@
  */
 @theme {
   --color-page: #000000;
+  --color-backdrop: #090d16;
   --color-surface: #09090b;
   --color-raised: #18181b;
   --color-border: #27272a;
@@ -34,4 +35,21 @@
   --shadow-glow: 0 0 20px rgba(197, 160, 89, 0.15);
   --font-sans:
     'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+:root {
+  --shade-line: rgba(255, 255, 255, 0.1);
+  --shade-line-strong: rgba(255, 255, 255, 0.15);
+  --shade-wash: rgba(255, 255, 255, 0.05);
+  --shade-focus: rgba(255, 255, 255, 0.2);
+  --shade-press: rgba(0, 0, 0, 0.15);
+  --shade-scrim: rgba(0, 0, 0, 0.8);
+  --shade-drop: rgba(0, 0, 0, 0.5);
+  --shade-accent-glow: rgba(197, 160, 89, 0.15);
+  --shade-accent-glow-card: rgba(197, 160, 89, 0.2);
+  --shade-accent-glow-strong: rgba(197, 160, 89, 0.25);
+  --shade-danger-wash: rgba(248, 113, 113, 0.1);
+  --shade-danger-line: rgba(248, 113, 113, 0.2);
+  --shade-danger-line-strong: rgba(248, 113, 113, 0.4);
+  --shade-backdrop-top: rgba(0, 0, 0, 0.9);
+  --shade-backdrop-bottom: rgba(9, 13, 22, 0.94);
 }
