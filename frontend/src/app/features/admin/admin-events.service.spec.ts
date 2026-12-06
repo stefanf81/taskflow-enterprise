@@ -1,4 +1,7 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { describe, beforeEach, afterEach, expect, it, vi } from 'vitest';
 import {
   AdminEventsService,
@@ -6,6 +9,8 @@ import {
   EventSourceFactory,
   OWN_ECHO_WINDOW_MS,
 } from './admin-events.service';
+import { authInterceptor } from '../../core/auth/auth.interceptor';
+import { AuthState, SESSION_EXPIRED_MESSAGE } from '../../core/auth/auth.state';
 import { SessionEvents } from '../../core/session-events';
 
 class FakeEventSource {
@@ -54,6 +59,10 @@ describe('AdminEventsService', () => {
   let service: AdminEventsService;
   let sources: FakeEventSource[];
   let factory: ReturnType<typeof vi.fn<EventSourceFactory>>;
+  let httpTesting: HttpTestingController;
+  /** The session checks sent so far (and not yet answered). */
+  const sessionChecks = () =>
+    httpTesting.match((req) => req.method === 'HEAD' && req.url === '/api/v1/auth/me');
   const source = (index = 0): FakeEventSource => sources[index] as FakeEventSource;
 
   beforeEach(() => {
@@ -65,8 +74,14 @@ describe('AdminEventsService', () => {
       return next as unknown as EventSource;
     });
     TestBed.configureTestingModule({
-      providers: [{ provide: EVENT_SOURCE_FACTORY, useValue: factory }],
+      providers: [
+        { provide: EVENT_SOURCE_FACTORY, useValue: factory },
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+      ],
     });
+    httpTesting = TestBed.inject(HttpTestingController);
     service = TestBed.inject(AdminEventsService);
   });
 
@@ -293,14 +308,72 @@ describe('AdminEventsService', () => {
       expect(service.connected()).toBe(false);
     });
 
-    it('refreshes the list at each failed attempt so an expired session surfaces as a 401', () => {
+    it('asks for a reload and checks the session at each failed attempt', () => {
       const reload = vi.fn();
       service.appointmentChanges.subscribe(reload);
       service.connect();
+      source().open();
 
       source().failPermanently();
-
       expect(reload).toHaveBeenCalledTimes(1);
+      const [check] = sessionChecks();
+      expect(check?.request.method).toBe('HEAD');
+      // A failure that says nothing about the session (offline, 5xx) is dropped.
+      check?.flush(null, { status: 502, statusText: 'Bad Gateway' });
+
+      vi.advanceTimersByTime(1_000);
+      source(1).failPermanently();
+      expect(sessionChecks()).toHaveLength(1);
+    });
+
+    it('checks the session on neither an open nor a transient drop', () => {
+      service.connect();
+      source().open();
+      source().dropTransiently();
+      source().open();
+
+      expect(sessionChecks()).toHaveLength(0);
+    });
+
+    describe('once the access cookie has expired', () => {
+      let authState: AuthState;
+
+      beforeEach(() => {
+        document.cookie = 'taskflow_session=1; path=/';
+        vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+        authState = TestBed.inject(AuthState);
+        authState.applyRole('ROLE_ADMIN', 'admin');
+        service.connect();
+      });
+
+      afterEach(() => {
+        document.cookie = 'taskflow_session=; max-age=0; path=/';
+      });
+
+      it('renews the session, wherever the owner is on the dashboard', () => {
+        source().failPermanently();
+        sessionChecks()[0]?.flush(null, { status: 401, statusText: 'Unauthorized' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        sessionChecks()[0]?.flush(null);
+
+        expect(authState.isLoggedIn()).toBe(true);
+        vi.advanceTimersByTime(1_000);
+        expect(sources).toHaveLength(2);
+      });
+
+      it('ends a session the server rejected, and stops reconnecting', () => {
+        source().failPermanently();
+        sessionChecks()[0]?.flush(null, { status: 401, statusText: 'Unauthorized' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush(null, { status: 401, statusText: 'Unauthorized' });
+
+        expect(authState.sessionNotice()).toBe(SESSION_EXPIRED_MESSAGE);
+        vi.advanceTimersByTime(60_000);
+        expect(sources).toHaveLength(1);
+      });
     });
 
     it('stops reconnecting once closed', () => {

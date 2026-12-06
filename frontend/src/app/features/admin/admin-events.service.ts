@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { DOCUMENT, DestroyRef, Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subject, merge } from 'rxjs';
@@ -36,14 +37,19 @@ export const OWN_ECHO_WINDOW_MS = 10_000;
  *
  * Events can be missed while there is no stream, so `appointmentChanges` also emits a
  * "reload everything" tick on every open but the first (that one is skipped: the views load
- * reactively when they mount), and once per failed attempt (which doubles as a
- * cheap session probe: if the cookie expired, the HTTP reload gets a 401 and the normal
- * session-expiry flow takes over).
+ * reactively when they mount), and once per failed attempt.
+ *
+ * An `EventSource` cannot renew the session: once the access cookie expires, every reconnect is
+ * refused. So each failed attempt also checks the session with a protected request
+ * ({@link checkSession}), which the auth interceptor renews on a 401, or ends with the usual
+ * "session expired" flow once the server rejects the session. This must not depend on a view
+ * reloading on the tick: the appointment list only loads while it is on screen.
  */
 @Injectable({ providedIn: 'root' })
 export class AdminEventsService {
   private readonly eventSourceFactory = inject(EVENT_SOURCE_FACTORY);
   private readonly sessionEvents = inject(SessionEvents);
+  private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly appointmentChangesSubject = new Subject<void>();
   private source: EventSource | null = null;
@@ -195,8 +201,19 @@ export class AdminEventsService {
       this.reconnectTimer = null;
       if (this.wanted) this.open();
     }, delay);
-    // Keep the list fresh (and probe the session) while the stream is down.
+    // Keep the views fresh while the stream is down, and keep the session alive (see above).
     this.appointmentChangesSubject.next();
+    this.checkSession();
+  }
+
+  /**
+   * `HEAD /auth/me`, deliberately NOT a `PUBLIC_REQUEST`: its 401 goes through the auth
+   * interceptor like any protected call (renewal, or the "session expired" flow). Other failures
+   * (offline, 5xx) say nothing about the session and are dropped. Not in `AuthApi`, which is in
+   * every guest page's bundle; this service is only in the admin chunk.
+   */
+  private checkSession(): void {
+    this.http.head('/api/v1/auth/me').subscribe({ error: () => undefined });
   }
 
   private handleAppointmentEvent(event: Event): void {
