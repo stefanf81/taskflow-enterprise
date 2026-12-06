@@ -1,6 +1,6 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { Component, inject } from '@angular/core';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { Component, DestroyRef, inject } from '@angular/core';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { AppointmentStore } from './appointment.store';
@@ -9,9 +9,14 @@ import { AppointmentsApi } from '../../core/api/appointments-api';
 import { AuthApi } from '../../core/api/auth-api';
 import { AuthState } from '../../core/auth/auth.state';
 
+/** Stands in for the appointments section: the list is on screen while it is mounted. */
 @Component({ template: '' })
 class TestHost {
   readonly store = inject(AppointmentStore);
+
+  constructor() {
+    this.store.show(inject(DestroyRef));
+  }
 }
 
 describe('AppointmentStore', () => {
@@ -454,6 +459,73 @@ describe('AppointmentStore', () => {
       expect(store.appointments()).toEqual([]);
       httpMock.expectOne(() => true).flush(mockDashboard);
       await settle();
+    });
+  });
+
+  describe('only while the appointments section is on screen', () => {
+    const listRequests = () =>
+      httpMock.match((r) => r.url.includes('/api/v1/appointments') && r.method === 'GET');
+    /** Runs the resource effects without the host fixture (it may have been destroyed). */
+    const settle = async () => {
+      TestBed.tick();
+      await Promise.resolve();
+      TestBed.tick();
+    };
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    beforeEach(async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      await settle();
+      httpMock.expectOne((r) => r.url.includes('/api/v1/appointments')).flush(mockDashboard);
+      await settle();
+    });
+
+    afterEach(() => {
+      // Back to jsdom's own (prototype) getter.
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    });
+
+    it('reloads at once for a change while the section is shown', async () => {
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(1);
+    });
+
+    it('loads nothing while the section is closed, then catches up once when it opens', async () => {
+      fixture.destroy();
+      store.changedElsewhere();
+      store.changedHere();
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+
+      TestBed.createComponent(TestHost);
+      await settle();
+      const requests = listRequests();
+      expect(requests).toHaveLength(1);
+      requests[0]!.flush(mockDashboard);
+    });
+
+    it('does not reload when the section opens again and nothing changed', async () => {
+      fixture.destroy();
+      TestBed.createComponent(TestHost);
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+    });
+
+    it('waits while the tab is hidden and loads once when it is visible again', async () => {
+      setVisibility('hidden');
+      store.changedElsewhere();
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+
+      setVisibility('visible');
+      await settle();
+      expect(listRequests()).toHaveLength(1);
     });
   });
 

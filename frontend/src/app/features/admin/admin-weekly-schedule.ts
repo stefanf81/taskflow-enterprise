@@ -237,7 +237,7 @@ export class AdminWeeklySchedule {
     this.preview.set(null);
     this.confirmCancellation.set(false);
     // Cancelled bookings leave the owner's appointment list.
-    if (saved && preview.conflictCount > 0) this.appointmentStore.refresh();
+    if (saved && preview.conflictCount > 0) this.appointmentStore.changedHere();
   }
 
   protected reset(): void {

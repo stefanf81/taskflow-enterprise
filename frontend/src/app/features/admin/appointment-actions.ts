@@ -104,7 +104,7 @@ export class AppointmentActions {
   }
 
   private reload(): void {
-    this.store.refresh();
+    this.store.changedHere();
     this.changedSubject.next();
   }
 

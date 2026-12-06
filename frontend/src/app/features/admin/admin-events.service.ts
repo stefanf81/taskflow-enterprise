@@ -35,8 +35,8 @@ export const OWN_ECHO_WINDOW_MS = 10_000;
  * stream back, so there is no loop.
  *
  * Events can be missed while there is no stream, so `appointmentChanges` also emits a
- * "reload everything" tick on every open but the first (that one is skipped: `AppointmentStore`'s
- * reactive mount load is already in flight), and once per failed attempt (which doubles as a
+ * "reload everything" tick on every open but the first (that one is skipped: the views load
+ * reactively when they mount), and once per failed attempt (which doubles as a
  * cheap session probe: if the cookie expired, the HTTP reload gets a 401 and the normal
  * session-expiry flow takes over).
  */

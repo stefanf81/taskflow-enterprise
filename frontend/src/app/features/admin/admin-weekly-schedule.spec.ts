@@ -11,7 +11,7 @@ describe('AdminWeeklySchedule', () => {
   let fixture: ComponentFixture<AdminWeeklySchedule>;
   let httpMock: HttpTestingController;
   let store: BarberStore;
-  const refresh = vi.fn();
+  const changedHere = vi.fn();
 
   const element = () => fixture.nativeElement as HTMLElement;
   const button = (label: string) =>
@@ -26,13 +26,13 @@ describe('AdminWeeklySchedule', () => {
   };
 
   beforeEach(async () => {
-    refresh.mockReset();
+    changedHere.mockReset();
     TestBed.configureTestingModule({
       imports: [AdminWeeklySchedule],
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AppointmentStore, useValue: { refresh } },
+        { provide: AppointmentStore, useValue: { changedHere } },
       ],
     });
     httpMock = TestBed.inject(HttpTestingController);
@@ -123,7 +123,7 @@ describe('AdminWeeklySchedule', () => {
     await settle();
 
     expect(store.actionSuccessMessage()).toBe('Weekly schedule updated.');
-    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(changedHere).toHaveBeenCalledTimes(1);
     expect(store.schedule()?.revision).toBe('rev-2');
     // The shop's hours changed: the public shop info is refetched.
     httpMock

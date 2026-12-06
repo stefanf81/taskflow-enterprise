@@ -1,4 +1,13 @@
-import { Injectable, signal, computed, inject, effect, untracked, DestroyRef } from '@angular/core';
+import {
+  DOCUMENT,
+  DestroyRef,
+  Injectable,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthState } from '../../core/auth/auth.state';
@@ -49,6 +58,11 @@ const EMPTY_DASHBOARD: AppointmentDashboardResponse = {
  *   the gap between them, and a cancelled request may still have run its queries.
  * - Reading `resource.value()` THROWS while the resource is in the error state, so
  *   every list the UI reads is derived from a safe view (`keepValueWhileLoading`).
+ * - The list and its stats are shown only by the appointments section, which calls
+ *   {@link show} while it is mounted. Nothing loads before it first opens (a deep link to the
+ *   calendar loads neither), and a change made while the section is closed or the tab hidden
+ *   is caught up with one load when it is back on screen, not one load per event
+ *   ({@link changedHere}, {@link changedElsewhere}).
  */
 @Injectable({ providedIn: 'root' })
 export class AppointmentStore {
@@ -56,6 +70,7 @@ export class AppointmentStore {
   private readonly sessionEvents = inject(SessionEvents);
   private readonly authState = inject(AuthState);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly document = inject(DOCUMENT);
 
   // Pagination & Filter States
   readonly currentPage = signal<number>(0);
@@ -73,11 +88,19 @@ export class AppointmentStore {
   /** A change arrived while a load was running: load once more when it settles. */
   private refreshPending = false;
 
+  /** Set the first time the appointments section opens in this session; nothing loads before. */
+  private readonly wanted = signal(false);
+  /** The appointments section is mounted (see {@link show}). */
+  private shown = false;
+  /** Something changed while the list was not on screen: load it again when it is. */
+  private stale = false;
+
   private readonly appointmentsResource = httpResource<AppointmentDashboardResponse>(
     () => {
       // The listing is admin-only on the backend: any other signed-in role would just
       // collect a 403 on every login and refresh.
       if (!this.authState.isLoggedIn() || this.authState.role() !== 'ROLE_ADMIN') return undefined;
+      if (!this.wanted()) return undefined;
       this.refreshTick();
       return this.appointmentsApi.dashboardUrl(
         this.selectedFilter(),
@@ -207,8 +230,59 @@ export class AppointmentStore {
     this.refresh();
   }
 
+  /**
+   * Called by the appointments section while it is mounted: loads the list the first time, and
+   * catches up on changes made while it was closed or while the tab was hidden.
+   */
+  show(owner: DestroyRef): void {
+    if (!this.wanted()) {
+      // The first load is coming anyway, with everything that happened so far.
+      this.wanted.set(true);
+      this.stale = false;
+    }
+    this.shown = true;
+    this.catchUp();
+    const onVisibilityChange = () => this.catchUp();
+    this.document.addEventListener('visibilitychange', onVisibilityChange);
+    owner.onDestroy(() => {
+      this.shown = false;
+      this.document.removeEventListener('visibilitychange', onVisibilityChange);
+    });
+  }
+
+  /**
+   * The owner changed bookings in this tab: reload now (restarting a load in flight, whose answer
+   * could predate the change) if the list is on screen, otherwise when it is next shown.
+   */
+  changedHere(): void {
+    if (this.onScreen()) this.refresh();
+    else this.stale = true;
+  }
+
+  /**
+   * Bookings changed elsewhere (the event stream): reload after the running load if the list is
+   * on screen (see {@link refreshWhenIdle}), otherwise once when it is next shown.
+   */
+  changedElsewhere(): void {
+    if (this.onScreen()) this.refreshWhenIdle();
+    else this.stale = true;
+  }
+
+  private onScreen(): boolean {
+    return this.shown && this.document.visibilityState !== 'hidden';
+  }
+
+  private catchUp(): void {
+    if (!this.stale || !this.onScreen()) return;
+    this.stale = false;
+    this.refreshWhenIdle();
+  }
+
   private resetSessionState(): void {
     this.refreshPending = false;
+    this.stale = false;
+    // The next admin loads the list when their appointments section opens.
+    if (!this.shown) this.wanted.set(false);
     this.cancelSearchDebounce();
     this.currentPage.set(0);
     this.selectedFilter.set('all');

@@ -88,7 +88,7 @@ export class AdminSchedulesTab {
     if (saved) {
       this.timeOffModel.set({ startDate: '', endDate: '', reason: '' });
       // The server may have cancelled conflicting bookings: refresh the appointment list.
-      this.appointmentStore.refresh();
+      this.appointmentStore.changedHere();
     }
   }
 

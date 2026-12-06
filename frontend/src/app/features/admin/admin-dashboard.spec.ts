@@ -140,13 +140,20 @@ describe('AdminDashboard shell', () => {
     expect(TestBed.inject(FlashMessages).errorMessage()).toContain('Could not sign out');
   });
 
+  it('loads no appointment list while another section is shown, not even on an SSE tick', () => {
+    TestBed.inject(AdminEventsService)['appointmentChangesSubject'].next();
+    TestBed.tick();
+
+    httpMock.expectNone((r) => r.url.includes('/api/v1/appointments') && r.method === 'GET');
+  });
+
   it('refetches the list on an SSE tick at once and coalesces a burst into one trailing refresh', () => {
     vi.useFakeTimers();
     try {
       const adminEvents = TestBed.inject(AdminEventsService);
       const store = TestBed.inject(AppointmentStore);
-      // SSE ticks never cancel a load in flight (see AppointmentStore.refreshWhenIdle).
-      const refresh = vi.spyOn(store, 'refreshWhenIdle');
+      // SSE ticks never cancel a load in flight (see AppointmentStore.changedElsewhere).
+      const refresh = vi.spyOn(store, 'changedElsewhere');
 
       adminEvents['appointmentChangesSubject'].next();
       expect(refresh).toHaveBeenCalledTimes(1);

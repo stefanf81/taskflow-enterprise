@@ -86,17 +86,18 @@ export class AdminDashboard {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((event) => this.currentPath.set(event.urlAfterRedirects.split(/[?#]/)[0] ?? ''));
-    // Every event, and every catch-up after the stream reconnects, refetches the list.
-    // store.refreshWhenIdle() lets a load already in flight finish and then loads once more, so a
-    // steady stream of events never keeps cancelling it. A burst (time off cancelling many
-    // bookings sends one event each) is coalesced: the first event refreshes at once, the rest
-    // of the burst in one trailing refresh per window.
+    // Every event, and every catch-up after the stream reconnects, reaches the list: at once while
+    // the appointments section is on screen (store.changedElsewhere() lets a load already in
+    // flight finish and then loads once more, so a steady stream of events never keeps cancelling
+    // it), otherwise once when the section is shown again or the tab becomes visible. A burst
+    // (time off cancelling many bookings sends one event each) is coalesced: the first event
+    // refreshes at once, the rest of the burst in one trailing refresh per window.
     this.adminEvents.appointmentChanges
       .pipe(
         throttleTime(REFRESH_THROTTLE_MS, asyncScheduler, { leading: true, trailing: true }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => this.store.refreshWhenIdle());
+      .subscribe(() => this.store.changedElsewhere());
     this.adminEvents.connect();
     this.destroyRef.onDestroy(() => this.adminEvents.close());
   }
