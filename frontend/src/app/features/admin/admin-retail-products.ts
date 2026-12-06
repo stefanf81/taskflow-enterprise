@@ -257,7 +257,8 @@ export class AdminRetailProducts {
       name: draft.name,
       sizeLabel: draft.sizeLabel.trim() || undefined,
       price: Number(draft.price),
-      sortOrder: Number(draft.sortOrder),
+      // Number('') is 0: a cleared field would move the product to the top instead of failing.
+      sortOrder: draft.sortOrder.trim() ? Number(draft.sortOrder) : Number.NaN,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the product details.');
