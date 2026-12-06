@@ -1,4 +1,4 @@
-import { Injectable, signal, inject, DestroyRef } from '@angular/core';
+import { DOCUMENT, Injectable, signal, inject, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import {
@@ -15,8 +15,16 @@ import {
 } from 'rxjs';
 import { LoginResponse } from '../../types/api';
 import { AuthApi } from '../api/auth-api';
+import { isServerRender } from '../platform';
 import { SessionEvents } from '../session-events';
 import { hasRenewableSession } from './session-hint';
+
+/** The channel the tabs of this browser announce their sign-ins and sign-outs on. */
+export const SESSION_CHANNEL = 'taskflow-session';
+
+/** What a tab announces on {@link SESSION_CHANNEL}. */
+export type SessionMessage =
+  { type: 'signed-out' } | { type: 'signed-in'; role: string; username: string };
 
 /** Notice shown (in the login modal) after a protected request found the session dead. */
 export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
@@ -74,8 +82,11 @@ export class AuthState {
   readonly loginPromptRequested = signal<boolean>(false);
   private bootstrapDone = signal<boolean>(false);
   private bootstrapVersion = 0;
+  private channel: BroadcastChannel | null = null;
 
   constructor() {
+    this.followOtherTabs();
+
     // A 401 on a protected request (raised by the auth interceptor) means the
     // session died server-side (expiry, revocation, key rotation). Drop the
     // in-memory session AND take the user somewhere sensible: back to the
@@ -198,6 +209,50 @@ export class AuthState {
     return renewal.result$;
   }
 
+  /**
+   * The cookies belong to the whole browser, the principal to each tab. A sign-out in another tab
+   * deletes the cookies under this one, and a sign-in there replaces them with another account's,
+   * while this tab kept showing the previous user's bookings and contact details until its next
+   * request. Every sign-in and sign-out is therefore announced on {@link SESSION_CHANNEL}, and a
+   * signed-in tab that hears of a different session drops its own: back to the landing page, and
+   * after a sign-in it restores the new principal the way a reload would. A guest tab stays as it
+   * is (a guest booking in progress is not cut off); its next guarded navigation finds the session.
+   * A page restored from the back/forward cache missed the messages sent while it was frozen, so it
+   * checks the session hint instead.
+   */
+  private followOtherTabs(): void {
+    if (isServerRender() || typeof BroadcastChannel !== 'function') return;
+    const channel = new BroadcastChannel(SESSION_CHANNEL);
+    this.channel = channel;
+    channel.onmessage = ({ data }: MessageEvent<SessionMessage>) => {
+      if (data?.type === 'signed-out') this.endedElsewhere();
+      else if (
+        data?.type === 'signed-in' &&
+        (data.role !== this.role() || data.username !== this.username()) &&
+        this.endedElsewhere()
+      ) {
+        this.bootstrap().subscribe({ error: () => undefined });
+      }
+    };
+    const win = inject(DOCUMENT).defaultView;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !hasRenewableSession()) this.endedElsewhere();
+    };
+    win?.addEventListener('pageshow', onPageShow);
+    this.destroyRef.onDestroy(() => {
+      channel.close();
+      win?.removeEventListener('pageshow', onPageShow);
+    });
+  }
+
+  /** Drops this tab's session because another tab replaced it; false when there was none. */
+  private endedElsewhere(): boolean {
+    if (!this.isLoggedIn()) return false;
+    this.clear();
+    void this.router.navigateByUrl('/');
+    return true;
+  }
+
   /** Records a successful login (or an explicit session restore). */
   applyRole(role: string, username = ''): void {
     // A newer login supersedes any bootstrap still in flight: its (possibly 401) answer
@@ -208,6 +263,7 @@ export class AuthState {
     this.bootstrapDone.set(true);
     this.sessionNotice.set(null);
     this.sessionEvents.notifySessionStarted();
+    this.channel?.postMessage({ type: 'signed-in', role, username } satisfies SessionMessage);
   }
 
   private setPrincipal(role: string, username: string): void {
@@ -249,7 +305,10 @@ export class AuthState {
           : throwError(() => err),
       ),
       catchError((err: unknown) => (statusOf(err) === 401 ? of(void 0) : throwError(() => err))),
-      tap(() => this.clear()),
+      tap(() => {
+        this.clear();
+        this.channel?.postMessage({ type: 'signed-out' } satisfies SessionMessage);
+      }),
     );
   }
 

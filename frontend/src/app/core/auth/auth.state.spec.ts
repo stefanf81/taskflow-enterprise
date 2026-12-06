@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { describe, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AuthState, SESSION_EXPIRED_MESSAGE } from './auth.state';
+import { AuthState, SESSION_CHANNEL, SESSION_EXPIRED_MESSAGE, SessionMessage } from './auth.state';
 import { authInterceptor } from './auth.interceptor';
 import { LoginResponse } from '../../types/api';
 import { AuthApi } from '../api/auth-api';
@@ -602,6 +602,140 @@ describe('AuthState (HTTP + interceptor)', () => {
 
       expect(unauthorizedCalls).toBe(1);
       httpTesting.expectNone('/api/v1/auth/refresh');
+    });
+  });
+  describe('other tabs of this browser', () => {
+    let otherTab: BroadcastChannel;
+    let announced: SessionMessage[];
+    /** Lets a message posted on the channel arrive (delivery is asynchronous). */
+    const delivered = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    beforeEach(() => {
+      otherTab = new BroadcastChannel(SESSION_CHANNEL);
+      announced = [];
+      otherTab.onmessage = ({ data }: MessageEvent<SessionMessage>) => announced.push(data);
+    });
+
+    afterEach(() => {
+      otherTab.close();
+      dropHint();
+    });
+
+    it('signs this tab out and goes home when another tab signs out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      navigate.mockClear();
+
+      otherTab.postMessage({ type: 'signed-out' } satisfies SessionMessage);
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(authState.username()).toBe('');
+      expect(sessionEndedCalls).toBe(1);
+      expect(navigate).toHaveBeenCalledWith('/');
+      // Signed out by the user, not expired: no notice and no login prompt.
+      expect(authState.sessionNotice()).toBeNull();
+      expect(authState.loginPromptRequested()).toBe(false);
+    });
+
+    it('drops the previous user and restores the new one when another tab signs in as someone else', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      setHint();
+
+      otherTab.postMessage({
+        type: 'signed-in',
+        role: 'ROLE_ADMIN',
+        username: 'admin',
+      } satisfies SessionMessage);
+      await delivered();
+
+      expect(sessionEndedCalls).toBe(1);
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).toHaveBeenCalledWith('/');
+      httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      expect(authState.role()).toBe('ROLE_ADMIN');
+      expect(authState.username()).toBe('admin');
+    });
+
+    it('keeps its session when another tab signs in as the same user', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+
+      otherTab.postMessage({
+        type: 'signed-in',
+        role: 'ROLE_CUSTOMER',
+        username: 'jane@example.com',
+      } satisfies SessionMessage);
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(true);
+      expect(sessionEndedCalls).toBe(0);
+    });
+
+    it('leaves a guest tab as it is', async () => {
+      setHint();
+      navigate.mockClear();
+
+      otherTab.postMessage({ type: 'signed-in', role: 'ROLE_ADMIN', username: 'admin' });
+      otherTab.postMessage({ type: 'signed-out' });
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      httpTesting.expectNone('/api/v1/auth/me');
+    });
+
+    it('ignores a message it does not understand', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+
+      otherTab.postMessage(null);
+      otherTab.postMessage({ type: 'reloaded' });
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(true);
+    });
+
+    it('announces its own sign-in and its confirmed sign-out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const done = authState.logoutAndWait();
+      await delivered();
+      expect(announced).toEqual([
+        { type: 'signed-in', role: 'ROLE_CUSTOMER', username: 'jane@example.com' },
+      ]);
+
+      httpTesting.expectOne('/api/v1/auth/logout').flush(null);
+      await done;
+      await delivered();
+
+      expect(announced.at(-1)).toEqual({ type: 'signed-out' });
+    });
+
+    it('announces nothing when the server did not confirm the sign-out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const done = authState.logoutAndWait();
+      httpTesting
+        .expectOne('/api/v1/auth/logout')
+        .flush(null, { status: 500, statusText: 'Server Error' });
+      await expect(done).rejects.toBeTruthy();
+      await delivered();
+
+      expect(announced).not.toContainEqual({ type: 'signed-out' });
+    });
+
+    it('checks the session hint when the page comes back from the back/forward cache', () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const restored = () =>
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+      setHint();
+      restored();
+      expect(authState.isLoggedIn()).toBe(true);
+
+      dropHint();
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+      expect(authState.isLoggedIn()).toBe(true);
+
+      restored();
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).toHaveBeenCalledWith('/');
     });
   });
 });
