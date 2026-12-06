@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthState } from '../../core/auth/auth.state';
 import { AppointmentDashboardResponse } from '../../types/api';
 import { AppointmentsApi } from '../../core/api/appointments-api';
-import { refreshResource, safeResourceValue } from '../../core/resource-utils';
+import { keepValueWhileLoading, refreshResource } from '../../core/resource-utils';
 import { SessionEvents } from '../../core/session-events';
 import { appointmentDashboardResponseSchema } from '@taskflow/schemas';
 
@@ -48,7 +48,7 @@ const EMPTY_DASHBOARD: AppointmentDashboardResponse = {
  *   cancelling the list under a steady stream of events whenever a load took longer than
  *   the gap between them, and a cancelled request may still have run its queries.
  * - Reading `resource.value()` THROWS while the resource is in the error state, so
- *   every list the UI reads is derived from a safe view (`safeResourceValue`).
+ *   every list the UI reads is derived from a safe view (`keepValueWhileLoading`).
  */
 @Injectable({ providedIn: 'root' })
 export class AppointmentStore {
@@ -92,8 +92,10 @@ export class AppointmentStore {
     },
   );
 
-  // Error-safe view: the empty dashboard (never a throw) while loading or failed.
-  private readonly dashboard = safeResourceValue(this.appointmentsResource, EMPTY_DASHBOARD);
+  // Error-safe view: the empty dashboard (never a throw) on the first load or a failure. While a
+  // page, filter, search or refresh loads it keeps the previous answer: the rows, the stats tiles
+  // and the pagination (with the focused Next button) stay until the new answer replaces them.
+  private readonly dashboard = keepValueWhileLoading(this.appointmentsResource, EMPTY_DASHBOARD);
 
   readonly appointments = computed(() => this.dashboard().page.content);
   readonly stats = computed(() => this.dashboard().stats);

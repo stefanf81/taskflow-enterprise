@@ -393,6 +393,70 @@ describe('AppointmentStore', () => {
     });
   });
 
+  describe('page, filter and search changes keep the list on screen', () => {
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('keeps the rows, stats and page count until the next page has answered', async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      store.nextPage();
+      fixture.detectChanges();
+      const next = httpMock.expectOne('/api/v1/appointments?page=1&size=50');
+
+      // Blanking here removed the focused Next button and showed 0 bookings / $0.00.
+      expect(store.isLoading()).toBe(true);
+      expect(store.appointments()).toEqual(mockDashboard.page.content);
+      expect(store.stats()).toEqual(mockDashboard.stats);
+      expect(store.totalPages()).toBe(3);
+
+      const content = [{ ...mockDashboard.page.content[0]!, id: 2 }];
+      next.flush({
+        ...mockDashboard,
+        page: { content, page: { ...mockDashboard.page.page, number: 1 } },
+      } satisfies AppointmentDashboardResponse);
+      await settle();
+      expect(store.appointments()).toEqual(content);
+    });
+
+    it('keeps them while a filter change loads, too', async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      store.setFilter('PENDING');
+      fixture.detectChanges();
+      const filtered = httpMock.expectOne((r) => r.url.includes('/api/v1/appointments'));
+      expect(store.appointments()).toEqual(mockDashboard.page.content);
+      filtered.flush(mockDashboard);
+      await settle();
+    });
+
+    it("does not keep the previous admin's list after a sign-out", async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      authState.clear();
+      await settle();
+      expect(store.appointments()).toEqual([]);
+
+      authState.applyRole('ROLE_ADMIN', 'other-admin');
+      fixture.detectChanges();
+      expect(store.appointments()).toEqual([]);
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+    });
+  });
+
   describe('session end (FE-8)', () => {
     it('resets page, filter and search when the session ends', () => {
       authState.applyRole('ROLE_ADMIN', 'admin');

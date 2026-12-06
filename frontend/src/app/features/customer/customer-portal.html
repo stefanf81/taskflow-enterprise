@@ -39,7 +39,8 @@
         <button type="button" appButton="secondary" (click)="loadAppointments()">Retry</button>
       </app-empty-state>
     } @else if (isLoading() && customerStore.appointments().length === 0) {
-      <!-- A refresh keeps the current rows on screen; the placeholder is for the first load. -->
+      <!-- A page turn or refresh keeps the current rows on screen until the answer replaces them
+           (CustomerStore, keepValueWhileLoading); the placeholder is for the first load. -->
       <app-empty-state kind="loading" title="Loading your appointments…" />
     } @else if (customerStore.appointments().length === 0) {
       <app-empty-state
@@ -56,7 +57,7 @@
         }
       </app-empty-state>
     } @else {
-      <div class="space-y-4">
+      <div class="space-y-4" [attr.aria-busy]="isLoading()">
         @for (appt of customerStore.appointments(); track appt.id) {
           <div
             class="p-5 border border-white/5 bg-zinc-900/20 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-white/10 transition-all"
