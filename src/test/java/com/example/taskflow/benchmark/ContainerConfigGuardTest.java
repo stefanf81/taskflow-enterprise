@@ -325,6 +325,36 @@ class ContainerConfigGuardTest {
         assertFalse(server.contains("proxy_cache off;"), "proxy_cache is off by default and never enabled");
     }
 
+    /**
+     * Query strings can carry customer data (the owner dashboard's search matches names, e-mails and
+     * phone numbers), and customer data stays out of logs: the access log records the request path
+     * only, and no location logs in another format.
+     */
+    @Test
+    void nginx_access_log_records_the_path_without_the_query_string() throws Exception {
+        String main = Files.readString(Path.of("frontend/nginx-main.conf"));
+        String server = Files.readString(Path.of("frontend/nginx.conf"));
+        int start = main.indexOf("log_format main ");
+        assertTrue(start >= 0, "nginx-main.conf defines the main log format");
+        String logFormat = main.substring(start, main.indexOf(';', start));
+        assertTrue(
+                java.util.regex.Pattern.compile("\\$(request|request_uri|args|query_string|is_args|arg_\\w+)(?!\\w)")
+                        .matcher(logFormat)
+                        .results()
+                        .findAny()
+                        .isEmpty(),
+                "the log format names no variable that carries the query string: " + logFormat);
+        assertTrue(logFormat.contains("\"$request_method $request_path $server_protocol\""), logFormat);
+        assertTrue(
+                main.contains("map $request_uri $request_path {") && main.contains("~^([^?]*) $1;"),
+                "$request_path is $request_uri up to the first '?'");
+        assertTrue(
+                directives(server)
+                        .filter(line -> line.startsWith("access_log ") || line.startsWith("log_format "))
+                        .allMatch(line -> line.equals("access_log off;")),
+                "locations either use the main format or log nothing");
+    }
+
     /** The text between a block's opening line and its matching closing brace. */
     private static String block(String content, String opening) {
         int start = content.indexOf(opening);
