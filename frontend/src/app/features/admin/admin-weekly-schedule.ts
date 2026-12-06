@@ -36,7 +36,7 @@ function toDraft(schedule: BarberScheduleResponse | null): DayDraft[] {
   imports: [Button],
   template: `
     <div class="card p-5">
-      <h4 class="text-zinc-100 font-extrabold mb-4 border-b border-white/5 pb-2">Weekly Hours</h4>
+      <h3 class="text-zinc-100 font-extrabold mb-4 border-b border-white/5 pb-2">Weekly Hours</h3>
 
       @if (loadError()) {
         <div class="flex items-center gap-3" role="alert">

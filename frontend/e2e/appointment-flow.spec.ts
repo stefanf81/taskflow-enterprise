@@ -190,7 +190,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     // Nav Tab 1: Check Notification Outbox
     await page.getByRole('link', { name: 'Notification Outbox' }).click();
-    await expect(page.locator('h3:has-text("Automated Notification Outbox")')).toBeVisible();
+    await expect(page.locator('h2:has-text("Automated Notification Outbox")')).toBeVisible();
 
     // Nav Tab 2: Check Schedules & Time-Off, and Add Barber Time-Off
     await page.getByRole('link', { name: 'Schedules & Time-Off' }).click();

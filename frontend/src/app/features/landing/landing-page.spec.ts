@@ -157,6 +157,14 @@ describe('LandingPage', () => {
     expect(compiled.querySelector('app-booking-wizard')).toBeTruthy();
   });
 
+  it('puts the hero and the booking section in <main>, and the navigation and footer outside', () => {
+    const main = (fixture.nativeElement as HTMLElement).querySelector('main');
+    expect(main?.querySelector('h1')?.textContent).toContain('Luxury Barber');
+    expect(main?.querySelector('#booking')).toBeTruthy();
+    expect(main?.querySelector('nav')).toBeNull();
+    expect(main?.querySelector('footer')).toBeNull();
+  });
+
   it('drops a guest form error when the visitor signs in', () => {
     const flash = TestBed.inject(FlashMessages);
     flash.errorMessage.set('Verification failed. Please check your Booking Code and Email.');

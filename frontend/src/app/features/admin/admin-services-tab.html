@@ -1,5 +1,5 @@
 <div class="space-y-6 animate-fadeIn">
-  <h3 class="text-white font-bold text-lg">Service Catalog</h3>
+  <h2 class="text-white font-bold text-lg">Service Catalog</h2>
   <p class="text-xs text-zinc-400 font-light">
     The grooming services offered for booking. Services that were deleted but still have bookings
     are retired and listed below, where they can be restored.
@@ -27,9 +27,9 @@
       (submit)="save($event)"
       aria-labelledby="service-editor-heading"
     >
-      <h4 id="service-editor-heading" class="text-white font-bold">
+      <h3 id="service-editor-heading" class="text-white font-bold">
         {{ editingId() === null ? 'Create service' : 'Edit service' }}
-      </h4>
+      </h3>
       <fieldset class="space-y-4" [disabled]="pending()">
         <div>
           <label for="service-name" class="block text-xs text-zinc-300 mb-1">Service name</label>
@@ -112,7 +112,7 @@
       class="space-y-3 rounded-xl border border-rose-400/20 p-4"
       aria-labelledby="retire-heading"
     >
-      <h4 id="retire-heading" class="text-white font-bold">Retire {{ service.name }}?</h4>
+      <h3 id="retire-heading" class="text-white font-bold">Retire {{ service.name }}?</h3>
       <p class="text-xs text-zinc-400">
         It will leave the booking menu. Services with existing bookings are kept in the retired list
         and can be restored; otherwise they are deleted.
@@ -194,7 +194,7 @@
   <app-admin-retail-products />
 
   <section class="space-y-4 pt-2" aria-labelledby="retired-services-heading">
-    <h3 id="retired-services-heading" class="text-white font-bold text-lg">Retired services</h3>
+    <h2 id="retired-services-heading" class="text-white font-bold text-lg">Retired services</h2>
 
     @if (retiredStore.actionSuccessMessage(); as message) {
       <app-alert tone="success">

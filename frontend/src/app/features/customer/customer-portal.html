@@ -1,4 +1,4 @@
-<div class="w-full px-4 sm:px-8 lg:px-16 pt-12">
+<main class="block w-full px-4 sm:px-8 lg:px-16 pt-12">
   <app-page-header
     [icon]="icons.circleUser"
     title="My Appointments"
@@ -34,6 +34,8 @@
   }
 
   <div class="card p-6">
+    <!-- The bookings' service names are h3: this names the list they belong to. -->
+    <h2 class="sr-only">Your appointments</h2>
     @if (loadErrorMessage(); as message) {
       <app-empty-state kind="error" [title]="message">
         <button type="button" appButton="secondary" (click)="loadAppointments()">Retry</button>
@@ -165,4 +167,4 @@
       }
     }
   </div>
-</div>
+</main>

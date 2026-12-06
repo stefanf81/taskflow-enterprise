@@ -107,6 +107,13 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('My Appointments');
   });
 
+  it("is the page's main landmark, with the list under its own heading", () => {
+    const main = (fixture.nativeElement as HTMLElement).querySelector('main');
+    expect(main?.querySelector('h1')?.textContent).toContain('My Appointments');
+    expect(main?.querySelector('app-page-header')?.getAttribute('role')).toBeNull();
+    expect(main?.querySelector('h2')?.textContent).toBe('Your appointments');
+  });
+
   it('keeps the shop clock running while open, so a booking that starts loses its buttons', () => {
     expect(watchClock).toHaveBeenCalledTimes(1);
     const owner = watchClock.mock.calls[0]?.[0] as { onDestroy?: unknown } | undefined;
