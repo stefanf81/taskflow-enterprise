@@ -282,6 +282,29 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
       expect(component['reschedulingPublicId']()).toBe('pub-1');
     });
 
+    it('names the export button by what it shows, also while exporting', () => {
+      const exportButton = () =>
+        Array.from(fixture.nativeElement.querySelectorAll('button') as NodeList).find(
+          (b) =>
+            (b as HTMLElement).textContent?.includes('.ics') ||
+            (b as HTMLElement).textContent?.includes('Exporting'),
+        ) as HTMLButtonElement;
+      fixture.detectChanges();
+      expect(exportButton().getAttribute('aria-label')).toBe(
+        'Download .ics calendar file for Classic Haircut',
+      );
+
+      component.customerStore.exportCalendar('pub-1');
+      fixture.detectChanges();
+      // The visible "Exporting…" is its name meanwhile, not a label that says "Download".
+      expect(exportButton().textContent?.trim()).toBe('Exporting…');
+      expect(exportButton().hasAttribute('aria-label')).toBe(false);
+
+      httpMock
+        .expectOne((r) => r.url.endsWith('/api/v1/customer/appointments/pub-1/calendar'))
+        .flush(null, { status: 500, statusText: 'x' });
+    });
+
     it('reports a failed calendar export instead of failing silently', () => {
       component.customerStore.exportCalendar('pub-2');
       httpMock

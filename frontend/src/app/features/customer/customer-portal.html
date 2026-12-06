@@ -90,7 +90,11 @@
                   <button
                     type="button"
                     appButton="secondary"
-                    [attr.aria-label]="'Download .ics calendar file for ' + appt.serviceType"
+                    [attr.aria-label]="
+                      customerStore.exportingId() === appt.publicId
+                        ? null
+                        : 'Download .ics calendar file for ' + appt.serviceType
+                    "
                     [disabled]="customerStore.exportingId() === appt.publicId"
                     (click)="customerStore.exportCalendar(appt.publicId)"
                   >
