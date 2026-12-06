@@ -136,6 +136,12 @@ export class ReschedulePicker {
   readonly currentDate = input('');
   readonly currentTime = input('');
   readonly saving = input(false);
+  /**
+   * Raise it to have the day's availability asked again. The host does when a save was refused:
+   * the usual cause is a slot taken since the list was loaded, and without a re-check the picker
+   * kept offering it.
+   */
+  readonly recheck = input(0);
   readonly confirmed = output<RescheduleSelection>();
   readonly cancelled = output<void>();
 
@@ -161,7 +167,7 @@ export class ReschedulePicker {
   });
   /**
    * The chosen slot, for as long as it is still offered on the chosen day: another day, a slot
-   * that has started, or one a re-check found taken (see {@link reloadAvailability}) clears it,
+   * that has started, or one a re-check found taken (see {@link recheck}) clears it,
    * so Save never sends a time the list no longer shows.
    */
   protected readonly selectedTime = linkedSignal<{ date: string; slots: string[] }, string>({
@@ -176,6 +182,7 @@ export class ReschedulePicker {
   private readonly busyResource = httpResource<string[]>(
     () => {
       this.refreshTick();
+      this.recheck();
       const publicId = this.publicId();
       const date = this.selectedDate();
       if (!publicId || !date) return undefined;
@@ -211,15 +218,6 @@ export class ReschedulePicker {
   });
 
   protected retry(): void {
-    this.reloadAvailability();
-  }
-
-  /**
-   * Asks the server for the day's availability again. The parent calls it when a save failed:
-   * the usual cause is a slot taken since the list was loaded, and without a re-check the picker
-   * kept offering it.
-   */
-  reloadAvailability(): void {
     refreshResource(this.busyResource, this.refreshTick);
   }
 

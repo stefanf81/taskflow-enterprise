@@ -126,6 +126,7 @@
                     [currentDate]="appt.bookingDate"
                     [currentTime]="appt.bookingTime"
                     [saving]="customerStore.reschedulingId() === appt.publicId"
+                    [recheck]="recheckSlots()"
                     (confirmed)="submitReschedule(appt.publicId, $event)"
                     (cancelled)="closeReschedule()"
                   />

@@ -1,4 +1,4 @@
-import { Component, signal, inject, linkedSignal, DestroyRef, viewChild } from '@angular/core';
+import { Component, signal, inject, linkedSignal, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { email, form, max, min, required, FormField } from '@angular/forms/signals';
 import { AppointmentsApi } from '../../../core/api/appointments-api';
@@ -203,6 +203,7 @@ interface ReviewFormModel {
             [publicId]="target.publicId"
             [email]="target.email"
             [saving]="isRescheduling()"
+            [recheck]="recheckSlots()"
             (confirmed)="onReschedule($event)"
             (cancelled)="rescheduleTarget.set(null)"
           />
@@ -357,7 +358,8 @@ export class PostBookingActionsComponent {
   });
 
   protected readonly isRescheduling = signal(false);
-  private readonly reschedulePicker = viewChild(ReschedulePicker);
+  /** Raised when a move is refused, so the open picker asks for its day again. */
+  protected readonly recheckSlots = signal(0);
   readonly rescheduleModel = signal<CancelFormModel>({ publicId: '', email: '' });
   protected readonly rescheduleForm = form(this.rescheduleModel, (f) => {
     required(f.publicId);
@@ -458,7 +460,7 @@ export class PostBookingActionsComponent {
         error: (err) => {
           this.isRescheduling.set(false);
           // Most often the slot was taken meanwhile: show the day as it is now.
-          this.reschedulePicker()?.reloadAvailability();
+          this.recheckSlots.update((n) => n + 1);
           this.flash.errorMessage.set(
             extractApiError(
               err,

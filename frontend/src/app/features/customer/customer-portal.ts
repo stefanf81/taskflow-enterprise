@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { CustomerStore } from '../../core/customer/customer.store';
@@ -55,8 +55,8 @@ export class CustomerPortal {
   protected readonly totalPages = this.customerStore.totalPages;
   /** The booking whose reschedule picker is open (one at a time), or null. */
   protected readonly reschedulingPublicId = signal<string | null>(null);
-  /** The open picker (one at a time, see {@link reschedulingPublicId}). */
-  private readonly reschedulePicker = viewChild(ReschedulePicker);
+  /** Raised when a move is refused, so the open picker asks for its day again. */
+  protected readonly recheckSlots = signal(0);
 
   protected openReschedule(publicId: string): void {
     this.reschedulingPublicId.set(publicId);
@@ -74,7 +74,7 @@ export class CustomerPortal {
     );
     if (!ok) {
       // Most often the slot was taken meanwhile: show the day as it is now.
-      this.reschedulePicker()?.reloadAvailability();
+      this.recheckSlots.update((n) => n + 1);
       return;
     }
     this.reschedulingPublicId.set(null);
