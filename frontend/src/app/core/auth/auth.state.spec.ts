@@ -720,6 +720,47 @@ describe('AuthState (HTTP + interceptor)', () => {
       expect(announced).not.toContainEqual({ type: 'signed-out' });
     });
 
+    it('holds the channel only while signed in, so guest pages stay back/forward-cacheable', async () => {
+      const channels: { closed: boolean }[] = [];
+      const InProcess = globalThis.BroadcastChannel;
+      class Recorded extends InProcess {
+        readonly record = { closed: false };
+        constructor(name: string) {
+          super(name);
+          channels.push(this.record);
+        }
+        override close(): void {
+          this.record.closed = true;
+          super.close();
+        }
+      }
+      vi.stubGlobal('BroadcastChannel', Recorded);
+      try {
+        const tab = TestBed.runInInjectionContext(() => new AuthState());
+        setHint();
+        tab.bootstrap().subscribe({ error: () => undefined });
+        httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+        httpTesting.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'x' });
+        expect(channels).toEqual([]);
+
+        tab.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+        expect(channels).toEqual([{ closed: false }]);
+
+        const done = tab.logoutAndWait();
+        httpTesting.expectOne('/api/v1/auth/logout').flush(null);
+        await done;
+        await delivered();
+        // The sign-out still reached the other tabs before the channel closed.
+        expect(announced.at(-1)).toEqual({ type: 'signed-out' });
+        expect(channels).toEqual([{ closed: true }]);
+
+        tab.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+        expect(channels).toEqual([{ closed: true }, { closed: false }]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('checks the session hint when the page comes back from the back/forward cache', () => {
       authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
       const restored = () =>

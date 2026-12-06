@@ -82,7 +82,9 @@ export class AuthState {
   readonly loginPromptRequested = signal<boolean>(false);
   private bootstrapDone = signal<boolean>(false);
   private bootstrapVersion = 0;
+  /** Open while this tab is signed in (see {@link followOtherTabs}); never on the server. */
   private channel: BroadcastChannel | null = null;
+  private readonly inBrowser = !isServerRender();
 
   constructor() {
     this.followOtherTabs();
@@ -217,13 +219,28 @@ export class AuthState {
    * signed-in tab that hears of a different session drops its own: back to the landing page, and
    * after a sign-in it restores the new principal the way a reload would. A guest tab stays as it
    * is (a guest booking in progress is not cut off); its next guarded navigation finds the session.
-   * A page restored from the back/forward cache missed the messages sent while it was frozen, so it
-   * checks the session hint instead.
+   * So the channel is open only while this tab is signed in ({@link setPrincipal} to
+   * {@link clear}): an open BroadcastChannel can keep a page out of the back/forward cache, and
+   * guest pages, the landing page first, should stay eligible. A page restored from that cache
+   * missed the messages sent while it was frozen, so it checks the session hint instead.
    */
   private followOtherTabs(): void {
-    if (isServerRender() || typeof BroadcastChannel !== 'function') return;
-    const channel = new BroadcastChannel(SESSION_CHANNEL);
-    this.channel = channel;
+    if (!this.inBrowser) return;
+    const win = inject(DOCUMENT).defaultView;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !hasRenewableSession()) this.endedElsewhere();
+    };
+    win?.addEventListener('pageshow', onPageShow);
+    this.destroyRef.onDestroy(() => {
+      this.channel?.close();
+      win?.removeEventListener('pageshow', onPageShow);
+    });
+  }
+
+  private openChannel(): void {
+    // Every browser that runs this bundle (ES2022) has BroadcastChannel; the server has one too.
+    if (this.channel || !this.inBrowser) return;
+    const channel = (this.channel = new BroadcastChannel(SESSION_CHANNEL));
     channel.onmessage = ({ data }: MessageEvent<SessionMessage>) => {
       if (data?.type === 'signed-out') this.endedElsewhere();
       else if (
@@ -234,15 +251,6 @@ export class AuthState {
         this.bootstrap().subscribe({ error: () => undefined });
       }
     };
-    const win = inject(DOCUMENT).defaultView;
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted && !hasRenewableSession()) this.endedElsewhere();
-    };
-    win?.addEventListener('pageshow', onPageShow);
-    this.destroyRef.onDestroy(() => {
-      channel.close();
-      win?.removeEventListener('pageshow', onPageShow);
-    });
   }
 
   /** Drops this tab's session because another tab replaced it; false when there was none. */
@@ -270,6 +278,7 @@ export class AuthState {
     this.role.set(role);
     this.username.set(username);
     this.isLoggedIn.set(true);
+    this.openChannel();
   }
 
   clear(): void {
@@ -279,6 +288,8 @@ export class AuthState {
     this.role.set('');
     this.username.set('');
     this.isLoggedIn.set(false);
+    this.channel?.close();
+    this.channel = null;
     // We now KNOW there is no session, so guarded navigations must not re-ask the server.
     this.bootstrapDone.set(true);
     // Invalidate any in-flight bootstrap so the next bootstrap() starts fresh.
@@ -306,8 +317,9 @@ export class AuthState {
       ),
       catchError((err: unknown) => (statusOf(err) === 401 ? of(void 0) : throwError(() => err))),
       tap(() => {
-        this.clear();
+        // Announce before clear() closes the channel.
         this.channel?.postMessage({ type: 'signed-out' } satisfies SessionMessage);
+        this.clear();
       }),
     );
   }
