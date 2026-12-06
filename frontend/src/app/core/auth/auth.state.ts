@@ -41,6 +41,14 @@ export class NoSessionError extends Error {
 }
 
 /**
+ * Whether a failed {@link AuthState.bootstrap} means "there is no session" (the server rejected
+ * it, or the browser holds none), as opposed to "the session could not be checked right now".
+ */
+export function isNoSessionError(err: unknown): boolean {
+  return err instanceof NoSessionError || statusOf(err) === 401;
+}
+
+/**
  * A1.2 — Single source of truth for the authenticated UI role.
  *
  * The role is held ONLY in memory (a signal). It is never read from, written to,
@@ -96,7 +104,9 @@ export class AuthState {
    * Restore the role from the server using the session cookie. Safe to call repeatedly.
    *
    * `me()` is a PUBLIC request, so a guest's 401 is handled here (not by the
-   * interceptor): it completes the bootstrap as "no session". A result that
+   * interceptor): it completes the bootstrap as "no session". Any other failure (offline, a
+   * timeout, a 5xx) leaves the state untouched and the bootstrap open: the caller gets the
+   * error, and the next call asks the server again. A result that
    * arrives after the state moved on (login, logout, clear) is ignored via
    * `bootstrapVersion`, so a slow `/me` can neither wipe a newer login nor
    * resurrect a signed-out session.
@@ -129,11 +139,15 @@ export class AuthState {
             this.bootstrapDone.set(true);
             this.bootstrap$ = null;
           },
-          error: () => {
+          error: (err: unknown) => {
             if (version !== this.bootstrapVersion) return;
+            this.bootstrap$ = null;
+            // Offline, a timeout, a 5xx or an unreadable answer says nothing about the session
+            // (ADR-023: only a rejection ends one). Leave the bootstrap open, so the next guarded
+            // navigation asks again instead of treating the user as a guest for the whole page.
+            if (!isNoSessionError(err)) return;
             this.clear();
             this.bootstrapDone.set(true);
-            this.bootstrap$ = null;
           },
         }),
         map((me: LoginResponse) => me.role),

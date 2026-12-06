@@ -168,6 +168,44 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectNone('/api/v1/auth/me');
     });
 
+    it.each([
+      [
+        'a server error',
+        (req: TestRequest) => req.flush(null, { status: 503, statusText: 'x' }),
+        503,
+      ],
+      ['a network failure', (req: TestRequest) => req.error(new ProgressEvent('error')), 0],
+    ])(
+      'keeps the bootstrap open and asks again when /me fails with %s (ADR-023)',
+      (_cause, fail, status) => {
+        const errors: unknown[] = [];
+        authState.bootstrap().subscribe({ error: (err) => errors.push(err) });
+        fail(httpTesting.expectOne('/api/v1/auth/me'));
+
+        // The caller learns why; nothing says the session is gone.
+        expect(errors).toEqual([expect.objectContaining({ status })]);
+        expect(authState.isBootstrapDone()).toBe(false);
+        expect(authState.isLoggedIn()).toBe(false);
+        expect(sessionEndedCalls).toBe(0);
+        expect(unauthorizedCalls).toBe(0);
+
+        // The next guarded navigation asks again, and the session is restored.
+        authState.bootstrap().subscribe();
+        httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        expect(authState.role()).toBe('ROLE_ADMIN');
+        expect(authState.isBootstrapDone()).toBe(true);
+      },
+    );
+
+    it('keeps the bootstrap open when the renewal at boot fails with a server error', () => {
+      authState.bootstrap().subscribe({ error: () => undefined });
+      httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+      httpTesting.expectOne('/api/v1/auth/refresh').flush(null, { status: 502, statusText: 'x' });
+
+      expect(authState.isBootstrapDone()).toBe(false);
+      expect(authState.isLoggedIn()).toBe(false);
+    });
+
     it('restores the principal (role and username) on success', () => {
       authState.bootstrap().subscribe();
       httpTesting

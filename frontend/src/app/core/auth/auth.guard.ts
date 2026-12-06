@@ -1,7 +1,12 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, UrlTree } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
-import { AuthState } from './auth.state';
+import { FlashMessages } from '../ui/flash-messages';
+import { AuthState, isNoSessionError } from './auth.state';
+
+/** Banner after a guarded page could not check the session (offline, server down). */
+export const SESSION_CHECK_FAILED_MESSAGE =
+  'Could not reach the server to restore your session. Please try again in a moment.';
 
 /**
  * C2 — client-side route guard.
@@ -45,11 +50,16 @@ export const authGuard: CanActivateFn = (_route, state) => {
     return decide(role);
   }
 
-  // No role in memory yet — try to restore from the server once.
+  // No role in memory yet — try to restore from the server. A failure other than "no session"
+  // leaves the bootstrap open, so the next guarded navigation (Back, a reload) asks again.
   if (!auth.isBootstrapDone()) {
+    const flash = inject(FlashMessages);
     return auth.bootstrap().pipe(
       map((resolvedRole) => decide(resolvedRole)),
-      catchError(() => of(router.createUrlTree(['']))),
+      catchError((err: unknown) => {
+        if (!isNoSessionError(err)) flash.errorMessage.set(SESSION_CHECK_FAILED_MESSAGE);
+        return of(router.createUrlTree(['']));
+      }),
     );
   }
 

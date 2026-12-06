@@ -8,8 +8,9 @@ import {
 } from '@angular/router';
 import { Observable, firstValueFrom, of, throwError } from 'rxjs';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { authGuard } from './auth.guard';
-import { AuthState } from './auth.state';
+import { FlashMessages } from '../ui/flash-messages';
+import { SESSION_CHECK_FAILED_MESSAGE, authGuard } from './auth.guard';
+import { AuthState, NoSessionError } from './auth.state';
 
 /** Normalizes a guard result (boolean or UrlTree) into a comparable string. */
 function asPath(result: unknown): string {
@@ -107,9 +108,23 @@ describe('authGuard', () => {
     expect(asPath(result)).toBe('/');
   });
 
-  it('falls back to the landing page when bootstrap fails', async () => {
-    auth.bootstrap.mockReturnValue(throwError(() => new Error('401')));
+  it.each([
+    ['the server rejected the session', { status: 401 }],
+    ['the browser holds no session', new NoSessionError()],
+  ])('sends a guest to the landing page quietly when %s', async (_case, error) => {
+    auth.bootstrap.mockReturnValue(throwError(() => error));
     const result = await firstValueFrom(runGuard() as Observable<unknown>);
     expect(asPath(result)).toBe('/');
+    expect(TestBed.inject(FlashMessages).errorMessage()).toBeNull();
+  });
+
+  it.each([
+    ['the server is down', { status: 503 }],
+    ['the network failed', { status: 0 }],
+  ])('says the session could not be checked when %s', async (_case, error) => {
+    auth.bootstrap.mockReturnValue(throwError(() => error));
+    const result = await firstValueFrom(runGuard() as Observable<unknown>);
+    expect(asPath(result)).toBe('/');
+    expect(TestBed.inject(FlashMessages).errorMessage()).toBe(SESSION_CHECK_FAILED_MESSAGE);
   });
 });
