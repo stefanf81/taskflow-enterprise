@@ -36,6 +36,7 @@ import { ShopClock } from '../../core/shop-clock';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import * as calendar from './booking-calendar';
 import { LookbookSelectionBus } from './lookbook-selection';
+import { newIdempotencyKey } from './idempotency-key';
 import { PublicBarberStore } from './public-barber.store';
 import { toStylistProfiles } from './stylist-card/stylist-profiles';
 
@@ -677,8 +678,6 @@ export class BookingStore {
       return;
     }
 
-    this.isSubmitting.set(true);
-    errorMessage.set(null);
     // What the customer is shown and agrees to NOW; the receipt must not re-derive it later.
     const bookedTotal = this.checkoutTotal();
 
@@ -697,9 +696,14 @@ export class BookingStore {
     // as a new request rather than replayed against the old one.
     const fingerprint = JSON.stringify(payload);
     if (this.idempotencyKey === null || this.idempotencyFingerprint !== fingerprint) {
-      this.idempotencyKey = crypto.randomUUID();
+      this.idempotencyKey = newIdempotencyKey();
       this.idempotencyFingerprint = fingerprint;
     }
+
+    // Only now, with nothing left that can throw before the request is sent: a throw after this
+    // point would leave the button disabled for good.
+    this.isSubmitting.set(true);
+    errorMessage.set(null);
 
     this.appointmentsApi
       .createAppointment(payload, this.idempotencyKey)

@@ -438,6 +438,38 @@ describe('BookingStore', () => {
     consoleError.mockRestore();
   });
 
+  it('still sends the booking where crypto.randomUUID() is missing (plain HTTP on the LAN)', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realCrypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      getRandomValues: (array: Uint8Array<ArrayBuffer>) => realCrypto.getRandomValues(array),
+    });
+    try {
+      store.bookingModel.set({
+        customerName: 'Jane Smith',
+        customerEmail: 'jane@example.com',
+        customerPhone: '555-0100',
+        barberName: 'No Preference (First Available)',
+        bookingDate: FUTURE,
+        bookingTime: '10:00',
+        serviceType: 'Classic Haircut',
+      });
+      await answerBusySlots();
+
+      expect(() => store.submitBooking()).not.toThrow();
+      expect(store.isSubmitting()).toBe(true);
+      const request = httpMock.expectOne('/api/v1/appointments');
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      request.flush({ message: 'Server error' }, { status: 500, statusText: 'Server Error' });
+      await fixture.whenStable();
+    } finally {
+      vi.unstubAllGlobals();
+      consoleError.mockRestore();
+    }
+  });
+
   it('mints a new Idempotency-Key when the payload changes after a failure', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     store.bookingModel.set({
