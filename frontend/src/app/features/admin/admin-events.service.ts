@@ -106,6 +106,10 @@ export class AdminEventsService {
    * {@link OWN_ECHO_WINDOW_MS} after it; a later or second one is someone else's change. Call the
    * returned function once the request has settled, with whether it succeeded (a failed change
    * sends no event). Only the first call counts.
+   *
+   * A request can fail after the server committed the change (a timeout, or a response lost on
+   * the way back), and a failed action reloads nothing. So when the echo was dropped and the
+   * request then fails, the event is passed on after all.
    */
   expectOwnChange(id: number): (succeeded: boolean) => void {
     const entry = { echoed: false, until: Infinity };
@@ -114,8 +118,12 @@ export class AdminEventsService {
     return (succeeded) => {
       if (settled || this.ownChanges.get(id) !== entry) return;
       settled = true;
-      if (succeeded && !entry.echoed) entry.until = Date.now() + OWN_ECHO_WINDOW_MS;
-      else this.ownChanges.delete(id);
+      if (succeeded && !entry.echoed) {
+        entry.until = Date.now() + OWN_ECHO_WINDOW_MS;
+        return;
+      }
+      this.ownChanges.delete(id);
+      if (!succeeded && entry.echoed) this.appointmentChangesSubject.next();
     };
   }
 

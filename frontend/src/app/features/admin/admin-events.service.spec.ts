@@ -151,6 +151,19 @@ describe('AdminEventsService', () => {
       expect(reload).toHaveBeenCalledTimes(2);
     });
 
+    it('passes the echo on when the request fails after it arrived (committed, answer lost)', () => {
+      const settle = service.expectOwnChange(15);
+      changed(15);
+      expect(reload).not.toHaveBeenCalled();
+
+      settle(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      // The echo was passed on once: a later event is someone else's change, as usual.
+      changed(15);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
     it('counts only the first settle', () => {
       const settle = service.expectOwnChange(13);
       settle(true);
