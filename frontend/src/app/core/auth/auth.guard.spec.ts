@@ -1,16 +1,24 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { Type, signal } from '@angular/core';
 import {
   ActivatedRouteSnapshot,
+  Router,
   RouterStateSnapshot,
   UrlTree,
   provideRouter,
 } from '@angular/router';
-import { Observable, firstValueFrom, of, throwError } from 'rxjs';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Observable, Subject, firstValueFrom, of, throwError } from 'rxjs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FlashMessages } from '../ui/flash-messages';
 import { SESSION_CHECK_FAILED_MESSAGE, authGuard } from './auth.guard';
 import { AuthState, NoSessionError } from './auth.state';
+
+/** Node's process, which reports unhandled promise rejections (the specs run in Node). */
+declare const process: unknown;
+const nodeProcess = process as {
+  on(event: 'unhandledRejection', listener: (reason: unknown) => void): void;
+  off(event: 'unhandledRejection', listener: (reason: unknown) => void): void;
+};
 
 /** Normalizes a guard result (boolean or UrlTree) into a comparable string. */
 function asPath(result: unknown): string {
@@ -126,5 +134,113 @@ describe('authGuard', () => {
     const result = await firstValueFrom(runGuard() as Observable<unknown>);
     expect(asPath(result)).toBe('/');
     expect(TestBed.inject(FlashMessages).errorMessage()).toBe(SESSION_CHECK_FAILED_MESSAGE);
+  });
+
+  describe('while the session is being restored', () => {
+    const setHint = () => (document.cookie = 'taskflow_session=1; path=/');
+    const dropHint = () => (document.cookie = 'taskflow_session=; max-age=0; path=/');
+    let loadPage: ReturnType<typeof vi.fn<() => Promise<Type<unknown>>>>;
+    let loadSection: ReturnType<typeof vi.fn<() => Promise<Type<unknown>>>>;
+
+    /** The router state of `/admin/appointments`: the dashboard page and its lazy section. */
+    const enter = () =>
+      TestBed.runInInjectionContext(() =>
+        authGuard(
+          {} as ActivatedRouteSnapshot,
+          {
+            url: '/admin/appointments',
+            root: {
+              routeConfig: null,
+              children: [
+                {
+                  routeConfig: { path: 'admin', loadComponent: loadPage },
+                  children: [
+                    {
+                      routeConfig: { path: 'appointments', loadComponent: loadSection },
+                      children: [],
+                    },
+                  ],
+                },
+              ],
+            },
+          } as unknown as RouterStateSnapshot,
+        ),
+      );
+
+    beforeEach(() => {
+      loadPage = vi.fn(() => Promise.resolve(class {}));
+      loadSection = vi.fn(() => Promise.resolve(class {}));
+      auth.bootstrap.mockReturnValue(new Subject<string>());
+    });
+
+    afterEach(() => dropHint());
+
+    it('starts downloading the page and its section before /auth/me has answered', () => {
+      setHint();
+      void enter();
+      expect(auth.bootstrap).toHaveBeenCalled();
+      expect(loadPage).toHaveBeenCalledTimes(1);
+      expect(loadSection).toHaveBeenCalledTimes(1);
+    });
+
+    it('reaches the lazy section with the real router, before the session check answers', async () => {
+      setHint();
+      const pending = new Subject<string>();
+      auth.bootstrap.mockReturnValue(pending);
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: AuthState, useValue: auth },
+          provideRouter([
+            {
+              path: 'admin',
+              canActivate: [authGuard],
+              loadComponent: loadPage,
+              loadChildren: () =>
+                Promise.resolve([{ path: 'appointments', loadComponent: loadSection }]),
+            },
+          ]),
+        ],
+      });
+      // Left pending: the navigation is torn down with the test.
+      void TestBed.inject(Router)
+        .navigateByUrl('/admin/appointments')
+        .catch(() => undefined);
+      await vi.waitFor(() => expect(loadSection).toHaveBeenCalled());
+
+      expect(loadPage).toHaveBeenCalled();
+    });
+
+    it('downloads nothing for a browser without a session', () => {
+      void enter();
+      expect(loadPage).not.toHaveBeenCalled();
+    });
+
+    it('downloads nothing extra once the role is known (nothing waits)', () => {
+      setHint();
+      auth.role.set('ROLE_ADMIN');
+      expect(enter()).toBe(true);
+      expect(loadPage).not.toHaveBeenCalled();
+    });
+
+    it('leaves a failed download to the router', async () => {
+      setHint();
+      // Plain functions: a vi.fn() attaches its own handler to a promise it returns, which would
+      // hide an unhandled rejection.
+      loadPage = (() =>
+        Promise.reject(new Error('Failed to fetch dynamically imported module'))) as never;
+      loadSection = (() => {
+        throw new Error('broken loader');
+      }) as never;
+      const unhandled = vi.fn();
+      nodeProcess.on('unhandledRejection', unhandled);
+      try {
+        expect(enter()).toBeInstanceOf(Observable);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        nodeProcess.off('unhandledRejection', unhandled);
+      }
+    });
   });
 });
