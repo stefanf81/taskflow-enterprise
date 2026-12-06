@@ -90,7 +90,7 @@
                   <button
                     type="button"
                     appButton="secondary"
-                    [attr.aria-label]="'Add ' + appt.serviceType + ' to my calendar'"
+                    [attr.aria-label]="'Download .ics calendar file for ' + appt.serviceType"
                     [disabled]="customerStore.exportingId() === appt.publicId"
                     (click)="customerStore.exportCalendar(appt.publicId)"
                   >
