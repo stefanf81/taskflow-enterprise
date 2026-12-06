@@ -1,7 +1,8 @@
-import { Component, inject, DestroyRef, signal, ViewEncapsulation } from '@angular/core';
+import { Component, inject, DestroyRef, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asyncScheduler, filter, throttleTime } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { applyStylesheet } from '../../core/lazy-stylesheet';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { Alert } from '../../core/ui/alert';
@@ -14,6 +15,7 @@ import { listChecksIcon } from '../../core/ui/icons/list-checks';
 import { scissorsIcon } from '../../core/ui/icons/scissors';
 import { usersIcon } from '../../core/ui/icons/users';
 import { PageHeader } from '../../core/ui/page-header';
+import { ADMIN_STYLESHEET } from '../../dashboard-loaders';
 import { AppointmentStore } from './appointment.store';
 import { AdminEventsService } from './admin-events.service';
 
@@ -37,8 +39,6 @@ export const REFRESH_THROTTLE_MS = 300;
   selector: 'app-admin-dashboard',
   imports: [Alert, Button, Icon, PageHeader, RouterLink, RouterOutlet],
   templateUrl: './admin-dashboard.html',
-  styleUrl: './admin-utilities.css',
-  encapsulation: ViewEncapsulation.None,
 })
 export class AdminDashboard {
   private readonly store = inject(AppointmentStore);
@@ -82,6 +82,9 @@ export class AdminDashboard {
   protected readonly successMessage = this.flash.successMessage;
 
   constructor() {
+    // Its utilities apply only while the dashboard is open (loadAdminDashboard downloaded them).
+    applyStylesheet(ADMIN_STYLESHEET, true);
+    this.destroyRef.onDestroy(() => applyStylesheet(ADMIN_STYLESHEET, false));
     this.router.events
       .pipe(
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),

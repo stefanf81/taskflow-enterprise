@@ -9,6 +9,8 @@ import { AppointmentStore } from './appointment.store';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { AuthState } from '../../core/auth/auth.state';
 import { AdminEventsService } from './admin-events.service';
+import { loadStylesheet } from '../../core/lazy-stylesheet';
+import { ADMIN_STYLESHEET } from '../../dashboard-loaders';
 import { AppointmentDashboardResponse } from '../../types/api';
 
 @Component({ template: 'section' })
@@ -192,5 +194,20 @@ describe('AdminDashboard shell', () => {
     fixture.destroy();
 
     expect(close).toHaveBeenCalled();
+  });
+
+  it('applies the admin stylesheet only while the dashboard is open', () => {
+    void loadStylesheet(ADMIN_STYLESHEET);
+    const link = document.head.querySelector<HTMLLinkElement>(`link[href="${ADMIN_STYLESHEET}"]`);
+    try {
+      expect(link?.media).toBe('not all');
+      const open = TestBed.createComponent(AdminDashboard);
+      expect(link?.media).toBe('all');
+
+      open.destroy();
+      expect(link?.media).toBe('not all');
+    } finally {
+      link?.dispatchEvent(new Event('error'));
+    }
   });
 });

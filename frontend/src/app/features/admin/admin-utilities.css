@@ -1,12 +1,14 @@
-/* The Tailwind utilities of the admin section, loaded with its lazy shell (AdminDashboard,
-   `ViewEncapsulation.None`, so they apply to the whole page) instead of with `styles.css`, which
-   every guest page loads up front and which skips `features/admin/` (about 6 kB raw).
+/* The Tailwind utilities of the admin section, a styles bundle of its own (`admin-utilities` in
+   angular.json, not injected): `styles.css`, which every guest page loads up front, skips
+   `features/admin/` (about 6 kB). `loadAdminDashboard` downloads this sheet with the admin chunk
+   and `AdminDashboard` applies it while it is open (`core/lazy-stylesheet.ts`).
 
    It also scans `core/` and the app shell, whose templates render inside the admin pages: a
    utility both sheets declare comes later from this one, so without them a class here (`p-4`)
    would beat a responsive one that only `styles.css` has (`md:p-6`) on a shared component. With
    every template of an admin page scanned here, Tailwind orders all of a page's utilities within
-   this sheet. The admin section therefore imports no other feature's components. */
+   this sheet. The admin section therefore imports no other feature's components, and the sheet
+   is switched off when the dashboard closes, so the next page gets `styles.css` alone. */
 @import 'tailwindcss/theme.css' layer(theme);
 @import '../../../theme/tailwind-theme.css';
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);

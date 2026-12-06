@@ -3482,20 +3482,29 @@ Do they make the current Java 25 image better without an upgrade?
 | zod at boot (shop, catalog, session validation) | ~35 kB | Not adopted: measured in §81, ADR-019 stays |
 | `throttleTime`/`forkJoin`, used only by lazy admin code (rxjs's barrel keeps them in `main.js`) | 0.46 kB | Not adopted: three hand-written throttles for half a kilobyte. The async scheduler stays either way, since Angular uses it |
 | `@angular/core`, `@angular/router`, `@angular/common` | — | Framework runtime the landing page needs |
-| Tailwind utilities that only `features/admin/` uses | **6.05 kB raw / 0.66 kB transfer** | **Adopted** |
+| Tailwind utilities that only `features/admin/` uses | **6.05 kB raw / 0.66 kB transfer** (5.54 kB net of the loader) | **Adopted** |
 | Tailwind utilities that only `features/customer/` uses | 0.64 kB | Not adopted: too small for a second sheet |
 
 ### Adopted
 
-* **`styles.css` skips `features/admin/`** (`@source not`). The admin shell (`AdminDashboard`, `ViewEncapsulation.None`) carries `features/admin/admin-utilities.css`, a Tailwind utilities sheet built from the same theme (`src/theme/tailwind-theme.css`). Angular inserts it with the lazy component.
+* **`styles.css` skips `features/admin/`** (`@source not`). The admin utilities are their own styles bundle, `admin-utilities.css` (`inject: false` in angular.json), built from the same theme (`src/theme/tailwind-theme.css`).
+* **Loaded as a `<link>`, applied only while the admin shell is open** (`core/lazy-stylesheet.ts`). `loadAdminDashboard` downloads it next to the admin chunk with `media="not all"`, and the route waits for it, so the page never paints without it. `AdminDashboard` switches it on and back off when it closes. A guest page after an admin session gets `styles.css` alone: on the landing page the new build defines 128 root custom properties, 136 while admin is open, and 128 again after signing out. A hung download stops holding the page after 10 s (the API request timeout).
 * **It also scans `core/` and the app shell.** A utility both sheets declare comes later from the admin sheet, so a class there (`p-4`) would beat a responsive class that only `styles.css` has (`md:p-6`) on a shared `core/ui` element. With every template an admin page renders scanned, Tailwind orders that page's utilities within one sheet. An ESLint `no-restricted-imports` rule keeps the admin section from importing another feature.
+* **nginx revalidates it.** Angular does not hash a non-injected bundle, and every other `.css` is cached immutable for 6 months, so `location = /admin-utilities.css` sends `no-cache` (ETag, a 304 on later visits). `ContainerConfigGuardTest` requires such a location for every non-injected bundle in angular.json.
 
 | `ng build`, production | Before | After |
 | :--- | ---: | ---: |
-| Initial total, raw | 449.40 kB | **443.35 kB** |
-| Initial total, estimated transfer | 117.49 kB | 116.83 kB |
+| Initial total, raw | 449.40 kB | **443.88 kB** (the loader adds 0.5 kB to `main.js`) |
+| Initial total, estimated transfer | 117.49 kB | 117.06 kB |
 | `styles.css`, raw | 51.09 kB | 45.03 kB |
-| Admin shell chunk, raw / transfer | 5.21 kB / 2.13 kB | 33.16 kB / 6.43 kB (26.00 kB of it the utilities sheet) |
+| `admin-utilities.css`, raw / transfer | — | 25.96 kB / 4.21 kB, one more request on an admin page load |
 
-* **Cost:** an admin downloads ~4.3 kB more (transfer) once, mostly utilities that `styles.css` also has. The `anyComponentStyle` warning budget is 32 kB (was 20 kB) to fit the sheet.
-* **Verified:** every element's computed style and box on the landing page and the five admin sections, at 390, 768, 1280 and 1536 px, plus the calendar with two bookings and its booking panel open, is identical before and after (32 snapshots, 0 differences; 108 utilities exist only in the admin sheet and are in use there). Angular 22 namespaces custom properties in component styles (`--%NS%`), but only under `provideCssVarNamespacing`, which the app does not use.
+### Not adopted: the sheet as the admin shell's component style
+
+The first version gave `AdminDashboard` the sheet as its component style (`ViewEncapsulation.None`); Angular inserts and removes it with the component. The frontend image build rejected it: `style-src` has no `'unsafe-inline'`, so the Dockerfile hashes every runtime `<style>` from its text in the bundles, and this one could not be hashed. Tailwind's escaped class names (`.mt-0\.5`) are escaped again in the JavaScript string, and Angular 22 rewrites custom properties in component styles (`--%NS%`, for `provideCssVarNamespacing`), so the text the browser gets is not the text in the bundle.
+
+### Verified
+
+* Every element's computed style and box on the five admin sections at 390, 768, 1280 and 1536 px, plus the calendar with two bookings and its booking panel open, is identical before and after (28 snapshots). The landing page after an admin signs out differs only in the 8 unused theme variables above; no rendered property differs. 108 utilities exist only in the admin sheet and are in use there.
+* No CSP violation with `style-src 'self'`. The Dockerfile's runtime-stylesheet inventory, run on the build, is unchanged (`cdk-visually-hidden,forms-validity-keyframes,style-elements:4`).
+* `admin-panel`, `a11y` and `landing-stability` pass against the production build; `ng serve` serves the sheet too.

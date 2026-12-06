@@ -62,6 +62,21 @@ class ContainerConfigGuardTest {
                 Files.readString(Path.of("frontend/src/styles.css")).contains("url('./assets/fonts/"),
                 "the font must be referenced relatively, so the build hashes it into media/");
 
+        // Angular does not hash a styles bundle that is not injected (angular.json "inject": false),
+        // so each one needs a revalidating location: the immutable js/css block would keep last
+        // release's file for months.
+        Matcher unhashedSheet = Pattern.compile("\"bundleName\": \"([^\"]+)\",\\s*\"inject\": false")
+                .matcher(Files.readString(Path.of("frontend/angular.json")));
+        while (unhashedSheet.find()) {
+            String location = "location = /" + unhashedSheet.group(1) + ".css {";
+            assertTrue(content.contains(location), "the unhashed stylesheet needs its own location: " + location);
+            String block = content.substring(content.indexOf(location));
+            block = block.substring(0, block.indexOf('}'));
+            assertTrue(
+                    block.contains("add_header Cache-Control \"no-cache\";"),
+                    "the unhashed stylesheet must be revalidated: " + location);
+        }
+
         // Verify index.html not immutable (served via location / try_files)
         assertTrue(content.contains("location / {") && content.contains("try_files"), "index.html via location /");
 
