@@ -442,10 +442,62 @@ describe('BookingStore', () => {
     httpMock
       .expectOne('/api/v1/appointments')
       .flush({ message: 'Slot conflict' }, { status: 409, statusText: 'Conflict' });
+    // A refusal re-checks availability (see the next test).
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush([]);
     await fixture.whenStable();
 
     expect(flash().errorMessage()).toBe('Slot conflict');
     expect(store.isSubmitting()).toBe(false);
+    consoleError.mockRestore();
+  });
+
+  it('re-checks availability when the server refuses the slot', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: FUTURE,
+      bookingTime: '10:00',
+    }));
+    await answerBusySlots();
+
+    store.submitBooking();
+    httpMock
+      .expectOne('/api/v1/appointments')
+      .flush(
+        { message: 'The selected slot is already booked or unavailable.' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush(['10:00']);
+    await fixture.whenStable();
+
+    // The taken slot is no longer offered, so step 3 must be answered again.
+    expect(store.isSlotUnavailable('10:00')).toBe(true);
+    expect(store.isStepValid(3)).toBe(false);
+    consoleError.mockRestore();
+  });
+
+  it('does not re-check availability after a failure that says nothing about the slot', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: FUTURE,
+    }));
+    await answerBusySlots();
+
+    store.submitBooking();
+    httpMock
+      .expectOne('/api/v1/appointments')
+      .flush(null, { status: 503, statusText: 'Service Unavailable' });
+    TestBed.tick();
+    httpMock.expectNone(isBusySlotsLookup);
     consoleError.mockRestore();
   });
 
@@ -641,6 +693,9 @@ describe('BookingStore', () => {
 
       store.submitBooking();
       httpMock.expectOne('/api/v1/appointments').flush({ message }, { status, statusText: 'x' });
+      // A 400 or 409 also re-checks availability.
+      TestBed.tick();
+      httpMock.match(isBusySlotsLookup).forEach((lookup) => lookup.flush([]));
       await fixture.whenStable();
 
       expect(flash().errorMessage()).toBe(message);

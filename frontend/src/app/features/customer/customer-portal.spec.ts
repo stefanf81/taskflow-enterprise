@@ -261,7 +261,13 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
           { message: 'The selected slot is already booked or unavailable.' },
           { status: 409, statusText: 'x' },
         );
+      // ...and the picker asks again, so the slot just taken is no longer offered.
+      await Promise.resolve();
+      TestBed.tick();
+      availabilityOf('pub-1').flush(['15:00']);
       await fixture.whenStable();
+      fixture.detectChanges();
+      expect(buttonWith('3:00 PM')).toBeUndefined();
 
       expect(TestBed.inject(FlashMessages).errorMessage()).toBe(
         'The selected slot is already booked or unavailable.',

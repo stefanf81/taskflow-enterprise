@@ -768,6 +768,9 @@ export class BookingStore {
           }
           errorMessage.set(extractApiError(err, 'Failed to submit booking request.'));
           this.isSubmitting.set(false);
+          // A refusal (400, 409) is most often a slot taken since the last check: ask again, or
+          // the grid keeps offering it and every retry fails the same way.
+          if (err?.status === 400 || err?.status === 409) this.retrySlots();
         },
       });
   }

@@ -167,6 +167,11 @@ describe('PostBookingActionsComponent', () => {
 
       expect(flash.errorMessage()).toBe('The selected slot is already booked or unavailable.');
       expect(fixture.nativeElement.querySelector('app-reschedule-picker')).not.toBeNull();
+      // ...and the picker asks again, so the slot just taken is no longer offered.
+      TestBed.tick();
+      httpMock
+        .expectOne('/api/v1/appointments/public/reschedule/abc-1/availability')
+        .flush(['10:00']);
     });
   });
 

@@ -105,6 +105,32 @@ describe('ReschedulePicker', () => {
     expect(picker.selectedDate()).toBe(days[1]);
   });
 
+  it('re-checks the day on request and drops a chosen slot that is now taken', async () => {
+    const days = rescheduleDates(shopWallClock(zone), DEFAULT_SHOP_RULES, DEFAULT_TIME_SLOTS);
+    picker.selectedDate.set(days[1] as string);
+    await answerAvailability();
+    picker.selectedTime.set('13:00');
+
+    // A re-check that finds the slot still free keeps it.
+    (fixture.componentInstance as ReschedulePicker).reloadAvailability();
+    TestBed.tick();
+    httpMock.expectOne((req) => req.url.includes('/availability')).flush(['10:00']);
+    await fixture.whenStable();
+    expect(picker.selectedTime()).toBe('13:00');
+
+    // One that finds it taken (the parent's save was refused) clears it: Save is disabled again.
+    (fixture.componentInstance as ReschedulePicker).reloadAvailability();
+    TestBed.tick();
+    httpMock.expectOne((req) => req.url.includes('/availability')).flush(['13:00']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(picker.selectedTime()).toBe('');
+    const save = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeList).find(
+      (button) => button.textContent?.includes('Save new time'),
+    ) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+
   it('preselects the day the booking is on, or the first open one', () => {
     const days = rescheduleDates(shopWallClock(zone), DEFAULT_SHOP_RULES, DEFAULT_TIME_SLOTS);
 

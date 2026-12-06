@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { CustomerStore } from '../../core/customer/customer.store';
@@ -55,6 +55,8 @@ export class CustomerPortal {
   protected readonly totalPages = this.customerStore.totalPages;
   /** The booking whose reschedule picker is open (one at a time), or null. */
   protected readonly reschedulingPublicId = signal<string | null>(null);
+  /** The open picker (one at a time, see {@link reschedulingPublicId}). */
+  private readonly reschedulePicker = viewChild(ReschedulePicker);
 
   protected openReschedule(publicId: string): void {
     this.reschedulingPublicId.set(publicId);
@@ -70,10 +72,13 @@ export class CustomerPortal {
       slot.bookingDate,
       slot.bookingTime,
     );
-    if (ok) {
-      this.reschedulingPublicId.set(null);
-      this.flash.showSuccess('Appointment moved. It is pending the shop’s confirmation again.');
+    if (!ok) {
+      // Most often the slot was taken meanwhile: show the day as it is now.
+      this.reschedulePicker()?.reloadAvailability();
+      return;
     }
+    this.reschedulingPublicId.set(null);
+    this.flash.showSuccess('Appointment moved. It is pending the shop’s confirmation again.');
   }
 
   protected loadAppointments(): void {

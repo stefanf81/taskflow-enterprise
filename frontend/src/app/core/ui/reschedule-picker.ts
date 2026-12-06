@@ -159,9 +159,17 @@ export class ReschedulePicker {
       return dates.includes(this.currentDate()) ? this.currentDate() : (dates[0] ?? '');
     },
   });
-  protected readonly selectedTime = linkedSignal({
-    source: this.selectedDate,
-    computation: () => '',
+  /**
+   * The chosen slot, for as long as it is still offered on the chosen day: another day, a slot
+   * that has started, or one a re-check found taken (see {@link reloadAvailability}) clears it,
+   * so Save never sends a time the list no longer shows.
+   */
+  protected readonly selectedTime = linkedSignal<{ date: string; slots: string[] }, string>({
+    source: () => ({ date: this.selectedDate(), slots: this.slots() }),
+    computation: ({ date, slots }, previous) =>
+      previous && previous.source.date === date && slots.includes(previous.value)
+        ? previous.value
+        : '',
   });
 
   private readonly refreshTick = signal(0);
@@ -203,6 +211,15 @@ export class ReschedulePicker {
   });
 
   protected retry(): void {
+    this.reloadAvailability();
+  }
+
+  /**
+   * Asks the server for the day's availability again. The parent calls it when a save failed:
+   * the usual cause is a slot taken since the list was loaded, and without a re-check the picker
+   * kept offering it.
+   */
+  reloadAvailability(): void {
     refreshResource(this.busyResource, this.refreshTick);
   }
 
