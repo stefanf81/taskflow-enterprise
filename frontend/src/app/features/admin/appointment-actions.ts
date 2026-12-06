@@ -103,6 +103,15 @@ export class AppointmentActions {
     return results;
   }
 
+  /**
+   * Bookings were changed in this tab by something other than these actions: time off or new
+   * weekly hours cancel the conflicting ones on the server. The list and the calendar reload as
+   * after an action; neither may rely on the event stream, which can be paused in this tab.
+   */
+  changedHere(): void {
+    this.reload();
+  }
+
   private reload(): void {
     this.store.changedHere();
     this.changedSubject.next();

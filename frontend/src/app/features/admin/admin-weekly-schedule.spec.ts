@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
-import { AppointmentStore } from './appointment.store';
+import { AppointmentActions } from './appointment-actions';
 import { BarberStore } from './barber.store';
 import { AuthState } from '../../core/auth/auth.state';
 
@@ -32,7 +32,7 @@ describe('AdminWeeklySchedule', () => {
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AppointmentStore, useValue: { changedHere } },
+        { provide: AppointmentActions, useValue: { changedHere } },
       ],
     });
     httpMock = TestBed.inject(HttpTestingController);
