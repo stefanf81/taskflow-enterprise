@@ -211,6 +211,19 @@ describe('authGuard', () => {
       expect(loadPage).toHaveBeenCalled();
     });
 
+    it('asks again in a tab that settled as signed out once another tab has signed in', async () => {
+      // This tab was signed out (or never signed in): the bootstrap is done, with no role.
+      auth.isBootstrapDone.mockReturnValue(true);
+      auth.bootstrap.mockReturnValue(of('ROLE_ADMIN'));
+      // Another tab signed in: the browser holds a session again.
+      setHint();
+
+      const result = enter();
+      expect(result).toBeInstanceOf(Observable);
+      expect(await firstValueFrom(result as Observable<unknown>)).toBe(true);
+      expect(auth.bootstrap).toHaveBeenCalled();
+    });
+
     it('downloads nothing for a browser without a session', () => {
       void enter();
       expect(loadPage).not.toHaveBeenCalled();

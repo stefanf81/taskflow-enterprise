@@ -52,11 +52,14 @@ export const authGuard: CanActivateFn = (_route, state) => {
   }
 
   // No role in memory yet — try to restore from the server. A failure other than "no session"
-  // leaves the bootstrap open, so the next guarded navigation (Back, a reload) asks again.
-  if (!auth.isBootstrapDone()) {
+  // leaves the bootstrap open, so the next guarded navigation (Back, a reload) asks again. A tab
+  // that has settled as signed out asks again too once the browser holds a session (the hint
+  // cookie): another tab signed in since, and this tab never hears of it.
+  const renewable = hasRenewableSession();
+  if (!auth.isBootstrapDone() || renewable) {
     // The router downloads a lazy page only once its guards have passed, and this one waits for
     // /auth/me: on a reload or deep link the dashboard's chunks would start one round trip late.
-    if (hasRenewableSession()) prefetchComponents(state.root);
+    if (renewable) prefetchComponents(state.root);
     const flash = inject(FlashMessages);
     return auth.bootstrap().pipe(
       map((resolvedRole) => decide(resolvedRole)),

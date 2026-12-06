@@ -218,7 +218,8 @@ export class AuthState {
    * request. Every sign-in and sign-out is therefore announced on {@link SESSION_CHANNEL}, and a
    * signed-in tab that hears of a different session drops its own: back to the landing page, and
    * after a sign-in it restores the new principal the way a reload would. A guest tab stays as it
-   * is (a guest booking in progress is not cut off); its next guarded navigation finds the session.
+   * is (a guest booking in progress is not cut off); its next guarded navigation finds the session
+   * (`authGuard` asks again whenever the session hint is present).
    * So the channel is open only while this tab is signed in ({@link setPrincipal} to
    * {@link clear}): an open BroadcastChannel can keep a page out of the back/forward cache, and
    * guest pages, the landing page first, should stay eligible. A page restored from that cache
@@ -290,7 +291,8 @@ export class AuthState {
     this.isLoggedIn.set(false);
     this.channel?.close();
     this.channel = null;
-    // We now KNOW there is no session, so guarded navigations must not re-ask the server.
+    // We now KNOW there is no session, so guarded navigations must not re-ask the server, until
+    // the browser holds one again (another tab signed in: authGuard checks the session hint).
     this.bootstrapDone.set(true);
     // Invalidate any in-flight bootstrap so the next bootstrap() starts fresh.
     this.bootstrap$ = null;
