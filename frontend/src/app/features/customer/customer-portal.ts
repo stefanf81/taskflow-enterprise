@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { CustomerStore } from '../../core/customer/customer.store';
@@ -38,6 +38,12 @@ export class CustomerPortal {
     download: downloadIcon,
   };
   private readonly shopClock = inject(ShopClock);
+
+  constructor() {
+    // Cancel and Reschedule disappear once a booking has started: keep "now" moving while the
+    // page is open (every minute, and when the tab is shown again).
+    this.shopClock.watch(inject(DestroyRef));
+  }
   private readonly router = inject(Router);
 
   readonly errorMessage = this.flash.errorMessage;

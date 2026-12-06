@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -21,6 +21,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   let fixture: ComponentFixture<CustomerPortal>;
   let component: CustomerPortal;
   let httpMock: HttpTestingController;
+  let watchClock: ReturnType<typeof vi.fn<(owner: unknown) => void>>;
 
   const mockAppointments: AppointmentPage = {
     content: [
@@ -57,6 +58,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   };
 
   beforeEach(async () => {
+    watchClock = vi.fn<(owner: unknown) => void>();
     await TestBed.configureTestingModule({
       imports: [CustomerPortal],
       providers: [
@@ -71,7 +73,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
           useValue: {
             now: () => new Date(2026, 6, 15, 12, 0),
             rules: () => DEFAULT_SHOP_RULES,
-            watch: () => undefined,
+            watch: (owner: unknown) => watchClock(owner),
             tick: () => undefined,
           },
         },
@@ -103,6 +105,12 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   it('should compile and render the customer portal', () => {
     expect(component).toBeTruthy();
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('My Appointments');
+  });
+
+  it('keeps the shop clock running while open, so a booking that starts loses its buttons', () => {
+    expect(watchClock).toHaveBeenCalledTimes(1);
+    const owner = watchClock.mock.calls[0]?.[0] as { onDestroy?: unknown } | undefined;
+    expect(typeof owner?.onDestroy).toBe('function');
   });
 
   it('should expose the loaded appointments', () => {
