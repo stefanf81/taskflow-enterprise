@@ -79,6 +79,21 @@ describe('AdminRetailProducts', () => {
     expect(el().querySelector('[role="alert"]')?.textContent).toContain('Product name is required');
   });
 
+  it('refuses an empty position instead of saving it as 0', () => {
+    button('Add product').click();
+    fixture.detectChanges();
+    type('product-name', 'Matte Paste');
+    type('product-price', '18.5');
+    type('product-position', '');
+    (el().querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    httpMock.expectNone({ method: 'POST', url: URL });
+    expect(el().querySelector('[role="alert"]')?.textContent).toContain(
+      'Position must be a whole number',
+    );
+  });
+
   it('edits a product and shows a server error', async () => {
     button('Edit').click();
     fixture.detectChanges();

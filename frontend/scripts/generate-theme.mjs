@@ -7,10 +7,10 @@
  * `styles.css` imports the generated CSS instead of hand-maintaining hex
  * values. Run with `--check` to fail when the generated file is stale (CI).
  * Both modes also fail when a token pair drops below WCAG AA contrast (see
- * theme-contrast.mjs).
+ * theme-contrast.mjs), and when the app's CSS or templates hard-code a colour.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import prettier from 'prettier';
 import { evaluateContrast } from './theme-contrast.mjs';
@@ -30,12 +30,69 @@ if (contrastFailures.length > 0) {
   process.exit(1);
 }
 
+/**
+ * Colour literals in the app's own styles and templates. Every colour comes from tokens.json
+ * (`--color-*`, `--shade-*`, Tailwind utilities); one hard-coded anywhere else misses the next
+ * palette change, and nothing else would notice.
+ */
+function findColourLiterals() {
+  const literalInCss = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\(/i;
+  // In templates `#name` is a template reference or a link, so only an arbitrary Tailwind value
+  // (`bg-[#fff]`), an SVG paint attribute or a colour function counts.
+  const literalInTemplate =
+    /\[#[0-9a-f]{3,8}\]|\b(?:fill|stroke|stop-color|color)="#[0-9a-f]{3,8}"|\b(?:rgba?|hsla?)\(/i;
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (path === outputPath || entry.name.endsWith('.spec.ts')) continue;
+      else if (/\.(css|html|ts)$/.test(entry.name)) {
+        const isCss = entry.name.endsWith('.css');
+        // Comments may name a colour; only code counts.
+        const text = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) =>
+          c.replace(/[^\n]/g, ' '),
+        );
+        text.split('\n').forEach((line, index) => {
+          if ((isCss ? literalInCss : literalInTemplate).test(line)) {
+            found.push(`${relative(root, path)}:${index + 1}: ${line.trim()}`);
+          }
+        });
+      }
+    }
+  };
+  walk(resolve(root, 'src'));
+  return found;
+}
+
+const colourLiterals = findColourLiterals();
+if (colourLiterals.length > 0) {
+  console.error('Hard-coded colours (use a token from shared/theme/tokens.json):');
+  for (const line of colourLiterals) console.error(`  ${line}`);
+  process.exit(1);
+}
+
 /** `gold.main` -> `#c5a059`: a semantic token names a palette colour. */
 function paletteColor(path) {
   const value = path.split('.').reduce((node, key) => node?.[key], tokens.colors);
   if (typeof value !== 'string')
     throw new Error(`semantic token points at unknown colour "${path}"`);
   return value;
+}
+
+/** `#c5a059`, 0.15 -> `rgba(197, 160, 89, 0.15)` (the same as @taskflow/theme's withAlpha). */
+function withAlpha(hex, alpha) {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) throw new Error(`a shade needs an opaque #rrggbb colour, got "${hex}"`);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(match[1].slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** A translucent shade: a semantic colour at an opacity, as a plain rgba(). */
+function shadeColor(name, { color, opacity }) {
+  const path = tokens.semantic[color];
+  if (typeof path !== 'string') throw new Error(`shade "${name}" names unknown colour "${color}"`);
+  return withAlpha(paletteColor(path), opacity);
 }
 
 // Only purpose names reach the theme (and so Tailwind's utilities: bg-surface, text-accent, …).
@@ -49,6 +106,12 @@ const variables = [
   ...Object.entries(tokens.font).map(([name, value]) => [`--font-${name}`, value]),
 ];
 
+// Shades are plain custom properties, not theme variables: they make no Tailwind utilities, and
+// rgba() needs none of the fallbacks the CSS minifier adds to a color-mix().
+const shades = Object.entries(tokens.shade ?? {})
+  .filter(([name]) => !name.startsWith('$'))
+  .map(([name, shade]) => [`--shade-${name}`, shadeColor(name, shade)]);
+
 // Format with the repo's Prettier config so `prettier --check .` stays green
 // and the --check comparison is stable.
 const generated = await prettier.format(
@@ -59,6 +122,9 @@ const generated = await prettier.format(
     ' */',
     '@theme {',
     ...variables.map(([name, value]) => `  ${name}: ${value};`),
+    '}',
+    ':root {',
+    ...shades.map(([name, value]) => `  ${name}: ${value};`),
     '}',
     '',
   ].join('\n'),

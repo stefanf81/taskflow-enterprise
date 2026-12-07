@@ -1,10 +1,16 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { describe, beforeEach, afterEach, expect, it, vi } from 'vitest';
 import {
   AdminEventsService,
   EVENT_SOURCE_FACTORY,
   EventSourceFactory,
+  OWN_ECHO_WINDOW_MS,
 } from './admin-events.service';
+import { authInterceptor } from '../../core/auth/auth.interceptor';
+import { AuthState, SESSION_EXPIRED_MESSAGE } from '../../core/auth/auth.state';
 import { SessionEvents } from '../../core/session-events';
 
 class FakeEventSource {
@@ -53,6 +59,10 @@ describe('AdminEventsService', () => {
   let service: AdminEventsService;
   let sources: FakeEventSource[];
   let factory: ReturnType<typeof vi.fn<EventSourceFactory>>;
+  let httpTesting: HttpTestingController;
+  /** The session checks sent so far (and not yet answered). */
+  const sessionChecks = () =>
+    httpTesting.match((req) => req.method === 'HEAD' && req.url === '/api/v1/auth/me');
   const source = (index = 0): FakeEventSource => sources[index] as FakeEventSource;
 
   beforeEach(() => {
@@ -64,14 +74,21 @@ describe('AdminEventsService', () => {
       return next as unknown as EventSource;
     });
     TestBed.configureTestingModule({
-      providers: [{ provide: EVENT_SOURCE_FACTORY, useValue: factory }],
+      providers: [
+        { provide: EVENT_SOURCE_FACTORY, useValue: factory },
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+      ],
     });
+    httpTesting = TestBed.inject(HttpTestingController);
     service = TestBed.inject(AdminEventsService);
   });
 
   afterEach(() => {
     service.close();
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('opens a same-origin cookie-authenticated stream once', () => {
@@ -96,6 +113,89 @@ describe('AdminEventsService', () => {
     );
 
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  describe("this tab's own changes", () => {
+    let reload: ReturnType<typeof vi.fn<() => void>>;
+    const changed = (appointmentId: number) =>
+      source().emit(
+        'appointment.updated',
+        JSON.stringify({ type: 'UPDATED', appointmentId, occurredAt: '2026-08-06T12:00:00Z' }),
+      );
+
+    beforeEach(() => {
+      reload = vi.fn<() => void>();
+      service.appointmentChanges.subscribe(reload);
+      service.connect();
+      source().open();
+    });
+
+    it('drops the echo that arrives while the request is still in flight', () => {
+      const settle = service.expectOwnChange(7);
+      changed(7);
+      settle(true);
+      expect(reload).not.toHaveBeenCalled();
+
+      // A second event is somebody else's change.
+      changed(7);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('drops the echo that arrives after the answer, within the window', () => {
+      service.expectOwnChange(8)(true);
+      vi.advanceTimersByTime(OWN_ECHO_WINDOW_MS);
+      changed(8);
+      expect(reload).not.toHaveBeenCalled();
+
+      changed(8);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the event on once the window has passed', () => {
+      service.expectOwnChange(9)(true);
+      vi.advanceTimersByTime(OWN_ECHO_WINDOW_MS + 1);
+      changed(9);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes the event on after a failed change, and for other bookings', () => {
+      service.expectOwnChange(10)(false);
+      changed(10);
+      service.expectOwnChange(11);
+      changed(12);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('passes the echo on when the request fails after it arrived (committed, answer lost)', () => {
+      const settle = service.expectOwnChange(15);
+      changed(15);
+      expect(reload).not.toHaveBeenCalled();
+
+      settle(false);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      // The echo was passed on once: a later event is someone else's change, as usual.
+      changed(15);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('counts only the first settle', () => {
+      const settle = service.expectOwnChange(13);
+      settle(true);
+      settle(false);
+      changed(13);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it('forgets the expected echoes when the stream is closed', () => {
+      service.expectOwnChange(14)(true);
+      service.close();
+      service.connect();
+      source(1).open();
+      reload.mockClear();
+      changed(14);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('closes the stream and clears connected state', () => {
@@ -208,14 +308,72 @@ describe('AdminEventsService', () => {
       expect(service.connected()).toBe(false);
     });
 
-    it('refreshes the list at each failed attempt so an expired session surfaces as a 401', () => {
+    it('asks for a reload and checks the session at each failed attempt', () => {
       const reload = vi.fn();
       service.appointmentChanges.subscribe(reload);
       service.connect();
+      source().open();
 
       source().failPermanently();
-
       expect(reload).toHaveBeenCalledTimes(1);
+      const [check] = sessionChecks();
+      expect(check?.request.method).toBe('HEAD');
+      // A failure that says nothing about the session (offline, 5xx) is dropped.
+      check?.flush(null, { status: 502, statusText: 'Bad Gateway' });
+
+      vi.advanceTimersByTime(1_000);
+      source(1).failPermanently();
+      expect(sessionChecks()).toHaveLength(1);
+    });
+
+    it('checks the session on neither an open nor a transient drop', () => {
+      service.connect();
+      source().open();
+      source().dropTransiently();
+      source().open();
+
+      expect(sessionChecks()).toHaveLength(0);
+    });
+
+    describe('once the access cookie has expired', () => {
+      let authState: AuthState;
+
+      beforeEach(() => {
+        document.cookie = 'taskflow_session=1; path=/';
+        vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+        authState = TestBed.inject(AuthState);
+        authState.applyRole('ROLE_ADMIN', 'admin');
+        service.connect();
+      });
+
+      afterEach(() => {
+        document.cookie = 'taskflow_session=; max-age=0; path=/';
+      });
+
+      it('renews the session, wherever the owner is on the dashboard', () => {
+        source().failPermanently();
+        sessionChecks()[0]?.flush(null, { status: 401, statusText: 'Unauthorized' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        sessionChecks()[0]?.flush(null);
+
+        expect(authState.isLoggedIn()).toBe(true);
+        vi.advanceTimersByTime(1_000);
+        expect(sources).toHaveLength(2);
+      });
+
+      it('ends a session the server rejected, and stops reconnecting', () => {
+        source().failPermanently();
+        sessionChecks()[0]?.flush(null, { status: 401, statusText: 'Unauthorized' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush(null, { status: 401, statusText: 'Unauthorized' });
+
+        expect(authState.sessionNotice()).toBe(SESSION_EXPIRED_MESSAGE);
+        vi.advanceTimersByTime(60_000);
+        expect(sources).toHaveLength(1);
+      });
     });
 
     it('stops reconnecting once closed', () => {
@@ -240,6 +398,73 @@ describe('AdminEventsService', () => {
       expect(source().close).toHaveBeenCalled();
       expect(factory).toHaveBeenCalledTimes(1);
       expect(service.connected()).toBe(false);
+    });
+
+    describe('after an eviction', () => {
+      let visibility: DocumentVisibilityState;
+
+      beforeEach(() => {
+        visibility = 'hidden';
+        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+        service.connect();
+        source().open();
+        source().emit('evicted', 'connection-limit');
+      });
+
+      const showTab = (state: DocumentVisibilityState) => {
+        visibility = state;
+        document.dispatchEvent(new Event('visibilitychange'));
+      };
+
+      it('reports that the tab is no longer live', () => {
+        expect(service.evicted()).toBe(true);
+        expect(service.connected()).toBe(false);
+      });
+
+      it('takes the stream back on resume() and catches up on what it missed', () => {
+        const changes = vi.fn();
+        service.appointmentChanges.subscribe(changes);
+
+        service.resume();
+        expect(service.evicted()).toBe(false);
+        expect(factory).toHaveBeenCalledTimes(2);
+
+        source(1).open();
+        expect(service.connected()).toBe(true);
+        expect(changes).toHaveBeenCalledTimes(1);
+      });
+
+      it('resumes by itself when the owner comes back to the tab', () => {
+        showTab('visible');
+
+        expect(service.evicted()).toBe(false);
+        expect(factory).toHaveBeenCalledTimes(2);
+      });
+
+      it('does not reconnect while the tab stays hidden', () => {
+        showTab('hidden');
+        vi.advanceTimersByTime(60_000);
+
+        expect(service.evicted()).toBe(true);
+        expect(factory).toHaveBeenCalledTimes(1);
+      });
+
+      it('forgets the eviction once closed, so returning to the tab reconnects nothing', () => {
+        service.close();
+        expect(service.evicted()).toBe(false);
+
+        showTab('visible');
+        expect(factory).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not reconnect a stream that was not evicted when the tab becomes visible', () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      service.connect();
+      source().open();
+
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(factory).toHaveBeenCalledTimes(1);
     });
 
     it('stops reconnecting when the session ends (logout)', () => {

@@ -4,6 +4,8 @@ import { Injectable, signal } from '@angular/core';
 export interface LookbookPick {
   serviceName: string;
   category: string;
+  /** The catalog id of the card's service (the seeded row), so a renamed service still matches. */
+  serviceId?: number;
   /** Distinguishes two consecutive picks of the same style. */
   seq: number;
 }
@@ -22,8 +24,8 @@ export class LookbookSelectionBus {
   readonly pick = signal<LookbookPick | null>(null);
   private seq = 0;
 
-  select(serviceName: string, category: string): void {
+  select(serviceName: string, category: string, serviceId?: number): void {
     this.seq += 1;
-    this.pick.set({ serviceName, category, seq: this.seq });
+    this.pick.set({ serviceName, category, serviceId, seq: this.seq });
   }
 }

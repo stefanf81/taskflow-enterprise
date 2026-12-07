@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { extractApiError } from '../../core/api/extract-api-error';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { Button } from '../../core/ui/button';
@@ -71,6 +71,11 @@ export class AdminAppointmentsTab {
     search: searchIcon,
     x: xIcon,
   };
+
+  constructor() {
+    // The list and its stats load, and follow the event stream, only while this section is shown.
+    this.store.show(inject(DestroyRef));
+  }
 
   setFilter(filter: string): void {
     this.store.setFilter(filter);

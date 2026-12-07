@@ -1,0 +1,9 @@
+/* The Tailwind theme both utility stylesheets build on: the global `styles.css` and the admin
+   section's `features/admin/admin-utilities.css`. Keep theme changes here, so the two agree. */
+@import './tokens.generated.css';
+
+/* Accessibility override: Tailwind's zinc-500 fails AA on the dark surfaces, so it is the
+   palette's muted text colour (`fg-subtle`, checked by theme-contrast.mjs) instead. */
+@theme {
+  --color-zinc-500: var(--color-fg-subtle);
+}
