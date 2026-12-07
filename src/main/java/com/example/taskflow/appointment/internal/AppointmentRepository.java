@@ -136,21 +136,44 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
             @Param("endDate") LocalDate endDate);
 
     /**
-     * Dashboard counters. Every SUM is wrapped in COALESCE: SUM over an empty table is
-     * NULL, which previously failed to map onto the primitive record components and made
-     * the admin listing return 500 until the first booking existed. {@code total} excludes
-     * cancelled bookings (a cancelled booking used to be deleted and never counted).
-     * Revenue uses the price snapshotted at booking time and only falls back to the live
-     * service price for legacy rows that have none.
+     * Dashboard counters, from two index-only reads instead of one scan of the whole table joined
+     * to its services (BENCHMARKS.md §90): the counts per status from
+     * {@code idx_appointment_status_date}, and the revenue of APPROVED rows from the V46 partial
+     * index. {@code total} excludes cancelled bookings (a cancelled booking used to be deleted and
+     * never counted). An empty table gives zeros.
      */
-    @Query("SELECT new com.example.taskflow.appointment.AppointmentStats("
-            + "COALESCE(SUM(CASE WHEN a.status <> com.example.taskflow.appointment.AppointmentStatus.CANCELLED THEN 1 ELSE 0 END), 0L), "
-            + "COALESCE(SUM(CASE WHEN a.status = com.example.taskflow.appointment.AppointmentStatus.PENDING THEN 1 ELSE 0 END), 0L), "
-            + "COALESCE(SUM(CASE WHEN a.status = com.example.taskflow.appointment.AppointmentStatus.APPROVED THEN 1 ELSE 0 END), 0L), "
-            + "COALESCE(SUM(CASE WHEN a.status = com.example.taskflow.appointment.AppointmentStatus.DENIED THEN 1 ELSE 0 END), 0L), "
-            + "COALESCE(SUM(CASE WHEN a.status = com.example.taskflow.appointment.AppointmentStatus.PENDING AND a.bookingDate < :now THEN 1 ELSE 0 END), 0L), "
-            + "0, "
-            + "COALESCE(SUM(CASE WHEN a.status = com.example.taskflow.appointment.AppointmentStatus.APPROVED THEN CAST(COALESCE(a.priceAtBooking, s.price) AS double) ELSE 0.0 END), 0.0)) "
-            + "FROM Appointment a LEFT JOIN a.service s")
-    com.example.taskflow.appointment.AppointmentStats getAppointmentStats(@Param("now") LocalDate now);
+    default com.example.taskflow.appointment.AppointmentStats getAppointmentStats(LocalDate today) {
+        long pending = 0;
+        long approved = 0;
+        long denied = 0;
+        long overdue = 0;
+        for (StatusCount row : countPerStatus(today)) {
+            switch (row.status()) {
+                case PENDING -> {
+                    pending = row.count();
+                    overdue = row.before();
+                }
+                case APPROVED -> approved = row.count();
+                case DENIED -> denied = row.count();
+                case CANCELLED -> {}
+            }
+        }
+        return new com.example.taskflow.appointment.AppointmentStats(
+                pending + approved + denied, pending, approved, denied, overdue, 0, approvedRevenue());
+    }
+
+    /** Rows per status, and how many of them are dated before {@code today}. */
+    @Query("SELECT new com.example.taskflow.appointment.internal.StatusCount(a.status, COUNT(*), "
+            + "SUM(CASE WHEN a.bookingDate < :today THEN 1L ELSE 0L END)) "
+            + "FROM Appointment a GROUP BY a.status")
+    List<StatusCount> countPerStatus(@Param("today") LocalDate today);
+
+    /**
+     * Revenue of APPROVED bookings: the price snapshotted at booking time, falling back to the live
+     * service price only for legacy rows that have none.
+     */
+    @Query("SELECT COALESCE(SUM(CAST(COALESCE(a.priceAtBooking, s.price) AS double)), 0.0) "
+            + "FROM Appointment a LEFT JOIN a.service s "
+            + "WHERE a.status = com.example.taskflow.appointment.AppointmentStatus.APPROVED")
+    double approvedRevenue();
 }

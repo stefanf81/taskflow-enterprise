@@ -3,6 +3,7 @@ package com.example.taskflow.appointment;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -30,6 +31,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -46,6 +48,9 @@ class CustomerOwnershipIntegrationTest {
 
     private static final String BARBER = "Ownership Barber";
     private static final String SERVICE = "Ownership Cut";
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Autowired
     private MockMvc mockMvc;
@@ -200,19 +205,38 @@ class CustomerOwnershipIntegrationTest {
                 "a failed cross-customer cancel must not delete the booking");
     }
 
+    /**
+     * A taken address gets the same 201 as a new one (registration must not tell who is a
+     * customer), the account keeps its owner's password, and the owner gets one notice however
+     * often the address is tried.
+     */
     @Test
-    void duplicateRegistration_isRejected() throws Exception {
+    void duplicateRegistration_answersLikeANewOneAndNotifiesTheOwnerOnce() throws Exception {
         register("victim@example.com", "victim-pass-123");
 
         Map<String, Object> request = new HashMap<>();
         request.put("fullName", "Imposter");
-        request.put("email", "victim@example.com");
+        request.put("email", "Victim@Example.com");
         request.put("password", "imposter-pass-123");
         request.put("phone", "555-0333");
-        mockMvc.perform(post("/api/v1/auth/register")
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post("/api/v1/auth/register")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.message", containsString("Registration received")));
+        }
+
+        login("victim@example.com", "victim-pass-123");
+        mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest());
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("username", "victim@example.com", "password", "imposter-pass-123"))))
+                .andExpect(status().isUnauthorized());
+        Integer notices = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notification_outbox WHERE recipient = ? AND message LIKE 'Subject: Your account - %'",
+                Integer.class, "victim@example.com");
+        assertEquals(1, notices, "one notice per address per day, however often it is tried");
     }
 
     @Test

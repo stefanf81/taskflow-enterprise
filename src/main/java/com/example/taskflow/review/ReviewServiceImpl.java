@@ -85,7 +85,8 @@ class ReviewServiceImpl implements ReviewService {
                         .customerEmail()
                         .trim()
                         .equalsIgnoreCase(request.customerEmail().trim())) {
-            throw new IllegalArgumentException("Verification failed: the provided email does not match this booking.");
+            // The same answer as an unknown booking: a distinct one would confirm the id exists.
+            throw new ResourceNotFoundException("Appointment not found or not available for review.");
         }
 
         // Compare against the enum directly for type safety rather than the

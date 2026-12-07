@@ -1620,7 +1620,7 @@
                 }
               }
             },
-            "description": "Invalid or mismatched email, declined booking, or booking already started"
+            "description": "Invalid email, declined booking, or booking already started"
           },
           "404": {
             "content": {
@@ -1630,7 +1630,7 @@
                 }
               }
             },
-            "description": "Appointment with given public ID not found"
+            "description": "Booking not found or verification failed (the same answer for both)"
           }
         },
         "security": [],
@@ -2192,7 +2192,7 @@
                 }
               }
             },
-            "description": "Account created successfully"
+            "description": "Registration received: the account was created, or the address already had one and its owner was e-mailed instead (the same answer either way)"
           },
           "400": {
             "content": {
@@ -2202,7 +2202,7 @@
                 }
               }
             },
-            "description": "Email already registered or invalid input"
+            "description": "Invalid input"
           }
         },
         "security": [],
@@ -3458,7 +3458,7 @@
                 }
               }
             },
-            "description": "Appointment with given public ID not found"
+            "description": "Booking not found or verification failed (the same answer for both)"
           }
         },
         "security": [],

@@ -20,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 public interface NotificationOutboxRepository extends JpaRepository<NotificationOutbox, Long> {
     List<NotificationOutbox> findTop100ByOrderBySentAtDescIdDesc();
 
+    /** Whether this exact message was already enqueued for the recipient since {@code since}. */
+    boolean existsByRecipientAndMessageAndSentAtAfter(String recipient, String message, LocalDateTime since);
+
     /**
      * Atomically claim claimable rows for delivery. Uses PESSIMISTIC_WRITE with
      * a SKIP LOCKED hint (jakarta.persistence.lock.timeout = -2 → PostgreSQL
@@ -101,4 +104,14 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM NotificationOutbox n WHERE n.status = 'SENT' AND n.sentAt < :cutoff")
     int deleteSentBefore(@Param("cutoff") LocalDateTime cutoff);
+
+    /**
+     * Retention: deletes abandoned rows (FAILED at the retry cap, never claimed again) enqueued
+     * before the cutoff. They hold a recipient address and a message body like delivered rows, and
+     * nothing will ever send them. Returns the number deleted.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM NotificationOutbox n WHERE n.status = 'FAILED' AND n.retryCount >= :max AND n.sentAt < :cutoff")
+    int deleteAbandonedBefore(@Param("max") int maxAttempts, @Param("cutoff") LocalDateTime cutoff);
 }
