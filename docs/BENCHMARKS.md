@@ -3508,3 +3508,26 @@ The first version gave `AdminDashboard` the sheet as its component style (`ViewE
 * Every element's computed style and box on the five admin sections at 390, 768, 1280 and 1536 px, plus the calendar with two bookings and its booking panel open, is identical before and after (28 snapshots). The landing page after an admin signs out differs only in the 8 unused theme variables above; no rendered property differs. 108 utilities exist only in the admin sheet and are in use there.
 * No CSP violation with `style-src 'self'`. The Dockerfile's runtime-stylesheet inventory, run on the build, is unchanged (`cdk-visually-hidden,forms-validity-keyframes,style-elements:4`).
 * `admin-panel`, `a11y` and `landing-stability` pass against the production build; `ng serve` serves the sheet too.
+
+## 🗄️ 90. Dashboard Stats Without a Full-Table Scan (2026-12-07)
+
+**Question:** the admin dashboard's counters (`AppointmentRepository.getAppointmentStats`) were one aggregate over every appointment joined to its service. `appointments` is never purged, and every booking or status change evicts the cached stats, so the next dashboard load scans all history again. Can the same numbers come from indexes?
+
+**Method:** PostgreSQL 16, a clone of the Flyway-migrated test template seeded with 300,000 appointments (60% APPROVED, 10% PENDING, 20% CANCELLED, 10% DENIED, dates over three years, 2% legacy rows without `price_at_booking`), `VACUUM ANALYZE`, then `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL Hibernate generates, seven alternating runs, warm cache.
+
+| | Plan | Buffers | Median |
+| :--- | :--- | ---: | ---: |
+| Before: one aggregate | parallel seq scan + hash join to `services` | 8,936 | 72 ms |
+| After: counts per status | index-only scan of `idx_appointment_status_date` | 395 | 22 ms |
+| After: approved revenue | index-only scan of the new partial `idx_appointments_approved_revenue` | 826 | 31 ms |
+| **After, both** | | **1,221** | **~54 ms** |
+
+### Adopted
+
+* **Two queries.** `countPerStatus` groups by status (with the overdue count of the PENDING group) and reads only the `(status, booking_date)` index; `approvedRevenue` sums `COALESCE(price_at_booking, service price)` over APPROVED rows. `getAppointmentStats` stays the repository's entry point (a default method), so `AppointmentStatsService` and its cache are unchanged.
+* **V46: `idx_appointments_approved_revenue`** on `(service_id, price_at_booking) WHERE status = 'APPROVED'`, PostgreSQL only (H2 has no partial indexes). 5.6 MB at 300k rows.
+* **`COUNT(*)`, not `COUNT(a)`.** Hibernate turns `COUNT(a)` into `count(a1_0.id)`, and `id` is not in the index, which would bring the heap back.
+
+**Cost:** one more index entry per APPROVED row. Bookings are created PENDING, so it is written on approval. Inserting 20,000 APPROVED rows in one transaction took 5.1–5.6 s with it and 4.3–4.9 s without (the table already maintains 14 indexes and the overlap constraint), about 0.04 ms a row.
+
+**Limits:** 7× fewer pages matters most when the table is not in memory; with everything cached the gain is ~25%. Index-only scans depend on the visibility map, so a table autovacuum has not caught up with fetches some heap pages again. Totals still grow with history; per-day counters would end that but need a write path of their own.

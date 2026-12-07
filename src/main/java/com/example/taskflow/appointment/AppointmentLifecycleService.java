@@ -151,18 +151,19 @@ class AppointmentLifecycleService {
         cancelAppointment(item, AppointmentCancelledEvent.CancelledBy.ADMIN, false);
     }
 
-    /** Guest cancel: the public id plus the booking's e-mail address. */
+    /**
+     * Guest cancel: the public id plus the booking's e-mail address. A wrong address reads as not
+     * found, like every other guest verification, so the answer never confirms that a booking id
+     * exists to someone who does not know its address.
+     */
     @Transactional
     public void publicCancelAppointment(String publicId, String email) {
         Appointment item = appointmentRepository.findByPublicId(publicId);
-        if (item == null) {
-            throw new ResourceNotFoundException("Appointment booking not found.");
-        }
-        if (email == null
+        if (item == null
+                || email == null
                 || item.getCustomerEmail() == null
                 || !item.getCustomerEmail().trim().equalsIgnoreCase(email.trim())) {
-            throw new IllegalArgumentException(
-                    "Verification failed: The provided email address does not match this booking ID.");
+            throw new ResourceNotFoundException("Appointment not found or unauthorized.");
         }
         cancelAppointment(item, AppointmentCancelledEvent.CancelledBy.GUEST, true);
     }

@@ -48,7 +48,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>A used credential presented again within {@code app.auth.refresh.reuse-grace-seconds} gets a
  * further credential of the same family (two tabs renewing at once, a retry after a lost
  * response). Later reuse means a copy of the credential is in other hands: the whole family is
- * revoked, including its access tokens.
+ * revoked, including its access tokens. A family keeps one live chain: renewing with an unused
+ * credential retires every other unused one, so a grace-window copy that later comes back counts
+ * as reuse instead of rotating alongside the client's chain.
  */
 @Service
 class RefreshSessionService {
@@ -155,6 +157,15 @@ class RefreshSessionService {
                     "UPDATE refresh_credentials SET used = TRUE, used_at = ? WHERE token_hash = ?",
                     Timestamp.from(now),
                     hash(secret));
+            // Any other live credential of the family was handed out in a grace window and lost
+            // the race for the client's storage (the cookie or the app keeps only one). Retire it
+            // now: should it ever come back after the grace, that is reuse and the family is
+            // revoked. Without this a replay within the grace forked the family into two chains
+            // that both rotated until the family expired, and reuse detection never fired.
+            jdbc.update(
+                    "UPDATE refresh_credentials SET used = TRUE, used_at = ? WHERE session_id = ? AND used = FALSE",
+                    Timestamp.from(now),
+                    family.id());
         }
         return Optional.of(new Issued(
                 family.id(),

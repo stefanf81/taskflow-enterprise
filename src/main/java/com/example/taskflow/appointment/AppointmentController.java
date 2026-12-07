@@ -196,8 +196,10 @@ class AppointmentController {
                 @ApiResponse(responseCode = "204", description = "Appointment cancelled (or already cancelled)"),
                 @ApiResponse(
                         responseCode = "400",
-                        description = "Invalid or mismatched email, declined booking, or booking already started"),
-                @ApiResponse(responseCode = "404", description = "Appointment with given public ID not found")
+                        description = "Invalid email, declined booking, or booking already started"),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "Booking not found or verification failed (the same answer for both)")
             })
     public ResponseEntity<Void> publicCancelAppointment(
             @Parameter(description = "The public UUID of the appointment") @PathVariable String publicId,
