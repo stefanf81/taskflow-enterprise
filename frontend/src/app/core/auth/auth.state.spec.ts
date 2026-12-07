@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
 import { describe, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { AuthState, SESSION_EXPIRED_MESSAGE } from './auth.state';
+import { AuthState, SESSION_CHANNEL, SESSION_EXPIRED_MESSAGE, SessionMessage } from './auth.state';
 import { authInterceptor } from './auth.interceptor';
 import { LoginResponse } from '../../types/api';
 import { AuthApi } from '../api/auth-api';
@@ -166,6 +166,44 @@ describe('AuthState (HTTP + interceptor)', () => {
 
       expect(authState.isBootstrapDone()).toBe(true);
       httpTesting.expectNone('/api/v1/auth/me');
+    });
+
+    it.each([
+      [
+        'a server error',
+        (req: TestRequest) => req.flush(null, { status: 503, statusText: 'x' }),
+        503,
+      ],
+      ['a network failure', (req: TestRequest) => req.error(new ProgressEvent('error')), 0],
+    ])(
+      'keeps the bootstrap open and asks again when /me fails with %s (ADR-023)',
+      (_cause, fail, status) => {
+        const errors: unknown[] = [];
+        authState.bootstrap().subscribe({ error: (err) => errors.push(err) });
+        fail(httpTesting.expectOne('/api/v1/auth/me'));
+
+        // The caller learns why; nothing says the session is gone.
+        expect(errors).toEqual([expect.objectContaining({ status })]);
+        expect(authState.isBootstrapDone()).toBe(false);
+        expect(authState.isLoggedIn()).toBe(false);
+        expect(sessionEndedCalls).toBe(0);
+        expect(unauthorizedCalls).toBe(0);
+
+        // The next guarded navigation asks again, and the session is restored.
+        authState.bootstrap().subscribe();
+        httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        expect(authState.role()).toBe('ROLE_ADMIN');
+        expect(authState.isBootstrapDone()).toBe(true);
+      },
+    );
+
+    it('keeps the bootstrap open when the renewal at boot fails with a server error', () => {
+      authState.bootstrap().subscribe({ error: () => undefined });
+      httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+      httpTesting.expectOne('/api/v1/auth/refresh').flush(null, { status: 502, statusText: 'x' });
+
+      expect(authState.isBootstrapDone()).toBe(false);
+      expect(authState.isLoggedIn()).toBe(false);
     });
 
     it('restores the principal (role and username) on success', () => {
@@ -436,6 +474,37 @@ describe('AuthState (HTTP + interceptor)', () => {
       expect(unauthorizedCalls).toBe(0);
     });
 
+    it('replays a 401 that answers after the shared renewal finished, without renewing again', () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      setHint();
+      const http = TestBed.inject(HttpClient);
+      const late: unknown[] = [];
+      http.get('/api/v1/appointments').subscribe();
+      http.get('/api/v1/notifications').subscribe({ next: (body) => late.push(body) });
+
+      httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
+      httpTesting
+        .expectOne('/api/v1/auth/refresh')
+        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      httpTesting.expectOne('/api/v1/appointments').flush([]);
+
+      // Sent with the old cookie, answered once the renewal is over.
+      httpTesting.expectOne('/api/v1/notifications').flush(null, { status: 401, statusText: 'x' });
+      httpTesting.expectNone('/api/v1/auth/refresh');
+      httpTesting.expectOne('/api/v1/notifications').flush(['outbox']);
+
+      expect(late).toEqual([['outbox']]);
+      expect(unauthorizedCalls).toBe(0);
+
+      // A request sent after the renewal that still gets a 401 renews as usual.
+      http.get('/api/v1/barbers/admin').subscribe();
+      httpTesting.expectOne('/api/v1/barbers/admin').flush(null, { status: 401, statusText: 'x' });
+      httpTesting
+        .expectOne('/api/v1/auth/refresh')
+        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      httpTesting.expectOne('/api/v1/barbers/admin').flush([]);
+    });
+
     it('refetches the CSRF token once when the renewal is refused with 403', () => {
       authState.applyRole('ROLE_ADMIN', 'admin');
       setHint();
@@ -564,6 +633,181 @@ describe('AuthState (HTTP + interceptor)', () => {
 
       expect(unauthorizedCalls).toBe(1);
       httpTesting.expectNone('/api/v1/auth/refresh');
+    });
+  });
+  describe('other tabs of this browser', () => {
+    let otherTab: BroadcastChannel;
+    let announced: SessionMessage[];
+    /** Lets a message posted on the channel arrive (delivery is asynchronous). */
+    const delivered = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    beforeEach(() => {
+      otherTab = new BroadcastChannel(SESSION_CHANNEL);
+      announced = [];
+      otherTab.onmessage = ({ data }: MessageEvent<SessionMessage>) => announced.push(data);
+    });
+
+    afterEach(() => {
+      otherTab.close();
+      dropHint();
+    });
+
+    it('signs this tab out and goes home when another tab signs out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      navigate.mockClear();
+
+      otherTab.postMessage({ type: 'signed-out' } satisfies SessionMessage);
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(authState.username()).toBe('');
+      expect(sessionEndedCalls).toBe(1);
+      expect(navigate).toHaveBeenCalledWith('/');
+      // Signed out by the user, not expired: no notice and no login prompt.
+      expect(authState.sessionNotice()).toBeNull();
+      expect(authState.loginPromptRequested()).toBe(false);
+    });
+
+    it('drops the previous user and restores the new one when another tab signs in as someone else', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      setHint();
+
+      otherTab.postMessage({
+        type: 'signed-in',
+        role: 'ROLE_ADMIN',
+        username: 'admin',
+      } satisfies SessionMessage);
+      await delivered();
+
+      expect(sessionEndedCalls).toBe(1);
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).toHaveBeenCalledWith('/');
+      httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      expect(authState.role()).toBe('ROLE_ADMIN');
+      expect(authState.username()).toBe('admin');
+    });
+
+    it('keeps its session when another tab signs in as the same user', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+
+      otherTab.postMessage({
+        type: 'signed-in',
+        role: 'ROLE_CUSTOMER',
+        username: 'jane@example.com',
+      } satisfies SessionMessage);
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(true);
+      expect(sessionEndedCalls).toBe(0);
+    });
+
+    it('leaves a guest tab as it is', async () => {
+      setHint();
+      navigate.mockClear();
+
+      otherTab.postMessage({ type: 'signed-in', role: 'ROLE_ADMIN', username: 'admin' });
+      otherTab.postMessage({ type: 'signed-out' });
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).not.toHaveBeenCalled();
+      httpTesting.expectNone('/api/v1/auth/me');
+    });
+
+    it('ignores a message it does not understand', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+
+      otherTab.postMessage(null);
+      otherTab.postMessage({ type: 'reloaded' });
+      await delivered();
+
+      expect(authState.isLoggedIn()).toBe(true);
+    });
+
+    it('announces its own sign-in and its confirmed sign-out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const done = authState.logoutAndWait();
+      await delivered();
+      expect(announced).toEqual([
+        { type: 'signed-in', role: 'ROLE_CUSTOMER', username: 'jane@example.com' },
+      ]);
+
+      httpTesting.expectOne('/api/v1/auth/logout').flush(null);
+      await done;
+      await delivered();
+
+      expect(announced.at(-1)).toEqual({ type: 'signed-out' });
+    });
+
+    it('announces nothing when the server did not confirm the sign-out', async () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const done = authState.logoutAndWait();
+      httpTesting
+        .expectOne('/api/v1/auth/logout')
+        .flush(null, { status: 500, statusText: 'Server Error' });
+      await expect(done).rejects.toBeTruthy();
+      await delivered();
+
+      expect(announced).not.toContainEqual({ type: 'signed-out' });
+    });
+
+    it('holds the channel only while signed in, so guest pages stay back/forward-cacheable', async () => {
+      const channels: { closed: boolean }[] = [];
+      const InProcess = globalThis.BroadcastChannel;
+      class Recorded extends InProcess {
+        readonly record = { closed: false };
+        constructor(name: string) {
+          super(name);
+          channels.push(this.record);
+        }
+        override close(): void {
+          this.record.closed = true;
+          super.close();
+        }
+      }
+      vi.stubGlobal('BroadcastChannel', Recorded);
+      try {
+        const tab = TestBed.runInInjectionContext(() => new AuthState());
+        setHint();
+        tab.bootstrap().subscribe({ error: () => undefined });
+        httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+        httpTesting.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'x' });
+        expect(channels).toEqual([]);
+
+        tab.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+        expect(channels).toEqual([{ closed: false }]);
+
+        const done = tab.logoutAndWait();
+        httpTesting.expectOne('/api/v1/auth/logout').flush(null);
+        await done;
+        await delivered();
+        // The sign-out still reached the other tabs before the channel closed.
+        expect(announced.at(-1)).toEqual({ type: 'signed-out' });
+        expect(channels).toEqual([{ closed: true }]);
+
+        tab.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+        expect(channels).toEqual([{ closed: true }, { closed: false }]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('checks the session hint when the page comes back from the back/forward cache', () => {
+      authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+      const restored = () =>
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+      setHint();
+      restored();
+      expect(authState.isLoggedIn()).toBe(true);
+
+      dropHint();
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+      expect(authState.isLoggedIn()).toBe(true);
+
+      restored();
+      expect(authState.isLoggedIn()).toBe(false);
+      expect(navigate).toHaveBeenCalledWith('/');
     });
   });
 });

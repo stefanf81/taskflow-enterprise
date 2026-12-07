@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLIENT_TELEMETRY_OPTIONS, TelemetryService } from './telemetry.service';
 
 /** Records what the Web Vitals module observes, instead of the browser's PerformanceObserver. */
@@ -15,13 +15,22 @@ class RecordingObserver {
   }
 }
 
-/** The observer module is loaded with a dynamic import: give it a few turns to arrive. */
+/**
+ * The observer module is loaded with a dynamic import: give it a few turns to arrive. Enough only
+ * once the module is cached (see `beforeAll`): its first load can take longer on a busy runner.
+ */
 async function settle(): Promise<void> {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve));
 }
 
 describe('TelemetryService.start', () => {
   const original = globalThis.PerformanceObserver;
+
+  // Load the module once up front. Otherwise the first test's observers could arrive only during a
+  // later test (CI did this): the first test saw none, and "telemetry off" saw them.
+  beforeAll(async () => {
+    await import('./web-vitals');
+  });
 
   beforeEach(() => {
     RecordingObserver.observed = [];
@@ -44,10 +53,11 @@ describe('TelemetryService.start', () => {
 
   it('loads the Web Vitals observers lazily when telemetry is on, and stops them', async () => {
     const stop = service(true).start(() => 'LANDING', Promise.resolve('LANDING'));
-    await settle();
 
-    expect(RecordingObserver.observed).toEqual(
-      expect.arrayContaining(['paint', 'largest-contentful-paint', 'layout-shift']),
+    await vi.waitFor(() =>
+      expect(RecordingObserver.observed).toEqual(
+        expect.arrayContaining(['paint', 'largest-contentful-paint', 'layout-shift']),
+      ),
     );
     stop();
     expect(RecordingObserver.disconnected).toBe(RecordingObserver.observed.length);

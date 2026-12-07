@@ -4,35 +4,31 @@ import org.gradle.api.tasks.PathSensitivity
 //
 // Dependabot scans the Gradle plugin classpath (attributed to settings.gradle,
 // resolved from plugins.gradle.org) in addition to the application runtime and
-// flagged the Jackson families bundled transitively by two build plugins:
-//   - org.springframework.boot.gradle.plugin:4.1.1 -> tools.jackson 3.1.5 (< 3.1.6)
-//   - org.owasp.dependencycheck.gradle.plugin:13.0.0 -> com.fasterxml.jackson 2.22.1 (< 2.22.2)
-//   - org.owasp.dependencycheck.gradle.plugin:13.0.0 -> org.jsoup 1.23.1 (< 1.23.2)
-//   - org.owasp.dependencycheck.gradle.plugin:13.0.0 -> org.json:json 20260522 (< 20260719)
-//   - com.autonomousapps.dependency-analysis.gradle.plugin:3.19.2 & org.owasp.dependencycheck.gradle.plugin:13.0.0 -> com.google.guava:guava 33.7.1-jre (< 33.7.2-jre)
+// flags libraries the build plugins bring along. Resolved on 2026-12-07:
+//   - org.springframework.boot 4.2.0 -> tools.jackson 3.1.8
+//   - org.owasp.dependencycheck 13.0.0 -> com.fasterxml.jackson 2.22.1 (< 2.22.2),
+//     org.jsoup 1.23.1 (< 1.23.2), org.json:json 20260522 (< 20260719; CVE-2026-59171,
+//     unbounded numeric-token parsing, is fixed in 20260814)
+//   - com.autonomousapps.dependency-analysis 3.21.0 and dependencycheck -> com.google.guava 33.7.2-jre
 // These ship inside build tooling, not the shipped JAR, but still surface as
 // Dependabot alerts (GHSA-q4xh-88c3-wmh7, GHSA-gx83-3vf8-gh7j,
 // GHSA-wjgm-6hv5-3cvf, GHSA-65r4-943x-97jj, GHSA-xxph-c9ww-hj94,
-// GHSA-ghc9-756g-vrcv). Force the patched releases here
-// without disturbing the runtime pins in the dependency block below.
-// jackson-annotations is excluded: its 2.22 line has no patch releases, and
-// jackson-bom keeps it aligned.
+// GHSA-ghc9-756g-vrcv).
+//
+// They are raised with floors, not forced: the two Jackson families follow the runtime's
+// jackson2-bom/jackson3-bom catalog versions (one bump updates both classpaths; jackson-bom also
+// keeps jackson-annotations aligned), and jsoup, Guava and org.json have `classpath-*` catalog
+// entries, so Renovate tracks all of them. A floor never holds back a newer release a plugin
+// update brings, which the former `resolutionStrategy.eachDependency` forces did. The runtime
+// dependencies below are unaffected (the buildscript classpath is a configuration of its own).
 buildscript {
-	configurations.classpath {
-		resolutionStrategy.eachDependency { details ->
-			if (details.requested.group == 'tools.jackson.core' || details.requested.group == 'tools.jackson') {
-				details.useVersion '3.3.0'
-			} else if (details.requested.group.startsWith('com.fasterxml.jackson')
-					&& details.requested.name != 'jackson-annotations') {
-				details.useVersion '2.23.0'
-			} else if (details.requested.group == 'org.jsoup') {
-				details.useVersion '1.24.1'
-			} else if (details.requested.group == 'com.google.guava' && details.requested.name == 'guava') {
-				details.useVersion '33.8.0-jre'
-			} else if (details.requested.group == 'org.json' && details.requested.name == 'json') {
-				details.useVersion '20260814'
-				details.because 'CVE-2026-59171: bound numeric-token parsing in Dependency-Check tooling'
-			}
+	dependencies {
+		classpath platform(libs.jackson2.bom)
+		classpath platform(libs.jackson3.bom)
+		constraints {
+			classpath(libs.classpath.jsoup)
+			classpath(libs.classpath.guava)
+			classpath(libs.classpath.org.json)
 		}
 	}
 }
@@ -185,6 +181,13 @@ dependencies {
 		implementation(libs.tomcat.embed.core)
 		implementation(libs.tomcat.embed.el)
 		implementation(libs.tomcat.embed.websocket)
+		// PgJDBC 42.7.15 ahead of the Boot 4.2.0 BOM (42.7.14): CVE-2026-134841 (a `}` inside a quoted
+		// literal ended a JDBC escape). Not reachable here (no {fn}/{d}/{ts} escapes in the code), but
+		// image and dependency scans flag it. The runtimeOnly declaration below already names the
+		// catalog version; this constraint keeps the floor on every classpath (tests included).
+		// checkBomOverrides fails once the BOM manages this release or a later one: then delete this
+		// line and the catalog version.
+		implementation(libs.postgresql)
 	}
 	// Spring Boot
 	implementation libs.spring.boot.starter.data.jpa
@@ -203,11 +206,11 @@ dependencies {
 	// Log4j API used by Spring Boot's log4j-to-slf4j bridge.
 	implementation libs.log4j2.api
 	implementation libs.log4j2.to.slf4j
-	// Netty (incl. netty-codec-dns, GHSA-mfg7-5gfp-c4w3), Hibernate, PgJDBC, SLF4J and Byte Buddy
-	// are no longer pinned here: the Spring Boot 4.2.0 BOM manages exactly the versions these
-	// overrides pinned (Netty 4.2.20.Final, Hibernate 7.4.15.Final, PgJDBC 42.7.14, SLF4J 2.0.20,
-	// Byte Buddy 1.18.17). Re-add a pin only if a fix lands before the BOM, as for Tomcat in the
-	// constraints block above (the BOM is at 11.0.27), and list it in checkBomOverrides below.
+	// Netty (incl. netty-codec-dns, GHSA-mfg7-5gfp-c4w3), Hibernate, SLF4J and Byte Buddy are no
+	// longer pinned here: the Spring Boot 4.2.0 BOM manages exactly the versions these overrides
+	// pinned (Netty 4.2.20.Final, Hibernate 7.4.15.Final, SLF4J 2.0.20, Byte Buddy 1.18.17). Re-add a
+	// pin only if a fix lands before the BOM, as for Tomcat and PgJDBC in the constraints block above,
+	// and list it in checkBomOverrides below.
 	// Jackson — explicit pins so dependency tooling sees the correct versions
 	// (BOM property overrides are not resolved consistently by all tooling).
 	//   - jackson-databind 2.x / jackson-core 2.x: fixes 8 CVEs (HIGH: async parser bypass,
@@ -365,6 +368,7 @@ def bomProbe = configurations.resolvable("bootBomProbeClasspath") { extendsFrom(
 def bomOverrides = [
 	(libs.tomcat.embed.core.get().module.toString()): libs.versions.tomcat.get(),
 	(libs.logback.classic.get().module.toString()): libs.versions.logback.get(),
+	(libs.postgresql.get().module.toString()): libs.versions.postgresql.get(),
 ]
 dependencies {
 	add("bootBomProbe", platform(libs.spring.boot.dependencies))

@@ -2,6 +2,9 @@
    specs, e2e and the README into unused utilities (`new Event('blur')` -> `.blur`). */
 @import 'tailwindcss' source('./');
 @source not './**/*.spec.ts';
+/* The admin section's utilities ship with its lazy shell (`features/admin/admin-utilities.css`):
+   this stylesheet is part of every guest page's initial bundle. */
+@source not './app/features/admin/**';
 @import './app/app.css';
 
 /* Self-hosted Inter (variable, latin subset — 48 kB woff2).
@@ -18,9 +21,4 @@
   src: url('./assets/fonts/inter-latin-var.woff2') format('woff2');
 }
 
-@import './theme/tokens.generated.css';
-
-/* Accessibility override (not part of the palette source). */
-@theme {
-  --color-zinc-500: #8a8a93;
-}
+@import './theme/tailwind-theme.css';

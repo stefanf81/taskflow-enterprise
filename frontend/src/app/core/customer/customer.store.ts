@@ -5,7 +5,7 @@ import { AuthState } from '../auth/auth.state';
 import { AppointmentPage } from '../../types/api';
 import { AppointmentsApi } from '../api/appointments-api';
 import { extractApiError } from '../api/extract-api-error';
-import { refreshResource, safeResourceValue } from '../resource-utils';
+import { keepValueWhileLoading, refreshResource } from '../resource-utils';
 import { SessionEvents } from '../session-events';
 import { FlashMessages } from '../ui/flash-messages';
 import { downloadTextFile, ICS_MIME_TYPE } from '../download';
@@ -47,8 +47,9 @@ export class CustomerStore {
     },
   );
 
-  // Error-safe view: reading the raw resource value throws while it is in the error state.
-  private readonly page = safeResourceValue(this.appointmentsResource, EMPTY_PAGE);
+  // Error-safe view: reading the raw resource value throws while it is in the error state. It
+  // keeps the previous page while the next one loads, so turning a page does not blank the list.
+  private readonly page = keepValueWhileLoading(this.appointmentsResource, EMPTY_PAGE);
 
   readonly appointments = computed(() => this.page().content);
   readonly totalPages = computed(() => this.page().page.totalPages);

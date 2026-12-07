@@ -10,6 +10,9 @@ import { AuthModalComponent } from './auth-modal/auth-modal';
 import { BookBar } from './book-bar/book-bar';
 import { FaqSectionComponent } from './faq-section/faq-section';
 import { LookbookComponent } from './lookbook/lookbook';
+// A type-only import of its own: in the same statement as the @defer-loaded component it kept
+// that import alive, which moved the whole lookbook into main.js (+4 kB).
+import type { LookbookStyle } from './lookbook/lookbook';
 import { PostBookingActionsComponent } from './post-booking-actions/post-booking-actions';
 import { BookingWizard } from '../booking/booking-wizard';
 import { LookbookSelectionBus } from '../booking/lookbook-selection';
@@ -90,8 +93,8 @@ export class LandingPage {
     });
   }
 
-  protected selectLookbookStyle(serviceName: string, category: string): void {
-    this.lookbookSelection.select(serviceName, category);
+  protected selectLookbookStyle(style: LookbookStyle): void {
+    this.lookbookSelection.select(style.serviceName, style.category, style.serviceId);
   }
 
   protected onAuthLoginSuccess(role: string): void {

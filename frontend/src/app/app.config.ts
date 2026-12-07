@@ -1,5 +1,6 @@
 import {
   ApplicationConfig,
+  DOCUMENT,
   ErrorHandler,
   inject,
   provideAppInitializer,
@@ -12,17 +13,25 @@ import {
   Router,
   provideRouter,
   withInMemoryScrolling,
+  withNavigationErrorHandler,
   withViewTransitions,
 } from '@angular/router';
-import { catchError, filter, firstValueFrom, map, of, retry, take, timeout } from 'rxjs';
+import { filter, firstValueFrom, map, take } from 'rxjs';
 
 import { authInterceptor } from './core/auth/auth.interceptor';
+import { prefetchCsrfToken } from './core/auth/csrf-prefetch';
+import { isChunkLoadError, reloadForFreshChunks } from './core/chunk-load';
+import { FlashMessages } from './core/ui/flash-messages';
 import { AuthApi } from './core/api/auth-api';
 import { requestTimeoutInterceptor } from './core/http/request-timeout.interceptor';
 import { isServerRender } from './core/platform';
 import { telemetryRoute } from './core/telemetry/client-telemetry';
 import { TelemetryErrorHandler, TelemetryService } from './core/telemetry/telemetry.service';
 import { routes } from './app.routes';
+
+/** Banner when a page's code could not be loaded and a reload did not help (or is not allowed). */
+export const PAGE_LOAD_FAILED_MESSAGE =
+  'This page could not be loaded. Please check your connection and reload the page.';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -51,6 +60,15 @@ export const appConfig: ApplicationConfig = {
         scrollPositionRestoration: 'enabled',
         anchorScrolling: 'enabled',
       }),
+      // A lazy route whose chunk cannot be loaded (a deploy replaced it, or the network dropped)
+      // fails the navigation, and the link silently does nothing. Load the target URL afresh
+      // instead, once; if that is not possible, say so on the app-wide banner.
+      withNavigationErrorHandler((error) => {
+        if (!isChunkLoadError(error.error)) return;
+        const win = inject(DOCUMENT).defaultView;
+        if (win && reloadForFreshChunks(win, error.url)) return;
+        inject(FlashMessages).errorMessage.set(PAGE_LOAD_FAILED_MESSAGE);
+      }),
     ),
 
     // FetchBackend is the default HttpBackend in Angular 22 (`withFetch()` is deprecated).
@@ -61,13 +79,7 @@ export const appConfig: ApplicationConfig = {
         headerName: 'X-XSRF-TOKEN',
       }),
     ),
-    // Protected mutations need the readable double-submit cookie before Angular
-    // attaches X-XSRF-TOKEN. The fetch is started but NOT awaited: blocking
-    // bootstrap on it held first render for up to the timeout on slow networks
-    // for no benefit — Angular reads the cookie when the first mutation is sent.
-    // Failures are retried (twice, with a short pause) so one slow/failed boot request
-    // does not leave the session without a CSRF cookie; AuthState.logout() additionally
-    // refetches the token itself when the server answers 403.
+    // Telemetry, and the CSRF cookie for a browser that holds a session (prefetchCsrfToken).
     // Not while prerendering: there is no backend at build time.
     provideAppInitializer(() => {
       if (isServerRender()) return;
@@ -86,14 +98,7 @@ export const appConfig: ApplicationConfig = {
           ),
         ),
       );
-      inject(AuthApi)
-        .fetchCsrfToken()
-        .pipe(
-          timeout(5000),
-          retry({ count: 2, delay: 1500 }),
-          catchError(() => of(void 0)),
-        )
-        .subscribe();
+      prefetchCsrfToken(inject(AuthApi));
     }),
   ],
 };

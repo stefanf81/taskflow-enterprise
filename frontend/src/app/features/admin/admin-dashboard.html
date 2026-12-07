@@ -27,6 +27,18 @@
     </app-alert>
   }
 
+  @if (liveUpdatesEvicted()) {
+    <!-- The server allows each owner only a few live streams and replaced this tab's with a newer
+         one. Without this notice the tab silently stopped showing new bookings. -->
+    <app-alert tone="warning" class="mb-6 live-updates-paused">
+      Live updates are paused: this dashboard is open in other tabs or devices. New bookings show
+      here again once you reconnect.
+      <button type="button" appButton="secondary" alertAction (click)="resumeLiveUpdates()">
+        Reconnect
+      </button>
+    </app-alert>
+  }
+
   <!-- Every section has its own URL (/admin/appointments, /admin/calendar, …), so a reload and the
        Back button keep the owner where they were. A row of links on a phone, a sidebar from lg. -->
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

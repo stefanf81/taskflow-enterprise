@@ -2,6 +2,7 @@ import { Component, inject, DestroyRef, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asyncScheduler, filter, throttleTime } from 'rxjs';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { applyStylesheet } from '../../core/lazy-stylesheet';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { Alert } from '../../core/ui/alert';
@@ -14,6 +15,7 @@ import { listChecksIcon } from '../../core/ui/icons/list-checks';
 import { scissorsIcon } from '../../core/ui/icons/scissors';
 import { usersIcon } from '../../core/ui/icons/users';
 import { PageHeader } from '../../core/ui/page-header';
+import { ADMIN_STYLESHEET } from '../../dashboard-loaders';
 import { AppointmentStore } from './appointment.store';
 import { AdminEventsService } from './admin-events.service';
 
@@ -69,27 +71,38 @@ export class AdminDashboard {
     return current === path || current.startsWith(`${path}/`);
   }
 
+  /** This tab's live stream was replaced by a newer one (see AdminEventsService). */
+  protected readonly liveUpdatesEvicted = this.adminEvents.evicted;
+
+  protected resumeLiveUpdates(): void {
+    this.adminEvents.resume();
+  }
+
   protected readonly errorMessage = this.flash.errorMessage;
   protected readonly successMessage = this.flash.successMessage;
 
   constructor() {
+    // Its utilities apply only while the dashboard is open (loadAdminDashboard downloaded them).
+    applyStylesheet(ADMIN_STYLESHEET, true);
+    this.destroyRef.onDestroy(() => applyStylesheet(ADMIN_STYLESHEET, false));
     this.router.events
       .pipe(
         filter((event): event is NavigationEnd => event instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((event) => this.currentPath.set(event.urlAfterRedirects.split(/[?#]/)[0] ?? ''));
-    // Every event, and every catch-up after the stream reconnects, refetches the list.
-    // store.refreshWhenIdle() lets a load already in flight finish and then loads once more, so a
-    // steady stream of events never keeps cancelling it. A burst (time off cancelling many
-    // bookings sends one event each) is coalesced: the first event refreshes at once, the rest
-    // of the burst in one trailing refresh per window.
+    // Every event, and every catch-up after the stream reconnects, reaches the list: at once while
+    // the appointments section is on screen (store.changedElsewhere() lets a load already in
+    // flight finish and then loads once more, so a steady stream of events never keeps cancelling
+    // it), otherwise once when the section is shown again or the tab becomes visible. A burst
+    // (time off cancelling many bookings sends one event each) is coalesced: the first event
+    // refreshes at once, the rest of the burst in one trailing refresh per window.
     this.adminEvents.appointmentChanges
       .pipe(
         throttleTime(REFRESH_THROTTLE_MS, asyncScheduler, { leading: true, trailing: true }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe(() => this.store.refreshWhenIdle());
+      .subscribe(() => this.store.changedElsewhere());
     this.adminEvents.connect();
     this.destroyRef.onDestroy(() => this.adminEvents.close());
   }

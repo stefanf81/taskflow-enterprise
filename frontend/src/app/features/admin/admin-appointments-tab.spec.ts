@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AdminAppointmentsTab } from './admin-appointments-tab';
+import { AdminEventsService } from './admin-events.service';
 import { AppointmentStore } from './appointment.store';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { AuthState } from '../../core/auth/auth.state';
@@ -109,6 +110,20 @@ describe('AdminAppointmentsTab', () => {
     reload.flush(mockDashboard);
 
     expect(TestBed.inject(FlashMessages).successMessage()?.toLowerCase()).toContain('approved');
+  });
+
+  it("tells the event stream to drop the echo of the owner's own change", () => {
+    const expectOwnChange = vi.spyOn(TestBed.inject(AdminEventsService), 'expectOwnChange');
+    component.approveAppointment(1);
+    httpMock
+      .expectOne((r) => r.url.endsWith('/api/v1/appointments/1'))
+      .flush({ ...mockDashboard.page.content[0], status: 'APPROVED' });
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.url.includes('/api/v1/appointments') && r.method === 'GET')
+      .flush(mockDashboard);
+
+    expect(expectOwnChange).toHaveBeenCalledWith(1);
   });
 
   it('keeps the rows on screen while a refresh is in flight', () => {

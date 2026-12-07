@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { formatDateTime } from '../../core/format';
 import { NotificationStore } from './notification.store';
 import { Button } from '../../core/ui/button';
@@ -19,6 +19,10 @@ export class AdminNotificationsTab {
   protected readonly loadError = this.notificationStore.errorMessage;
 
   protected readonly formatDateTime = formatDateTime;
+
+  constructor() {
+    this.notificationStore.show(inject(DestroyRef));
+  }
 
   protected retryLoad(): void {
     this.notificationStore.loadNotifications();

@@ -1,4 +1,4 @@
-import { Injectable, signal, inject, DestroyRef } from '@angular/core';
+import { DOCUMENT, Injectable, signal, inject, DestroyRef } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import {
@@ -15,8 +15,16 @@ import {
 } from 'rxjs';
 import { LoginResponse } from '../../types/api';
 import { AuthApi } from '../api/auth-api';
+import { isServerRender } from '../platform';
 import { SessionEvents } from '../session-events';
 import { hasRenewableSession } from './session-hint';
+
+/** The channel the tabs of this browser announce their sign-ins and sign-outs on. */
+export const SESSION_CHANNEL = 'taskflow-session';
+
+/** What a tab announces on {@link SESSION_CHANNEL}. */
+export type SessionMessage =
+  { type: 'signed-out' } | { type: 'signed-in'; role: string; username: string };
 
 /** Notice shown (in the login modal) after a protected request found the session dead. */
 export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
@@ -38,6 +46,14 @@ export class NoSessionError extends Error {
     super('No session to restore.');
     this.name = 'NoSessionError';
   }
+}
+
+/**
+ * Whether a failed {@link AuthState.bootstrap} means "there is no session" (the server rejected
+ * it, or the browser holds none), as opposed to "the session could not be checked right now".
+ */
+export function isNoSessionError(err: unknown): boolean {
+  return err instanceof NoSessionError || statusOf(err) === 401;
 }
 
 /**
@@ -66,8 +82,13 @@ export class AuthState {
   readonly loginPromptRequested = signal<boolean>(false);
   private bootstrapDone = signal<boolean>(false);
   private bootstrapVersion = 0;
+  /** Open while this tab is signed in (see {@link followOtherTabs}); never on the server. */
+  private channel: BroadcastChannel | null = null;
+  private readonly inBrowser = !isServerRender();
 
   constructor() {
+    this.followOtherTabs();
+
     // A 401 on a protected request (raised by the auth interceptor) means the
     // session died server-side (expiry, revocation, key rotation). Drop the
     // in-memory session AND take the user somewhere sensible: back to the
@@ -96,7 +117,9 @@ export class AuthState {
    * Restore the role from the server using the session cookie. Safe to call repeatedly.
    *
    * `me()` is a PUBLIC request, so a guest's 401 is handled here (not by the
-   * interceptor): it completes the bootstrap as "no session". A result that
+   * interceptor): it completes the bootstrap as "no session". Any other failure (offline, a
+   * timeout, a 5xx) leaves the state untouched and the bootstrap open: the caller gets the
+   * error, and the next call asks the server again. A result that
    * arrives after the state moved on (login, logout, clear) is ignored via
    * `bootstrapVersion`, so a slow `/me` can neither wipe a newer login nor
    * resurrect a signed-out session.
@@ -129,11 +152,15 @@ export class AuthState {
             this.bootstrapDone.set(true);
             this.bootstrap$ = null;
           },
-          error: () => {
+          error: (err: unknown) => {
             if (version !== this.bootstrapVersion) return;
+            this.bootstrap$ = null;
+            // Offline, a timeout, a 5xx or an unreadable answer says nothing about the session
+            // (ADR-023: only a rejection ends one). Leave the bootstrap open, so the next guarded
+            // navigation asks again instead of treating the user as a guest for the whole page.
+            if (!isNoSessionError(err)) return;
             this.clear();
             this.bootstrapDone.set(true);
-            this.bootstrap$ = null;
           },
         }),
         map((me: LoginResponse) => me.role),
@@ -173,7 +200,10 @@ export class AuthState {
         switchMap((me: LoginResponse) =>
           overtaken() ? throwError(() => new SessionChangedError()) : of(me),
         ),
-        tap((me: LoginResponse) => this.setPrincipal(me.role, me.username)),
+        tap((me: LoginResponse) => {
+          this.setPrincipal(me.role, me.username);
+          this.sessionEvents.renewals++;
+        }),
         finalize(() => {
           if (this.renewal === renewal) this.renewal = null;
         }),
@@ -182,6 +212,57 @@ export class AuthState {
     };
     this.renewal = renewal;
     return renewal.result$;
+  }
+
+  /**
+   * The cookies belong to the whole browser, the principal to each tab. A sign-out in another tab
+   * deletes the cookies under this one, and a sign-in there replaces them with another account's,
+   * while this tab kept showing the previous user's bookings and contact details until its next
+   * request. Every sign-in and sign-out is therefore announced on {@link SESSION_CHANNEL}, and a
+   * signed-in tab that hears of a different session drops its own: back to the landing page, and
+   * after a sign-in it restores the new principal the way a reload would. A guest tab stays as it
+   * is (a guest booking in progress is not cut off); its next guarded navigation finds the session
+   * (`authGuard` asks again whenever the session hint is present).
+   * So the channel is open only while this tab is signed in ({@link setPrincipal} to
+   * {@link clear}): an open BroadcastChannel can keep a page out of the back/forward cache, and
+   * guest pages, the landing page first, should stay eligible. A page restored from that cache
+   * missed the messages sent while it was frozen, so it checks the session hint instead.
+   */
+  private followOtherTabs(): void {
+    if (!this.inBrowser) return;
+    const win = inject(DOCUMENT).defaultView;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !hasRenewableSession()) this.endedElsewhere();
+    };
+    win?.addEventListener('pageshow', onPageShow);
+    this.destroyRef.onDestroy(() => {
+      this.channel?.close();
+      win?.removeEventListener('pageshow', onPageShow);
+    });
+  }
+
+  private openChannel(): void {
+    // Every browser that runs this bundle (ES2022) has BroadcastChannel; the server has one too.
+    if (this.channel || !this.inBrowser) return;
+    const channel = (this.channel = new BroadcastChannel(SESSION_CHANNEL));
+    channel.onmessage = ({ data }: MessageEvent<SessionMessage>) => {
+      if (data?.type === 'signed-out') this.endedElsewhere();
+      else if (
+        data?.type === 'signed-in' &&
+        (data.role !== this.role() || data.username !== this.username()) &&
+        this.endedElsewhere()
+      ) {
+        this.bootstrap().subscribe({ error: () => undefined });
+      }
+    };
+  }
+
+  /** Drops this tab's session because another tab replaced it; false when there was none. */
+  private endedElsewhere(): boolean {
+    if (!this.isLoggedIn()) return false;
+    this.clear();
+    void this.router.navigateByUrl('/');
+    return true;
   }
 
   /** Records a successful login (or an explicit session restore). */
@@ -194,12 +275,14 @@ export class AuthState {
     this.bootstrapDone.set(true);
     this.sessionNotice.set(null);
     this.sessionEvents.notifySessionStarted();
+    this.channel?.postMessage({ type: 'signed-in', role, username } satisfies SessionMessage);
   }
 
   private setPrincipal(role: string, username: string): void {
     this.role.set(role);
     this.username.set(username);
     this.isLoggedIn.set(true);
+    this.openChannel();
   }
 
   clear(): void {
@@ -209,7 +292,10 @@ export class AuthState {
     this.role.set('');
     this.username.set('');
     this.isLoggedIn.set(false);
-    // We now KNOW there is no session, so guarded navigations must not re-ask the server.
+    this.channel?.close();
+    this.channel = null;
+    // We now KNOW there is no session, so guarded navigations must not re-ask the server, until
+    // the browser holds one again (another tab signed in: authGuard checks the session hint).
     this.bootstrapDone.set(true);
     // Invalidate any in-flight bootstrap so the next bootstrap() starts fresh.
     this.bootstrap$ = null;
@@ -235,7 +321,11 @@ export class AuthState {
           : throwError(() => err),
       ),
       catchError((err: unknown) => (statusOf(err) === 401 ? of(void 0) : throwError(() => err))),
-      tap(() => this.clear()),
+      tap(() => {
+        // Announce before clear() closes the channel.
+        this.channel?.postMessage({ type: 'signed-out' } satisfies SessionMessage);
+        this.clear();
+      }),
     );
   }
 

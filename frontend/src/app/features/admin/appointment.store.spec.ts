@@ -1,6 +1,6 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { Component, inject } from '@angular/core';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { Component, DestroyRef, inject } from '@angular/core';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { AppointmentStore } from './appointment.store';
@@ -9,9 +9,14 @@ import { AppointmentsApi } from '../../core/api/appointments-api';
 import { AuthApi } from '../../core/api/auth-api';
 import { AuthState } from '../../core/auth/auth.state';
 
+/** Stands in for the appointments section: the list is on screen while it is mounted. */
 @Component({ template: '' })
 class TestHost {
   readonly store = inject(AppointmentStore);
+
+  constructor() {
+    this.store.show(inject(DestroyRef));
+  }
 }
 
 describe('AppointmentStore', () => {
@@ -390,6 +395,137 @@ describe('AppointmentStore', () => {
       httpMock.expectOne('/api/v1/appointments?page=2&size=50').flush(mockDashboard);
       await settle();
       expect(store.currentPage()).toBe(2);
+    });
+  });
+
+  describe('page, filter and search changes keep the list on screen', () => {
+    const settle = async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('keeps the rows, stats and page count until the next page has answered', async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      store.nextPage();
+      fixture.detectChanges();
+      const next = httpMock.expectOne('/api/v1/appointments?page=1&size=50');
+
+      // Blanking here removed the focused Next button and showed 0 bookings / $0.00.
+      expect(store.isLoading()).toBe(true);
+      expect(store.appointments()).toEqual(mockDashboard.page.content);
+      expect(store.stats()).toEqual(mockDashboard.stats);
+      expect(store.totalPages()).toBe(3);
+
+      const content = [{ ...mockDashboard.page.content[0]!, id: 2 }];
+      next.flush({
+        ...mockDashboard,
+        page: { content, page: { ...mockDashboard.page.page, number: 1 } },
+      } satisfies AppointmentDashboardResponse);
+      await settle();
+      expect(store.appointments()).toEqual(content);
+    });
+
+    it('keeps them while a filter change loads, too', async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      store.setFilter('PENDING');
+      fixture.detectChanges();
+      const filtered = httpMock.expectOne((r) => r.url.includes('/api/v1/appointments'));
+      expect(store.appointments()).toEqual(mockDashboard.page.content);
+      filtered.flush(mockDashboard);
+      await settle();
+    });
+
+    it("does not keep the previous admin's list after a sign-out", async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      fixture.detectChanges();
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+
+      authState.clear();
+      await settle();
+      expect(store.appointments()).toEqual([]);
+
+      authState.applyRole('ROLE_ADMIN', 'other-admin');
+      fixture.detectChanges();
+      expect(store.appointments()).toEqual([]);
+      httpMock.expectOne(() => true).flush(mockDashboard);
+      await settle();
+    });
+  });
+
+  describe('only while the appointments section is on screen', () => {
+    const listRequests = () =>
+      httpMock.match((r) => r.url.includes('/api/v1/appointments') && r.method === 'GET');
+    /** Runs the resource effects without the host fixture (it may have been destroyed). */
+    const settle = async () => {
+      TestBed.tick();
+      await Promise.resolve();
+      TestBed.tick();
+    };
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    beforeEach(async () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      await settle();
+      httpMock.expectOne((r) => r.url.includes('/api/v1/appointments')).flush(mockDashboard);
+      await settle();
+    });
+
+    afterEach(() => {
+      // Back to jsdom's own (prototype) getter.
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    });
+
+    it('reloads at once for a change while the section is shown', async () => {
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(1);
+    });
+
+    it('loads nothing while the section is closed, then catches up once when it opens', async () => {
+      fixture.destroy();
+      store.changedElsewhere();
+      store.changedHere();
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+
+      TestBed.createComponent(TestHost);
+      await settle();
+      const requests = listRequests();
+      expect(requests).toHaveLength(1);
+      requests[0]!.flush(mockDashboard);
+    });
+
+    it('does not reload when the section opens again and nothing changed', async () => {
+      fixture.destroy();
+      TestBed.createComponent(TestHost);
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+    });
+
+    it('waits while the tab is hidden and loads once when it is visible again', async () => {
+      setVisibility('hidden');
+      store.changedElsewhere();
+      store.changedElsewhere();
+      await settle();
+      expect(listRequests()).toHaveLength(0);
+
+      setVisibility('visible');
+      await settle();
+      expect(listRequests()).toHaveLength(1);
     });
   });
 

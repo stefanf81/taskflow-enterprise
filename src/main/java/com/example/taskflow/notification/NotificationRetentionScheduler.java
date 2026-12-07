@@ -12,9 +12,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Keeps the outbox table bounded: once a day, deletes delivered ({@code SENT}) rows that are older
- * than {@code app.notification.retention-days} (default 30). Rows still PENDING / PROCESSING /
- * FAILED are never touched, however old, so undelivered mail is not lost.
+ * Keeps the outbox table bounded: once a day, deletes delivered ({@code SENT}) rows and abandoned
+ * rows ({@code FAILED} at {@link OutboxBackoff#MAX_ATTEMPTS}, which the relay never claims again)
+ * that are older than {@code app.notification.retention-days} (default 30). Both hold the customer's
+ * address and the message text, and neither will be sent again. Rows still PENDING / PROCESSING, or
+ * FAILED with retries left, are never touched, however old, so undelivered mail is not lost.
  *
  * <p>The age is measured from {@code sent_at}, the instant the row was enqueued.
  * Configure the schedule with {@code app.notification.retention-cron} (Spring cron, default 03:30
@@ -58,10 +60,15 @@ class NotificationRetentionScheduler {
     @Transactional
     public int purgeOldSent() {
         LocalDateTime cutoff = LocalDateTime.now(clock).minusDays(retentionDays);
-        int deleted = outboxRepository.deleteSentBefore(cutoff);
-        if (deleted > 0) {
-            logger.info("Outbox retention removed {} SENT notification(s) older than {} days", deleted, retentionDays);
+        int sent = outboxRepository.deleteSentBefore(cutoff);
+        int abandoned = outboxRepository.deleteAbandonedBefore(OutboxBackoff.MAX_ATTEMPTS, cutoff);
+        if (sent + abandoned > 0) {
+            logger.info(
+                    "Outbox retention removed {} SENT and {} abandoned FAILED notification(s) older than {} days",
+                    sent,
+                    abandoned,
+                    retentionDays);
         }
-        return deleted;
+        return sent + abandoned;
     }
 }

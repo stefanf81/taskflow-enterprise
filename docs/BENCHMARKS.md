@@ -94,7 +94,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
      *   **Project Loom / Virtual Threads**: Explicitly enabled with `spring.threads.virtual.enabled=true` and kept alive with `spring.main.keep-alive=true`. §32 benchmarks the full I/O-bound mixed workload — VT delivers marginal gains on H2 in-memory (+0.4% throughput) but significantly higher throughput on PostgreSQL when combined with larger HikariCP pool sizes (§33). The earlier §3 finding that VT hurts the CPU-bound `/login` (BCrypt/RSA) path is absorbed by the read-heavy workload mix in production.
      *   **Container Support & Crash Diagnostics (P1-2 §43)**: Explicit `-XX:+UseContainerSupport` for cgroup-aware heap sizing (self-documenting), `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/taskflow` for post-mortem dumps, and `-Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m` for GC analysis. Deployed via `JAVA_TOOL_OPTIONS` in `docker-compose.yml` (local) and `homelab/TF/gitops/apps/taskflow/backend.yaml` (prod); `/var/log/taskflow` is the `backend-diagnostics` named volume, not the `/tmp` tmpfs, which would charge a dump to the memory limit and lose it when the container stops (§60). Zero overhead until OOM; GC log ~0.7% at 10% tracing (see §7).
 
-### 🍃 2. Spring Boot 4.1.1 Application Layer
+### 🍃 2. Spring Boot 4.2 Application Layer
 *   **Embedded Apache Tomcat 11**:
     *   **Thread Pre-Warming**: Pre-allocated `server.tomcat.threads.min-spare=20` to entirely bypass OS-level thread spawning overhead during sudden high-concurrency traffic bursts.
     *   **Keep-Alive Optimizations**: `max-keep-alive-requests=10000` and `keep-alive-timeout=60s`, so the Nginx upstream pool reuses warm TCP connections (at 100 Tomcat closed every connection after 100 requests: +4–6% throughput when lifted, §58). Nginx retires idle upstream connections first (`keepalive_timeout 50s`).
@@ -102,7 +102,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
     *   **Asymmetric Cryptography**: Standardized on RSA-2048 signing/verification using asymmetric key-pairs (`app.rsa.private-key` / `public-key`).
     *   **Zero-Trust Session Isolation**: Enforced stateless token authentication via HttpOnly, SameSite=Strict cookies set by the backend, restoring auth state via `GET /api/v1/auth/me` into an in-memory Signal (`AuthState`). Restricted all routes except public `/api/v1/auth/**`.
 *   **Springdoc OpenAPI 3 (Swagger UI)**:
-    *   Integrated `springdoc-openapi-starter-webmvc-ui` version **`3.1.0`** for automated, interactive API documentation generation from code structures. Fully compatible with Spring Boot 4.1.1.
+    *   Integrated `springdoc-openapi-starter-webmvc-ui` (version in `gradle/libs.versions.toml`) for automated, interactive API documentation generation from code structures.
 *   **Spring Boot Validation**:
     *   Integrated `spring-boot-starter-validation` (Hibernate Validator 9) for rigorous JSR-380 input sanitization and boundary enforcement.
 *   **Flyway Database Migrations**:
@@ -114,7 +114,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
 
 ### 📦 3. Serialization & Caching (Jackson 3.x & Redis)
 *   **Jackson 3.x Library**:
-    *   Upgraded from Jackson 2.x to **Jackson 3.x** (under the `tools.jackson` namespace) as standard in Spring Boot 4.1.1, leveraging modernized factories, fast parser constraints, and low-latency JSON serialization.
+    *   Upgraded from Jackson 2.x to **Jackson 3.x** (under the `tools.jackson` namespace) as standard in Spring Boot 4, leveraging modernized factories, fast parser constraints, and low-latency JSON serialization.
     *   **Typed Cache Values (§60)**: every feature cache uses a typed Jackson 3 serializer (`CacheConfig.listCache`/`typedValueSerializer`, a dedicated `JsonMapper`, no type ids in the JSON); unreadable values, such as entries still in the old format right after a deploy, read as a miss. The Jackson 2 `GenericJackson2JsonRedisSerializer` with its `BasicPolymorphicTypeValidator` allow-list remains only as the default for a cache without its own configuration; no feature cache uses it.
 *   **Netty (Off-Heap Buffers)**:
      *   No allocator system properties are set: Netty 4.2 defaults to its adaptive allocator, and Lettuce encodes commands on its event-loop threads, which get thread-local caches anyway. `io.netty.allocator.useCacheForAllThreads=true` is not set and should not be added blindly: it only affects the pooled allocator, and under virtual threads it would give every short-lived request thread its own cache that is never reused.
@@ -122,13 +122,13 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
      *   `@Cacheable(value="barbers" / "publicBarbers" / "services", sync=true)` with `sync=true` stampede protection, `RedisCacheConfiguration` TTL **10m** (`CacheConfig.java`), and `@CacheEvict(allEntries=true)` on `create/update/delete` mutations. Benchmark (200 rows): cached **0.6 µs** vs DB **42 µs** — **50–90×** faster, eviction verified (see §39). `busySlots` cache is separate (`TTL 2m`, `sync=true`).
 
 ### 🗄️ 4. Database, JPA & Connection Pooling Layer
-*   **PostgreSQL 18 (Alpine)**:
+*   **PostgreSQL 19 (Alpine)**:
      *   **Memory Architecture Tuning**: Configured `shared_buffers=256MB` (25% system RAM), `effective_cache_size=768MB` (75% RAM), `work_mem=16MB` (for sorting and hash joins in memory), and `maintenance_work_mem=256MB` (for vacuuming).
     *   **Write & WAL Tuning**: Enforced `wal_buffers=16MB`, `checkpoint_completion_target=0.9` (spreading write I/O over 15-minute intervals), and `wal_compression=lz4` (was `on` = pglz until §60).
-    *   **OLTP JIT Compilation Guard**: Explicitly disabled Just-In-Time query compilation (`jit=off`), saving the query planner from wasting CPU compiling dynamic queries when raw execution time is already under 1ms.
+    *   **OLTP JIT Compilation Guard**: Just-In-Time query compilation stays off, saving the query planner from wasting CPU compiling dynamic queries when raw execution time is already under 1ms. Since PostgreSQL 19 that is the default, so compose no longer sets `jit=off` (dropped with the 19.0 upgrade, #248).
     *   **Storage Access Tuning**: Reduced `random_page_cost=1.1` and raised `effective_io_concurrency=200` to inform the planner of NVMe flash speeds, forcing index scans over sequential disk sweeps.
     *   **Observability**: Integrated `pg_stat_statements` preloaded extension for global slow-query logging.
-    *   **Parallel Maintenance**: `max_parallel_maintenance_workers` is no longer set (PostgreSQL's default of 2 applies); the §16 value of 4 was dropped when the §24 tuning replaced the compose `command`.
+    *   **Parallel Maintenance**: compose sets `max_parallel_maintenance_workers=4` again (§16's value; it was dropped for a while when the §24 tuning replaced the compose `command`).
 *   **Hibernate 7 (JPA)**:
     *   **AST Cache Sizing**: Bounded Query Plan Cache to `plan_cache_max_size=4096` to eliminate AST compiler thrashing.
     *   **IN-Clause Parameter Padding**: Enabled power-of-2 parameter list padding (`in_clause_parameter_padding=true`) to reuse prepared query plans on the database regardless of array sizes.
@@ -3468,3 +3468,66 @@ Do they make the current Java 25 image better without an upgrade?
 * **`Acquire::Retries "5"`**: apt 3.2 already retries 3 times. More retries only lengthen the wait before the fallback (table above).
 * **A second Build Image step on failure**: the mirror fallback covers the outage that failed the builds, and a retry would duplicate the build configuration that `ContainerConfigGuardTest` reads.
 * **The mirror for release builds**: `pushdockerimage.yml` keeps the base image's sources. Releases are rare and not on a critical path.
+
+---
+
+## 📦 89. The Admin Section's Tailwind Utilities Leave `styles.css` (2026-12-06)
+
+**Question:** the initial bundle was 449.40 kB against its 450 kB warning budget. What can leave it without changing what a page looks like?
+
+**Method:** `ng build --stats-json`, grouping `main.js` by package and file, then scratch builds removing one candidate at a time.
+
+| Candidate | Initial bundle saved | Outcome |
+| :--- | ---: | :--- |
+| zod at boot (shop, catalog, session validation) | ~35 kB | Not adopted: measured in §81, ADR-019 stays |
+| `throttleTime`/`forkJoin`, used only by lazy admin code (rxjs's barrel keeps them in `main.js`) | 0.46 kB | Not adopted: three hand-written throttles for half a kilobyte. The async scheduler stays either way, since Angular uses it |
+| `@angular/core`, `@angular/router`, `@angular/common` | — | Framework runtime the landing page needs |
+| Tailwind utilities that only `features/admin/` uses | **6.05 kB raw / 0.66 kB transfer** (5.54 kB net of the loader) | **Adopted** |
+| Tailwind utilities that only `features/customer/` uses | 0.64 kB | Not adopted: too small for a second sheet |
+
+### Adopted
+
+* **`styles.css` skips `features/admin/`** (`@source not`). The admin utilities are their own styles bundle, `admin-utilities.css` (`inject: false` in angular.json), built from the same theme (`src/theme/tailwind-theme.css`).
+* **Loaded as a `<link>`, applied only while the admin shell is open** (`core/lazy-stylesheet.ts`). `loadAdminDashboard` downloads it next to the admin chunk with `media="not all"`, and the route waits for it, so the page never paints without it. `AdminDashboard` switches it on and back off when it closes. A guest page after an admin session gets `styles.css` alone: on the landing page the new build defines 128 root custom properties, 136 while admin is open, and 128 again after signing out. A hung download stops holding the page after 10 s (the API request timeout).
+* **It also scans `core/` and the app shell.** A utility both sheets declare comes later from the admin sheet, so a class there (`p-4`) would beat a responsive class that only `styles.css` has (`md:p-6`) on a shared `core/ui` element. With every template an admin page renders scanned, Tailwind orders that page's utilities within one sheet. An ESLint `no-restricted-imports` rule keeps the admin section from importing another feature.
+* **nginx revalidates it.** Angular does not hash a non-injected bundle, and every other `.css` is cached immutable for 6 months, so `location = /admin-utilities.css` sends `no-cache` (ETag, a 304 on later visits). `ContainerConfigGuardTest` requires such a location for every non-injected bundle in angular.json.
+
+| `ng build`, production | Before | After |
+| :--- | ---: | ---: |
+| Initial total, raw | 449.40 kB | **443.88 kB** (the loader adds 0.5 kB to `main.js`) |
+| Initial total, estimated transfer | 117.49 kB | 117.06 kB |
+| `styles.css`, raw | 51.09 kB | 45.03 kB |
+| `admin-utilities.css`, raw / transfer | — | 25.96 kB / 4.21 kB, one more request on an admin page load |
+
+### Not adopted: the sheet as the admin shell's component style
+
+The first version gave `AdminDashboard` the sheet as its component style (`ViewEncapsulation.None`); Angular inserts and removes it with the component. The frontend image build rejected it: `style-src` has no `'unsafe-inline'`, so the Dockerfile hashes every runtime `<style>` from its text in the bundles, and this one could not be hashed. Tailwind's escaped class names (`.mt-0\.5`) are escaped again in the JavaScript string, and Angular 22 rewrites custom properties in component styles (`--%NS%`, for `provideCssVarNamespacing`), so the text the browser gets is not the text in the bundle.
+
+### Verified
+
+* Every element's computed style and box on the five admin sections at 390, 768, 1280 and 1536 px, plus the calendar with two bookings and its booking panel open, is identical before and after (28 snapshots). The landing page after an admin signs out differs only in the 8 unused theme variables above; no rendered property differs. 108 utilities exist only in the admin sheet and are in use there.
+* No CSP violation with `style-src 'self'`. The Dockerfile's runtime-stylesheet inventory, run on the build, is unchanged (`cdk-visually-hidden,forms-validity-keyframes,style-elements:4`).
+* `admin-panel`, `a11y` and `landing-stability` pass against the production build; `ng serve` serves the sheet too.
+
+## 🗄️ 90. Dashboard Stats Without a Full-Table Scan (2026-12-07)
+
+**Question:** the admin dashboard's counters (`AppointmentRepository.getAppointmentStats`) were one aggregate over every appointment joined to its service. `appointments` is never purged, and every booking or status change evicts the cached stats, so the next dashboard load scans all history again. Can the same numbers come from indexes?
+
+**Method:** PostgreSQL 16, a clone of the Flyway-migrated test template seeded with 300,000 appointments (60% APPROVED, 10% PENDING, 20% CANCELLED, 10% DENIED, dates over three years, 2% legacy rows without `price_at_booking`), `VACUUM ANALYZE`, then `EXPLAIN (ANALYZE, BUFFERS)` of the exact SQL Hibernate generates, seven alternating runs, warm cache.
+
+| | Plan | Buffers | Median |
+| :--- | :--- | ---: | ---: |
+| Before: one aggregate | parallel seq scan + hash join to `services` | 8,936 | 72 ms |
+| After: counts per status | index-only scan of `idx_appointment_status_date` | 395 | 22 ms |
+| After: approved revenue | index-only scan of the new partial `idx_appointments_approved_revenue` | 826 | 31 ms |
+| **After, both** | | **1,221** | **~54 ms** |
+
+### Adopted
+
+* **Two queries.** `countPerStatus` groups by status (with the overdue count of the PENDING group) and reads only the `(status, booking_date)` index; `approvedRevenue` sums `COALESCE(price_at_booking, service price)` over APPROVED rows. `getAppointmentStats` stays the repository's entry point (a default method), so `AppointmentStatsService` and its cache are unchanged.
+* **V46: `idx_appointments_approved_revenue`** on `(service_id, price_at_booking) WHERE status = 'APPROVED'`, PostgreSQL only (H2 has no partial indexes). 5.6 MB at 300k rows.
+* **`COUNT(*)`, not `COUNT(a)`.** Hibernate turns `COUNT(a)` into `count(a1_0.id)`, and `id` is not in the index, which would bring the heap back.
+
+**Cost:** one more index entry per APPROVED row. Bookings are created PENDING, so it is written on approval. Inserting 20,000 APPROVED rows in one transaction took 5.1–5.6 s with it and 4.3–4.9 s without (the table already maintains 14 indexes and the overlap constraint), about 0.04 ms a row.
+
+**Limits:** 7× fewer pages matters most when the table is not in memory; with everything cached the gain is ~25%. Index-only scans depend on the visibility map, so a table autovacuum has not caught up with fetches some heap pages again. Totals still grow with history; per-day counters would end that but need a write path of their own.

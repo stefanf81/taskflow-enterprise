@@ -130,7 +130,7 @@
 <!-- Squire-Style Interactive Booking Confirmation Receipt Modal (lazy chunk — P1).
      @defer (when ...) renders it the first time a booking completes (the chunk is prefetched once
      the browser is idle); the inner @if still controls show/hide so closing the modal removes it
-     from the DOM. -->
+     from the DOM. @error is the fallback when that chunk cannot be loaded. -->
 @defer (when store.showReceiptModal(); prefetch on idle) {
   @if (store.showReceiptModal()) {
     <app-receipt-modal
@@ -138,5 +138,19 @@
       [checkoutTotal]="store.lastBookedTotal()"
       (closed)="store.showReceiptModal.set(false)"
     />
+  }
+} @error {
+  <!-- The receipt's chunk could not be loaded (a deploy replaced it, or the network dropped), and
+       Angular does not retry. The booking went through, so the code must still reach the guest:
+       it is the only way to cancel, reschedule or review without an account. Fixed, so it is on
+       screen wherever the page is scrolled. -->
+  @if (store.showReceiptModal() && store.lastBookedAppointment(); as booked) {
+    <div class="receipt-fallback fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
+      <app-alert tone="success" dismissible (dismissed)="store.showReceiptModal.set(false)">
+        Reservation requested! Your booking code is
+        <strong class="font-mono select-all">{{ booked.publicId }}</strong>. Keep it: with your
+        email address it lets you cancel, reschedule or review this booking.
+      </app-alert>
+    </div>
   }
 }

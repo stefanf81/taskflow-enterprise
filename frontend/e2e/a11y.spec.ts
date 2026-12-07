@@ -20,6 +20,20 @@ import { expect, test, type Page, type Request } from '@playwright/test';
  */
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING_IMPACTS = ['serious', 'critical'];
+/**
+ * Page-structure rules (axe best practices, mostly `moderate`) that block at any impact: without a
+ * main landmark or with skipped heading levels, screen-reader users cannot jump to the content or
+ * read the page's outline. `region` is not among them: the landing page's promo strip sits above
+ * the navigation on purpose.
+ */
+const STRUCTURE_RULES = [
+  'landmark-one-main',
+  'landmark-banner-is-top-level',
+  'landmark-no-duplicate-banner',
+  'landmark-unique',
+  'page-has-heading-one',
+  'heading-order',
+];
 
 /**
  * Counts the page's requests still in flight, except the admin event stream (an SSE request that
@@ -75,9 +89,11 @@ async function expectNoBlockingViolations(
   await waitUntilSettled(page, requestsInFlight);
 
   const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
-  const blocking = results.violations.filter((violation) =>
-    BLOCKING_IMPACTS.includes(violation.impact ?? ''),
-  );
+  const structure = await new AxeBuilder({ page }).withRules(STRUCTURE_RULES).analyze();
+  const blocking = [
+    ...results.violations.filter((violation) => BLOCKING_IMPACTS.includes(violation.impact ?? '')),
+    ...structure.violations,
+  ];
   const summary = blocking.map(
     (violation) =>
       `[${violation.impact}] ${violation.id}: ${violation.help} (${violation.nodes.length} node(s)) → ` +
@@ -116,6 +132,28 @@ test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
       await expectNoBlockingViolations(page, 'admin dashboard', requestsInFlight);
     });
 
+    await test.step('every other admin section', async () => {
+      const sections = page.getByRole('navigation', { name: 'Owner sections' });
+      for (const [link, heading] of [
+        ['Calendar', /bookings?$/],
+        ['Service Catalog', /^Service Catalog$/],
+        ['Schedules & Time-Off', /^Barber Schedules & Time-Off$/],
+        ['Notification Outbox', /^Automated Notification Outbox$/],
+      ] as const) {
+        await sections.getByRole('link', { name: link }).click();
+        await expect(sections.getByRole('link', { name: link })).toHaveAttribute(
+          'aria-current',
+          'page',
+        );
+        if (link === 'Calendar') {
+          await expect(page.getByRole('table')).toBeVisible();
+        } else {
+          await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible();
+        }
+        await expectNoBlockingViolations(page, `admin ${link}`, requestsInFlight);
+      }
+    });
+
     await test.step('customer portal', async () => {
       await page.click('.btn-logout');
       await expect(page.locator('h1').first()).toContainText('Luxury Barber Scheduler');
@@ -130,13 +168,58 @@ test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
       await page.fill('#username', email);
       await page.fill('#password', password);
       await page.click('.modal-card button[type="submit"]');
-      await expect(page.locator('.modal-card .alert-success')).toContainText('Account created!');
+      await expect(page.locator('.modal-card .alert-success')).toContainText(
+        'Registration received!',
+      );
 
       await page.fill('#username', email);
       await page.fill('#password', password);
       await page.click('.modal-card button[type="submit"]');
       await expect(page.locator('h1').first()).toContainText('My Appointments');
       await expectNoBlockingViolations(page, 'customer portal', requestsInFlight);
+    });
+
+    await test.step('every booking wizard step and the receipt', async () => {
+      await page.getByRole('link', { name: 'Book an appointment' }).first().click();
+      await expect(page.locator('h1').first()).toContainText('Book an Appointment');
+      const next = page.locator('.wizard-footer-controls .btn-submit');
+      const step = page.locator('.wizard-step-node.active');
+
+      await page.click('.services-list .card:has-text("Classic Haircut")');
+      await expectNoBlockingViolations(page, 'wizard step 1 (service)', requestsInFlight);
+      await next.click();
+      await expect(step).toHaveText('2');
+      await expectNoBlockingViolations(page, 'wizard step 2 (stylist)', requestsInFlight);
+
+      await page.locator('app-stylist-card button', { hasText: 'Alex the Barber' }).click();
+      await next.click();
+      await expect(step).toHaveText('3');
+      // The last day and its last free hour: the other suites book the first ones.
+      await page.locator('.form-group .slot-picker-btn').last().click();
+      const freeSlot = page.locator('.time-slots-grid .slot-picker-btn:enabled').last();
+      await expect(freeSlot).toBeVisible();
+      await freeSlot.click();
+      await expectNoBlockingViolations(page, 'wizard step 3 (date and time)', requestsInFlight);
+      await next.click();
+      await expect(step).toHaveText('4');
+      await expectNoBlockingViolations(page, 'wizard step 4 (contact)', requestsInFlight);
+      // Only the e-mail (the account's sign-in name) is filled in for a signed-in customer.
+      await page.fill('#customerName', 'A11y Tester');
+      await page.fill('#customerPhone', '+1-555-0100');
+
+      await page.click('button:has-text("Confirm & Request Booking")');
+      await expect(page.locator('.modal-overlay')).toContainText('Reservation Requested!');
+      await expectNoBlockingViolations(page, 'booking receipt', requestsInFlight);
+      await page.locator('button', { hasText: 'Got It, Thanks!' }).click();
+      await expect(page.locator('.modal-overlay')).toHaveCount(0);
+    });
+
+    await test.step('reschedule picker', async () => {
+      await page.getByRole('link', { name: 'My Appointments' }).click();
+      await expect(page.locator('h1').first()).toContainText('My Appointments');
+      await page.getByRole('button', { name: 'Reschedule' }).first().click();
+      await expect(page.getByRole('group', { name: 'Choose a new date and time' })).toBeVisible();
+      await expectNoBlockingViolations(page, 'reschedule picker', requestsInFlight);
     });
   });
 });

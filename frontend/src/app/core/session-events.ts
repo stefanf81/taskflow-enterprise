@@ -44,6 +44,13 @@ export class SessionEvents {
     return this.currentEpoch;
   }
 
+  /**
+   * How many times this tab has renewed its session (new access cookie, same session; counted by
+   * AuthState.renewSession). A request sent before the latest renewal carried the old cookie: its
+   * 401 needs a replay, not another renewal.
+   */
+  renewals = 0;
+
   notifyUnauthorized(): void {
     this.unauthorizedSubject.next();
   }

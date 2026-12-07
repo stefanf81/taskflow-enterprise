@@ -110,7 +110,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     // 5. Confirm that registration is successful and instructs to sign in
     await expect(page.locator('.alert-success')).toContainText(
-      'Account created! You can now log in.',
+      'Registration received! You can now log in.',
     );
   });
 
@@ -156,8 +156,10 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     await page.fill('#customerEmail', guestEmailAddress);
     await page.fill('#customerPhone', '555-1122');
 
-    // Submit Booking Request
-    await page.waitForTimeout(500);
+    // Submit Booking Request once the form holds every value and flags none of them: the state
+    // the submit handler reads, instead of a fixed pause.
+    await expect(page.locator('#customerPhone')).toHaveValue('555-1122');
+    await expect(page.locator('#step-panel-4 [aria-invalid="true"]')).toHaveCount(0);
     await page.click('button:has-text("Confirm & Request Booking")');
 
     // Assert receipt modal is visible
@@ -190,7 +192,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     // Nav Tab 1: Check Notification Outbox
     await page.getByRole('link', { name: 'Notification Outbox' }).click();
-    await expect(page.locator('h3:has-text("Automated Notification Outbox")')).toBeVisible();
+    await expect(page.locator('h2:has-text("Automated Notification Outbox")')).toBeVisible();
 
     // Nav Tab 2: Check Schedules & Time-Off, and Add Barber Time-Off
     await page.getByRole('link', { name: 'Schedules & Time-Off' }).click();
@@ -318,7 +320,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText('Appointment booking not found.');
+    await expect(alert).toContainText('Appointment not found or unauthorized.');
   });
 
   test('should reject a review submission for an unknown or not-completed booking code', async ({
