@@ -1,7 +1,13 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router, UrlTree } from '@angular/router';
+import { ActivatedRouteSnapshot, CanActivateFn, Router, UrlTree } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
-import { AuthState } from './auth.state';
+import { FlashMessages } from '../ui/flash-messages';
+import { AuthState, isNoSessionError } from './auth.state';
+import { hasRenewableSession } from './session-hint';
+
+/** Banner after a guarded page could not check the session (offline, server down). */
+export const SESSION_CHECK_FAILED_MESSAGE =
+  'Could not reach the server to restore your session. Please try again in a moment.';
 
 /**
  * C2 — client-side route guard.
@@ -45,13 +51,39 @@ export const authGuard: CanActivateFn = (_route, state) => {
     return decide(role);
   }
 
-  // No role in memory yet — try to restore from the server once.
-  if (!auth.isBootstrapDone()) {
+  // No role in memory yet — try to restore from the server. A failure other than "no session"
+  // leaves the bootstrap open, so the next guarded navigation (Back, a reload) asks again. A tab
+  // that has settled as signed out asks again too once the browser holds a session (the hint
+  // cookie): another tab signed in since, and this tab never hears of it.
+  const renewable = hasRenewableSession();
+  if (!auth.isBootstrapDone() || renewable) {
+    // The router downloads a lazy page only once its guards have passed, and this one waits for
+    // /auth/me: on a reload or deep link the dashboard's chunks would start one round trip late.
+    if (renewable) prefetchComponents(state.root);
+    const flash = inject(FlashMessages);
     return auth.bootstrap().pipe(
       map((resolvedRole) => decide(resolvedRole)),
-      catchError(() => of(router.createUrlTree(['']))),
+      catchError((err: unknown) => {
+        if (!isNoSessionError(err)) flash.errorMessage.set(SESSION_CHECK_FAILED_MESSAGE);
+        return of(router.createUrlTree(['']));
+      }),
     );
   }
 
   return router.createUrlTree(['']);
 };
+
+/**
+ * Starts downloading the lazy components of the route being entered (the page and its section).
+ * They are public code, and the router's own load afterwards gets the module the browser already
+ * has. A failure is left to that load, which reports it.
+ */
+function prefetchComponents(snapshot: ActivatedRouteSnapshot): void {
+  try {
+    const loading = snapshot.routeConfig?.loadComponent?.();
+    if (loading instanceof Promise) loading.catch(() => undefined);
+  } catch {
+    // Reported by the router's own load.
+  }
+  snapshot.children.forEach(prefetchComponents);
+}

@@ -1,6 +1,6 @@
-import { signal } from '@angular/core';
+import { ResourceStatus, signal } from '@angular/core';
 import { describe, expect, it } from 'vitest';
-import { refreshResource, safeResourceValue } from './resource-utils';
+import { keepValueWhileLoading, refreshResource, safeResourceValue } from './resource-utils';
 
 /** A resource whose value() throws while it has none, like Angular 22's ResourceValueError. */
 function fakeResource<T>() {
@@ -36,6 +36,81 @@ describe('safeResourceValue', () => {
 
     value.set(undefined);
     expect(safe()).toEqual(['fallback']);
+  });
+});
+
+describe('keepValueWhileLoading', () => {
+  /** Mimics httpResource with a defaultValue: `hasValue()` holds even while a request loads. */
+  function fakeLoadingResource<T>(defaultValue: T) {
+    const status = signal<ResourceStatus>('idle');
+    const value = signal<T>(defaultValue);
+    return {
+      status,
+      value,
+      resource: {
+        status,
+        hasValue: () => status() !== 'error',
+        value: (): T => {
+          if (status() === 'error') throw new Error('ResourceValueError');
+          return value();
+        },
+      },
+    };
+  }
+
+  /** The resource switching to a new request: its default until the answer arrives. */
+  function load<T>(fake: ReturnType<typeof fakeLoadingResource<T>>, defaultValue: T): void {
+    fake.status.set('loading');
+    fake.value.set(defaultValue);
+  }
+
+  function resolve<T>(fake: ReturnType<typeof fakeLoadingResource<T>>, value: T): void {
+    fake.value.set(value);
+    fake.status.set('resolved');
+  }
+
+  it('gives the fallback on the first load, when there is nothing to keep', () => {
+    const fake = fakeLoadingResource<string[]>([]);
+    const kept = keepValueWhileLoading(fake.resource, ['fallback']);
+
+    load(fake, []);
+    expect(kept()).toEqual(['fallback']);
+  });
+
+  it('keeps the last answer while the next request loads, then shows the new one', () => {
+    const fake = fakeLoadingResource<string[]>([]);
+    const kept = keepValueWhileLoading(fake.resource, []);
+    resolve(fake, ['page 1']);
+    expect(kept()).toEqual(['page 1']);
+
+    load(fake, []);
+    expect(kept()).toEqual(['page 1']);
+
+    resolve(fake, ['page 2']);
+    expect(kept()).toEqual(['page 2']);
+  });
+
+  it('gives the fallback on an error, so a failed load never passes for data', () => {
+    const fake = fakeLoadingResource<string[]>([]);
+    const kept = keepValueWhileLoading(fake.resource, ['fallback']);
+    resolve(fake, ['page 1']);
+
+    fake.status.set('error');
+    expect(kept()).toEqual(['fallback']);
+    load(fake, []);
+    expect(kept()).toEqual(['fallback']);
+  });
+
+  it('drops the value once the resource is idle (signed out), so the next user starts empty', () => {
+    const fake = fakeLoadingResource<string[]>([]);
+    const kept = keepValueWhileLoading(fake.resource, []);
+    resolve(fake, ["Alice's bookings"]);
+
+    fake.status.set('idle');
+    fake.value.set([]);
+    expect(kept()).toEqual([]);
+    load(fake, []);
+    expect(kept()).toEqual([]);
   });
 });
 

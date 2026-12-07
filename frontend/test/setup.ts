@@ -68,3 +68,36 @@ Object.defineProperty(globalThis, 'ResizeObserver', {
   configurable: true,
   value: MockResizeObserver,
 });
+
+// --- BroadcastChannel (in-process) ---
+// Node's own BroadcastChannel reaches every worker thread of the process, so test files running in
+// parallel could sign each other's AuthState out (core/auth/auth.state.ts). This one only reaches
+// channels of the same name in this test file, and delivers asynchronously like the real one.
+const openChannels = new Set<InProcessBroadcastChannel>();
+
+class InProcessBroadcastChannel {
+  onmessage: ((event: MessageEvent) => void) | null = null;
+
+  constructor(readonly name: string) {
+    openChannels.add(this);
+  }
+
+  postMessage(data: unknown): void {
+    for (const other of openChannels) {
+      if (other === this || other.name !== this.name) continue;
+      queueMicrotask(() => {
+        if (openChannels.has(other)) other.onmessage?.(new MessageEvent('message', { data }));
+      });
+    }
+  }
+
+  close(): void {
+    openChannels.delete(this);
+  }
+}
+
+Object.defineProperty(globalThis, 'BroadcastChannel', {
+  writable: true,
+  configurable: true,
+  value: InProcessBroadcastChannel,
+});

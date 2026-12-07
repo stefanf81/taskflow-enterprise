@@ -22,11 +22,12 @@
     />
   </div>
 
+  <!-- The tabs follow the catalog: the owner can add any category (it wraps on a phone). -->
   <app-segmented-control
-    class="mb-6"
+    class="mb-6 flex-wrap"
     label="Treatment category"
-    [options]="categories"
-    [value]="store.selectedCategory()"
+    [options]="store.categoryOptions()"
+    [value]="store.activeCategory()"
     (valueChange)="store.setServiceCategory($event)"
   />
 

@@ -27,11 +27,18 @@ export const SESSION_RENEWED = new HttpContextToken<boolean>(() => false);
 // Every request remembers the session it was sent under (SessionEvents.epoch). Once a
 // sign-in or sign-out has replaced that session, its 401 is about a session that no
 // longer exists here: it neither ends the current one nor renews and replays.
+//
+// It also remembers how many renewals had happened (SessionEvents.renewals). Concurrent 401s
+// share one renewal while it is in flight, but one that answers just after it finished
+// would start another, rotating the refresh cookie again and spending a request of the
+// server's strict per-address auth budget. A request sent before a renewal that has since
+// succeeded only carried the old cookie: it is replayed at once.
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const sessionEvents = inject(SessionEvents);
   const injector = inject(Injector);
   const sentUnder = sessionEvents.epoch();
   const sessionUnchanged = () => sessionEvents.epoch() === sentUnder;
+  const renewalsBefore = sessionEvents.renewals;
 
   return next(req).pipe(
     catchError((err) => {
@@ -42,6 +49,17 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         sessionEvents.notifyUnauthorized();
         return throwError(() => err);
       }
+      const replay = () =>
+        next(req.clone({ context: req.context.set(SESSION_RENEWED, true) })).pipe(
+          catchError((replayErr) => {
+            if (replayErr?.status === 401 && sessionUnchanged()) {
+              sessionEvents.notifyUnauthorized();
+            }
+            return throwError(() => replayErr);
+          }),
+        );
+      // Renewed since this request left: the browser already has the fresh cookie.
+      if (sessionEvents.renewals !== renewalsBefore) return replay();
       return injector
         .get(AuthState)
         .renewSession()
@@ -54,16 +72,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             }
             return throwError(() => renewalErr);
           }),
-          switchMap(() =>
-            next(req.clone({ context: req.context.set(SESSION_RENEWED, true) })).pipe(
-              catchError((replayErr) => {
-                if (replayErr?.status === 401 && sessionUnchanged()) {
-                  sessionEvents.notifyUnauthorized();
-                }
-                return throwError(() => replayErr);
-              }),
-            ),
-          ),
+          switchMap(replay),
         );
     }),
   );

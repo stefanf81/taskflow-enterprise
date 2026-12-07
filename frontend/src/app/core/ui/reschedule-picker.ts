@@ -1,5 +1,6 @@
 import {
   Component,
+  DOCUMENT,
   DestroyRef,
   computed,
   inject,
@@ -126,7 +127,19 @@ export class ReschedulePicker {
   private readonly appointmentsApi = inject(AppointmentsApi);
 
   constructor() {
-    this.shopClock.watch(inject(DestroyRef));
+    const destroyRef = inject(DestroyRef);
+    this.shopClock.watch(destroyRef);
+    // Closing the picker (its Close button, or the host after a save) removes the control that
+    // had focus, which sends a keyboard or screen-reader user back to the top of the page. Give
+    // focus back to whatever opened it (the host's Reschedule button), if it is still there.
+    const document = inject(DOCUMENT);
+    const opener = document.activeElement;
+    destroyRef.onDestroy(() =>
+      queueMicrotask(() => {
+        const focusLost = !document.activeElement || document.activeElement === document.body;
+        if (focusLost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      }),
+    );
   }
 
   /** The booking to move; a guest also passes the email it was booked with. */
@@ -136,6 +149,12 @@ export class ReschedulePicker {
   readonly currentDate = input('');
   readonly currentTime = input('');
   readonly saving = input(false);
+  /**
+   * Raise it to have the day's availability asked again. The host does when a save was refused:
+   * the usual cause is a slot taken since the list was loaded, and without a re-check the picker
+   * kept offering it.
+   */
+  readonly recheck = input(0);
   readonly confirmed = output<RescheduleSelection>();
   readonly cancelled = output<void>();
 
@@ -159,15 +178,24 @@ export class ReschedulePicker {
       return dates.includes(this.currentDate()) ? this.currentDate() : (dates[0] ?? '');
     },
   });
-  protected readonly selectedTime = linkedSignal({
-    source: this.selectedDate,
-    computation: () => '',
+  /**
+   * The chosen slot, for as long as it is still offered on the chosen day: another day, a slot
+   * that has started, or one a re-check found taken (see {@link recheck}) clears it,
+   * so Save never sends a time the list no longer shows.
+   */
+  protected readonly selectedTime = linkedSignal<{ date: string; slots: string[] }, string>({
+    source: () => ({ date: this.selectedDate(), slots: this.slots() }),
+    computation: ({ date, slots }, previous) =>
+      previous && previous.source.date === date && slots.includes(previous.value)
+        ? previous.value
+        : '',
   });
 
   private readonly refreshTick = signal(0);
   private readonly busyResource = httpResource<string[]>(
     () => {
       this.refreshTick();
+      this.recheck();
       const publicId = this.publicId();
       const date = this.selectedDate();
       if (!publicId || !date) return undefined;

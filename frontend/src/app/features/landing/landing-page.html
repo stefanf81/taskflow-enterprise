@@ -40,26 +40,28 @@
         </div>
       </nav>
 
-      <!-- HERO INTRO HEADER. No entrance animation: its heading and intro are the LCP element,
+      <!-- The page's main content (the nav above and the footer below are outside it). -->
+      <main>
+        <!-- HERO INTRO HEADER. No entrance animation: its heading and intro are the LCP element,
            which Chrome does not report while it is transparent (BENCHMARKS.md §72). -->
-      <header class="text-center mb-16 max-w-2xl mx-auto">
-        <span
-          class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-accent/10 text-accent border border-accent/20 uppercase tracking-widest mb-4"
-        >
-          Squire Integrated
-        </span>
-        <h1
-          class="text-4xl sm:text-5xl font-black tracking-tight text-white uppercase mb-4 leading-none"
-        >
-          Luxury Barber <span class="text-accent">Scheduler</span>
-        </h1>
-        <p class="text-base text-zinc-400 font-light leading-relaxed mb-6">
-          Premium classic cuts, modern fades, hot towel straight-razor shaves, and beard sculpture
-          managed with absolute scheduling precision.
-        </p>
-      </header>
+        <header class="text-center mb-16 max-w-2xl mx-auto">
+          <span
+            class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-accent/10 text-accent border border-accent/20 uppercase tracking-widest mb-4"
+          >
+            Squire Integrated
+          </span>
+          <h1
+            class="text-4xl sm:text-5xl font-black tracking-tight text-white uppercase mb-4 leading-none"
+          >
+            Luxury Barber <span class="text-accent">Scheduler</span>
+          </h1>
+          <p class="text-base text-zinc-400 font-light leading-relaxed mb-6">
+            Premium classic cuts, modern fades, hot towel straight-razor shaves, and beard sculpture
+            managed with absolute scheduling precision.
+          </p>
+        </header>
 
-      <!-- INTERACTIVE LOOKBOOK SHOWCASE (lazy: below hero, non-critical for FCP — P1). The
+        <!-- INTERACTIVE LOOKBOOK SHOWCASE (lazy: below hero, non-critical for FCP — P1). The
            `hydrate` trigger makes the prerendered page contain it (its intro text is the LCP
            element). The other triggers apply when the page is rendered in the browser
            (client-side navigation to `/`).
@@ -69,17 +71,17 @@
            that is still dehydrated at that point is hydrated by the replayed click. The chunk
            is prefetched on idle, so that first click does not wait for the network. This suits
            blocks that only react to clicks and keys; see the wizard below for one that cannot. -->
-      @defer (on idle; on viewport; prefetch on idle; hydrate on interaction) {
-        <app-lookbook (styleSelected)="selectLookbookStyle($event.serviceName, $event.category)" />
-      } @placeholder {
-        <div class="h-64 mb-16"></div>
-      }
+        @defer (on idle; on viewport; prefetch on idle; hydrate on interaction) {
+          <app-lookbook (styleSelected)="selectLookbookStyle($event)" />
+        } @placeholder {
+          <div class="h-64 mb-16"></div>
+        }
 
-      <!-- BOOKING: the guided wizard with its sticky summary beside the steps (from lg). The menu
+        <!-- BOOKING: the guided wizard with its sticky summary beside the steps (from lg). The menu
            is step 1, so there is no second copy of it on the page. `#booking` is where the phone's
            sticky "Book" bar jumps to. -->
-      <section id="booking" class="scroll-mt-6" aria-label="Book an appointment">
-        <!-- Prerendered like the sections above, so first paint is unchanged, but its chunk
+        <section id="booking" class="scroll-mt-6" aria-label="Book an appointment">
+          <!-- Prerendered like the sections above, so first paint is unchanged, but its chunk
              (the wizard + Signal Forms, ~105 kB raw) is fetched on idle instead of riding in
              main.js.
              Hydration is `on idle`, NOT `on interaction` like the lookbook: this block is not
@@ -92,51 +94,52 @@
              `prefetch on immediate` starts its chunks as soon as the app has booted rather
              than at idle: they load in two round trips (a small wrapper chunk, then the
              wizard), and a click on the wizard before it has hydrated is lost (§81). -->
-        @defer (on idle; prefetch on immediate; hydrate on idle) {
-          <app-booking-wizard />
-        } @placeholder {
-          <!-- Only shown on client-side navigation to `/` (the prerendered page renders the
+          @defer (on idle; prefetch on immediate; hydrate on idle) {
+            <app-booking-wizard />
+          } @placeholder {
+            <!-- Only shown on client-side navigation to `/` (the prerendered page renders the
                wizard itself). Matches its prerendered step-1 height: 847 px at 1280 px wide,
                867 px at 390 px. -->
-          <div class="h-[850px]"></div>
-        }
-      </section>
+            <div class="h-[850px]"></div>
+          }
+        </section>
 
-      <!-- The shop cards (hours, products, ratings) are prerendered like the rest but live in
+        <!-- The shop cards (hours, products, ratings) are prerendered like the rest but live in
            their own chunk: they keep two stores, two API clients and their schemas out of main.js.
            Hydrated on viewport, not on interaction: the cards show live data (hours, ratings),
            which a dehydrated block would never update. Below the wizard, so it hydrates when
            scrolled to. -->
-      @defer (on idle; hydrate on viewport) {
-        <app-shop-details />
-      } @placeholder {
-        <!-- Only shown on client-side navigation to `/`: the prerendered page renders the cards. -->
-        <div class="mt-16 h-[300px]"></div>
-      }
+        @defer (on idle; hydrate on viewport) {
+          <app-shop-details />
+        } @placeholder {
+          <!-- Only shown on client-side navigation to `/`: the prerendered page renders the cards. -->
+          <div class="mt-16 h-[300px]"></div>
+        }
 
-      <!-- Defer loading of non-critical FAQ sections to maximize First Contentful Paint speed
+        <!-- Defer loading of non-critical FAQ sections to maximize First Contentful Paint speed
            (prerendered; hydrated on interaction with its chunk prefetched, like the lookbook).
            `on viewport` only applies to client-side navigation to `/`: with `on idle` next to
            `prefetch on idle` the compiler reported the prefetch as redundant (NG8021). It is
            not: Angular attaches prefetch triggers to a dehydrated block too, and this one warms
            the chunk for `hydrate on interaction` (BENCHMARKS.md §81). -->
-      @defer (on viewport; prefetch on idle; hydrate on interaction) {
-        <app-faq-section />
-      } @placeholder {
-        <div
-          class="text-center text-zinc-500 font-light py-12 border border-dashed border-white/10 rounded-3xl mt-16"
-        >
-          <app-icon [icon]="icons.hourglass" /> Loading additional details...
-        </div>
-      }
+        @defer (on viewport; prefetch on idle; hydrate on interaction) {
+          <app-faq-section />
+        } @placeholder {
+          <div
+            class="text-center text-zinc-500 font-light py-12 border border-dashed border-white/10 rounded-3xl mt-16"
+          >
+            <app-icon [icon]="icons.hourglass" /> Loading additional details...
+          </div>
+        }
 
-      <!-- POST-BOOKING ACTIONS: Cancel & Review (lazy — below the fold, P1; prerendered,
+        <!-- POST-BOOKING ACTIONS: Cancel & Review (lazy — below the fold, P1; prerendered,
            hydrated on idle: its forms must be bound before anyone types into them) -->
-      @defer (on idle; on viewport; hydrate on idle) {
-        <app-post-booking-actions />
-      } @placeholder {
-        <div class="h-24"></div>
-      }
+        @defer (on idle; on viewport; hydrate on idle) {
+          <app-post-booking-actions />
+        } @placeholder {
+          <div class="h-24"></div>
+        }
+      </main>
       <!-- Guest Footer -->
       <footer class="mt-20 pt-10 border-t border-white/10 text-center">
         <p class="text-xs text-zinc-500 font-light leading-normal">
@@ -159,6 +162,29 @@
         }
       } @placeholder {
         <!-- the modal chunk loads the first time showAdminLoginModal() turns true -->
+      } @error {
+        <!-- The modal's chunk could not be loaded (a deploy replaced it, or the network dropped),
+             and Angular does not retry: without this the Sign in button did nothing at all. Plain
+             markup with the app-alert classes, so Alert and its icons stay out of main.js. -->
+        @if (showAdminLoginModal()) {
+          <div
+            role="alert"
+            class="alert alert-error tone-danger fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg"
+          >
+            <div class="flex-1 leading-normal font-medium">
+              Sign-in could not be loaded.
+              <a href="/" class="underline font-bold">Reload the page</a> to try again.
+            </div>
+            <button
+              type="button"
+              class="text-base font-bold opacity-60 hover:opacity-100 px-1"
+              aria-label="Dismiss error"
+              (click)="showAdminLoginModal.set(false)"
+            >
+              &times;
+            </button>
+          </div>
+        }
       }
     </div>
   }

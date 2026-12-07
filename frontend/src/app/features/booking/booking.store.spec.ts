@@ -10,6 +10,7 @@ import { AuthState } from '../../core/auth/auth.state';
 import { NETWORK_ERROR_MESSAGE } from '../../core/api/extract-api-error';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { LookbookSelectionBus } from './lookbook-selection';
+import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
 
 /** A bookable (non-Sunday, within 90 days, never today) date for tests that run on the real clock. */
@@ -248,6 +249,63 @@ describe('BookingStore', () => {
     expect(flash().successMessage()).toContain('Lookbook Style selected');
   });
 
+  describe('a catalog the owner has edited', () => {
+    /** Answers a fresh catalog request with `services`. */
+    const reloadCatalog = async (services: ServiceItem[]) => {
+      TestBed.inject(ServiceCatalogStore).loadServices();
+      TestBed.tick();
+      httpMock.expectOne((req) => req.url.includes('/api/v1/catalog')).flush(services);
+      await fixture.whenStable();
+    };
+
+    it('finds a renamed lookbook service by its id', () => {
+      store.selectLookbookStyle('Classic Haircut', 'hair', 2);
+      expect(store.bookingService()).toBe('Modern Skin Fade');
+      expect(store.activeStep()).toBe(2);
+      expect(flash().successMessage()).toContain('Modern Skin Fade');
+    });
+
+    it('finds a lookbook service by name in any case when its id is gone', () => {
+      store.selectLookbookStyle('beard trim & shave', 'beard', 99);
+      expect(store.bookingService()).toBe('Beard Trim & Shave');
+      expect(store.selectedCategory()).toBe('beard');
+    });
+
+    it("offers the card's category when the catalog has no such service", () => {
+      store.selectLookbookStyle('Bespoke Sculpt', 'beard', 99);
+      expect(store.activeStep()).toBe(1);
+      expect(store.activeCategory()).toBe('beard');
+      expect(flash().errorMessage()).toContain('Bespoke Sculpt is not available');
+    });
+
+    it("shows the whole menu when the card's category is gone too", () => {
+      store.setServiceCategory('hair');
+      store.selectLookbookStyle('Kids Cut', 'kids', 99);
+      expect(store.activeCategory()).toBe('all');
+    });
+
+    it('builds the category tabs from the categories the catalog uses', async () => {
+      await reloadCatalog([
+        { ...mockServices[0]!, category: 'Hair' },
+        { ...mockServices[1]!, id: 7, name: 'Junior Cut', category: 'Kids' },
+      ]);
+
+      expect(store.categoryOptions().map((o) => o.label)).toEqual(['All', 'Hair', 'Kids']);
+      store.setServiceCategory('kids');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Junior Cut']);
+      store.setServiceCategory('hair');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Classic Haircut']);
+    });
+
+    it('falls back to All when the selected category leaves the catalog', async () => {
+      store.setServiceCategory('beard');
+      await reloadCatalog([mockServices[0]!]);
+
+      expect(store.activeCategory()).toBe('all');
+      expect(store.filteredServices().map((s) => s.name)).toEqual(['Classic Haircut']);
+    });
+  });
+
   it('applies a lookbook pick made through the bus after the wizard exists', () => {
     // A pick made before the store exists is covered by the 'BookingStore lookbook hand-off'
     // suite below; this one checks that an already-constructed store reacts to the bus.
@@ -384,10 +442,62 @@ describe('BookingStore', () => {
     httpMock
       .expectOne('/api/v1/appointments')
       .flush({ message: 'Slot conflict' }, { status: 409, statusText: 'Conflict' });
+    // A refusal re-checks availability (see the next test).
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush([]);
     await fixture.whenStable();
 
     expect(flash().errorMessage()).toBe('Slot conflict');
     expect(store.isSubmitting()).toBe(false);
+    consoleError.mockRestore();
+  });
+
+  it('re-checks availability when the server refuses the slot', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: FUTURE,
+      bookingTime: '10:00',
+    }));
+    await answerBusySlots();
+
+    store.submitBooking();
+    httpMock
+      .expectOne('/api/v1/appointments')
+      .flush(
+        { message: 'The selected slot is already booked or unavailable.' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush(['10:00']);
+    await fixture.whenStable();
+
+    // The taken slot is no longer offered, so step 3 must be answered again.
+    expect(store.isSlotUnavailable('10:00')).toBe(true);
+    expect(store.isStepValid(3)).toBe(false);
+    consoleError.mockRestore();
+  });
+
+  it('does not re-check availability after a failure that says nothing about the slot', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: FUTURE,
+    }));
+    await answerBusySlots();
+
+    store.submitBooking();
+    httpMock
+      .expectOne('/api/v1/appointments')
+      .flush(null, { status: 503, statusText: 'Service Unavailable' });
+    TestBed.tick();
+    httpMock.expectNone(isBusySlotsLookup);
     consoleError.mockRestore();
   });
 
@@ -436,6 +546,38 @@ describe('BookingStore', () => {
     next.flush(created);
     await fixture.whenStable();
     consoleError.mockRestore();
+  });
+
+  it('still sends the booking where crypto.randomUUID() is missing (plain HTTP on the LAN)', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const realCrypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      getRandomValues: (array: Uint8Array<ArrayBuffer>) => realCrypto.getRandomValues(array),
+    });
+    try {
+      store.bookingModel.set({
+        customerName: 'Jane Smith',
+        customerEmail: 'jane@example.com',
+        customerPhone: '555-0100',
+        barberName: 'No Preference (First Available)',
+        bookingDate: FUTURE,
+        bookingTime: '10:00',
+        serviceType: 'Classic Haircut',
+      });
+      await answerBusySlots();
+
+      expect(() => store.submitBooking()).not.toThrow();
+      expect(store.isSubmitting()).toBe(true);
+      const request = httpMock.expectOne('/api/v1/appointments');
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      request.flush({ message: 'Server error' }, { status: 500, statusText: 'Server Error' });
+      await fixture.whenStable();
+    } finally {
+      vi.unstubAllGlobals();
+      consoleError.mockRestore();
+    }
   });
 
   it('mints a new Idempotency-Key when the payload changes after a failure', async () => {
@@ -551,6 +693,9 @@ describe('BookingStore', () => {
 
       store.submitBooking();
       httpMock.expectOne('/api/v1/appointments').flush({ message }, { status, statusText: 'x' });
+      // A 400 or 409 also re-checks availability.
+      TestBed.tick();
+      httpMock.match(isBusySlotsLookup).forEach((lookup) => lookup.flush([]));
       await fixture.whenStable();
 
       expect(flash().errorMessage()).toBe(message);

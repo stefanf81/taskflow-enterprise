@@ -4,6 +4,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AdminSchedulesTab } from './admin-schedules-tab';
+import { AppointmentActions } from './appointment-actions';
 import { BarberStore } from './barber.store';
 import { AuthState } from '../../core/auth/auth.state';
 
@@ -58,9 +59,25 @@ describe('AdminSchedulesTab', () => {
     httpMock.expectNone((r) => r.url.includes('/time-off') && r.method === 'POST');
   });
 
+  it('says why time off cannot be saved while no barber is selected', async () => {
+    TestBed.inject(BarberStore).selectedBarberId.set(null);
+    component.timeOffModel.set({ startDate: '2026-09-01', endDate: '2026-09-05', reason: '' });
+
+    await component.addTimeOff();
+    fixture.detectChanges();
+
+    expect(component.timeOffActionError()).toBe(
+      'Add a barber first, then select them on the left.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('Add a barber first');
+    httpMock.expectNone((r) => r.url.includes('/time-off') && r.method === 'POST');
+  });
+
   it('posts validated time off through the Signal Form model', async () => {
     const store = TestBed.inject(BarberStore);
     store.selectBarber(1);
+    let bookingsChanged = 0;
+    TestBed.inject(AppointmentActions).changed.subscribe(() => bookingsChanged++);
 
     component.timeOffModel.set({
       startDate: '2026-09-01',
@@ -84,7 +101,9 @@ describe('AdminSchedulesTab', () => {
 
     expect(component.timeOffModel().startDate).toBe('');
     expect(component.timeOffModel().reason).toBe('');
-    // The server may have cancelled conflicting bookings: the list and time-offs refetch.
+    // The server may have cancelled conflicting bookings: the list, the calendar (which follows
+    // AppointmentActions.changed, not only the event stream) and the time off refetch.
+    expect(bookingsChanged).toBe(1);
     httpMock.match(() => true);
   });
 
