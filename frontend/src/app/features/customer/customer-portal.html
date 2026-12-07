@@ -1,4 +1,4 @@
-<div class="w-full px-4 sm:px-8 lg:px-16 pt-12">
+<main class="block w-full px-4 sm:px-8 lg:px-16 pt-12">
   <app-page-header
     [icon]="icons.circleUser"
     title="My Appointments"
@@ -34,12 +34,15 @@
   }
 
   <div class="card p-6">
+    <!-- The bookings' service names are h3: this names the list they belong to. -->
+    <h2 class="sr-only">Your appointments</h2>
     @if (loadErrorMessage(); as message) {
       <app-empty-state kind="error" [title]="message">
         <button type="button" appButton="secondary" (click)="loadAppointments()">Retry</button>
       </app-empty-state>
     } @else if (isLoading() && customerStore.appointments().length === 0) {
-      <!-- A refresh keeps the current rows on screen; the placeholder is for the first load. -->
+      <!-- A page turn or refresh keeps the current rows on screen until the answer replaces them
+           (CustomerStore, keepValueWhileLoading); the placeholder is for the first load. -->
       <app-empty-state kind="loading" title="Loading your appointments…" />
     } @else if (customerStore.appointments().length === 0) {
       <app-empty-state
@@ -56,7 +59,7 @@
         }
       </app-empty-state>
     } @else {
-      <div class="space-y-4">
+      <div class="space-y-4" [attr.aria-busy]="isLoading()">
         @for (appt of customerStore.appointments(); track appt.id) {
           <div
             class="p-5 border border-white/5 bg-zinc-900/20 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 hover:border-white/10 transition-all"
@@ -87,7 +90,11 @@
                   <button
                     type="button"
                     appButton="secondary"
-                    [attr.aria-label]="'Add ' + appt.serviceType + ' to my calendar'"
+                    [attr.aria-label]="
+                      customerStore.exportingId() === appt.publicId
+                        ? null
+                        : 'Download .ics calendar file for ' + appt.serviceType
+                    "
                     [disabled]="customerStore.exportingId() === appt.publicId"
                     (click)="customerStore.exportCalendar(appt.publicId)"
                   >
@@ -125,6 +132,7 @@
                     [currentDate]="appt.bookingDate"
                     [currentTime]="appt.bookingTime"
                     [saving]="customerStore.reschedulingId() === appt.publicId"
+                    [recheck]="recheckSlots()"
                     (confirmed)="submitReschedule(appt.publicId, $event)"
                     (cancelled)="closeReschedule()"
                   />
@@ -163,4 +171,4 @@
       }
     }
   </div>
-</div>
+</main>

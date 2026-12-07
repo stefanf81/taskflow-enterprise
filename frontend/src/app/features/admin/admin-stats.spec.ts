@@ -1,3 +1,4 @@
+import { DestroyRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import {
@@ -50,9 +51,11 @@ describe('AdminStats', () => {
       imports: [AdminStats],
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
-    // The list (and so the numbers) is only loaded for a signed-in owner.
+    // The list (and so the numbers) is only loaded for a signed-in owner, while the appointments
+    // section (which holds these tiles) is on screen.
     TestBed.inject(AuthState).applyRole('ROLE_ADMIN', 'admin');
     fixture = TestBed.createComponent(AdminStats);
+    TestBed.inject(AppointmentStore).show(fixture.componentRef.injector.get(DestroyRef));
     httpMock = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
     await answer((r) => r.flush(DASHBOARD));

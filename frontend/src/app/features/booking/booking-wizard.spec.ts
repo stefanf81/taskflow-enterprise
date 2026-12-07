@@ -1,8 +1,14 @@
-import { TestBed, ComponentFixture } from '@angular/core/testing';
+import {
+  TestBed,
+  ComponentFixture,
+  DeferBlockBehavior,
+  DeferBlockState,
+} from '@angular/core/testing';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { BookingStore } from './booking.store';
+import type { AppointmentItem } from '../../types/api';
 import { BookingWizard } from './booking-wizard';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
 
@@ -295,5 +301,34 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
 
       expect(el().querySelectorAll('[role="alert"][id$="-error"]')).toHaveLength(0);
     });
+  });
+});
+
+describe('BookingWizard when the receipt chunk cannot be loaded', () => {
+  it('still gives the guest the booking code, and can be dismissed', async () => {
+    TestBed.configureTestingModule({
+      imports: [BookingWizard],
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+    });
+    const fixture = TestBed.createComponent(BookingWizard);
+    const store = TestBed.inject(BookingStore);
+    fixture.detectChanges();
+    store.lastBookedAppointment.set({ publicId: 'TF-7Q2K9' } as AppointmentItem);
+    store.showReceiptModal.set(true);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    const [receipt] = await fixture.getDeferBlocks();
+    await receipt!.render(DeferBlockState.Error);
+
+    const fallback = root.querySelector<HTMLElement>('.receipt-fallback');
+    expect(fallback?.textContent).toContain('TF-7Q2K9');
+
+    fallback?.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')?.click();
+    fixture.detectChanges();
+    expect(store.showReceiptModal()).toBe(false);
+    expect(root.querySelector('.receipt-fallback')).toBeNull();
+    TestBed.inject(HttpTestingController).match(() => true);
   });
 });

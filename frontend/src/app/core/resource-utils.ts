@@ -1,4 +1,4 @@
-import { Signal, WritableSignal, computed } from '@angular/core';
+import { ResourceStatus, Signal, WritableSignal, computed, linkedSignal } from '@angular/core';
 
 /** The slice of Angular's `Resource` the helpers below need. */
 interface ReadableResource<T> {
@@ -18,6 +18,30 @@ interface ReadableResource<T> {
  */
 export function safeResourceValue<T>(resource: ReadableResource<T>, fallback: T): Signal<T> {
   return computed(() => (resource.hasValue() ? resource.value() : fallback));
+}
+
+/** Marks the `loading` state in {@link keepValueWhileLoading}'s source. */
+const LOADING = Symbol('loading');
+
+/**
+ * Like {@link safeResourceValue}, but while a changed request loads (a page turn, a filter, a
+ * search, a refresh that restarted the load) it keeps the value the previous request resolved
+ * to. A resource whose request changed reports its `defaultValue` with `hasValue()` true, so a
+ * list built on `safeResourceValue` blanked its rows, counters and pagination on every change,
+ * and the button that had focus left the DOM.
+ *
+ * Only `loading` keeps the old value: on an error or once the resource is idle (signed out) this
+ * gives `fallback`, so a failed load never passes for data and nothing outlives the session.
+ */
+export function keepValueWhileLoading<T>(
+  resource: ReadableResource<T> & { status(): ResourceStatus },
+  fallback: T,
+): Signal<T> {
+  return linkedSignal<T | typeof LOADING, T>({
+    source: () =>
+      resource.status() === 'loading' ? LOADING : resource.hasValue() ? resource.value() : fallback,
+    computation: (next, previous) => (next === LOADING ? (previous?.value ?? fallback) : next),
+  }).asReadonly();
 }
 
 /**

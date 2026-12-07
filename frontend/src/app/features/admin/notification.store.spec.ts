@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -10,6 +10,10 @@ import { AuthState } from '../../core/auth/auth.state';
 @Component({ template: '' })
 class TestHost {
   readonly store = inject(NotificationStore);
+  constructor() {
+    // The outbox section shows it while mounted.
+    this.store.show(inject(DestroyRef));
+  }
 }
 
 describe('NotificationStore', () => {
@@ -78,6 +82,21 @@ describe('NotificationStore', () => {
     authState.applyRole('ROLE_CUSTOMER', 'customer');
     fixture.detectChanges();
     httpMock.expectNone((r) => r.url.includes('/api/v1/notifications'));
+  });
+
+  it('loads once on the first visit after signing in again, and nothing before it', async () => {
+    const authState = TestBed.inject(AuthState);
+    authState.clear();
+    fixture.destroy();
+    authState.applyRole('ROLE_ADMIN', 'admin');
+    TestBed.tick();
+    httpMock.expectNone((r) => r.url.includes('/api/v1/notifications'));
+
+    fixture = TestBed.createComponent(TestHost);
+    fixture.detectChanges();
+    httpMock.expectOne((r) => r.url.includes('/api/v1/notifications')).flush(mockNotifications);
+    await fixture.whenStable();
+    expect(store.notifications().length).toBe(2);
   });
 
   it('should initialize with empty notifications', () => {

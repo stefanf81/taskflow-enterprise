@@ -37,7 +37,7 @@ const emptyDraft = (position: number): ProductDraft => ({
     <section class="space-y-4 pt-2" aria-labelledby="retail-products-heading">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 id="retail-products-heading" class="text-white font-bold text-lg">Retail products</h3>
+          <h2 id="retail-products-heading" class="text-white font-bold text-lg">Retail products</h2>
           <p class="text-xs text-zinc-400 font-light">
             Shown on the landing page and in the app. Display only: they are not booked.
           </p>
@@ -65,9 +65,9 @@ const emptyDraft = (position: number): ProductDraft => ({
           (submit)="save($event)"
           aria-labelledby="product-editor-heading"
         >
-          <h4 id="product-editor-heading" class="text-white font-bold">
+          <h3 id="product-editor-heading" class="text-white font-bold">
             {{ editingId() === null ? 'Add product' : 'Edit product' }}
-          </h4>
+          </h3>
           <fieldset class="grid gap-4 sm:grid-cols-2" [disabled]="isSaving()">
             <div class="sm:col-span-2">
               <label for="product-name" class="block text-xs text-zinc-300 mb-1">Name</label>
@@ -257,7 +257,8 @@ export class AdminRetailProducts {
       name: draft.name,
       sizeLabel: draft.sizeLabel.trim() || undefined,
       price: Number(draft.price),
-      sortOrder: Number(draft.sortOrder),
+      // Number('') is 0: a cleared field would move the product to the top instead of failing.
+      sortOrder: draft.sortOrder.trim() ? Number(draft.sortOrder) : Number.NaN,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the product details.');

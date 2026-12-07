@@ -1,4 +1,4 @@
-import tokens from '../tokens.json';
+import tokens from "../tokens.json";
 
 /**
  * TaskFlow's design tokens, shared by the web app and the mobile app.
@@ -12,14 +12,18 @@ import tokens from '../tokens.json';
 export const palette = tokens.colors;
 
 type Palette = typeof palette;
-type SemanticName = Exclude<keyof typeof tokens.semantic, '$comment'>;
+type SemanticName = Exclude<keyof typeof tokens.semantic, "$comment">;
 
 /** `gold.main` -> `#c5a059`: each semantic token names a palette colour. */
 function paletteColor(path: string): string {
   const value = path
-    .split('.')
-    .reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], palette);
-  if (typeof value !== 'string') throw new Error(`semantic token points at unknown colour "${path}"`);
+    .split(".")
+    .reduce<unknown>(
+      (node, key) => (node as Record<string, unknown> | undefined)?.[key],
+      palette,
+    );
+  if (typeof value !== "string")
+    throw new Error(`semantic token points at unknown colour "${path}"`);
   return value;
 }
 
@@ -30,9 +34,27 @@ function paletteColor(path: string): string {
  */
 export const semantic = Object.fromEntries(
   Object.entries(tokens.semantic)
-    .filter(([name]) => !name.startsWith('$'))
+    .filter(([name]) => !name.startsWith("$"))
     .map(([name, path]) => [name, paletteColor(path)]),
 ) as Record<SemanticName, string>;
+
+type ShadeName = Exclude<keyof typeof tokens.shade, "$comment">;
+
+/**
+ * Translucent shades by purpose (`line`, `wash`, `scrim`, `accent-glow`, …): a semantic colour
+ * at an opacity, resolved to `rgba(…)`. The web uses the same values as `--shade-<name>`.
+ */
+export const shade = Object.fromEntries(
+  Object.entries(tokens.shade)
+    .filter(([name]) => !name.startsWith("$"))
+    .map(([name, value]) => {
+      const { color, opacity } = value as {
+        color: SemanticName;
+        opacity: number;
+      };
+      return [name, withAlpha(semantic[color], opacity)];
+    }),
+) as Record<ShadeName, string>;
 
 export const radius = tokens.radius;
 export const fontFamily = tokens.font;
@@ -43,9 +65,12 @@ export const fontFamily = tokens.font;
  */
 export function withAlpha(hex: string, alpha: number): string {
   const match = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!match) throw new Error(`withAlpha needs an opaque #rrggbb colour, got "${hex}"`);
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(match[1]!.slice(i, i + 2), 16));
+  if (!match)
+    throw new Error(`withAlpha needs an opaque #rrggbb colour, got "${hex}"`);
+  const [r, g, b] = [0, 2, 4].map((i) =>
+    parseInt(match[1]!.slice(i, i + 2), 16),
+  );
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export type { Palette, SemanticName };
+export type { Palette, SemanticName, ShadeName };

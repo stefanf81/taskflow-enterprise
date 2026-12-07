@@ -31,10 +31,9 @@
 # tracks the current Ubuntu release and would drift silently. Renovate updates
 # the digest while the project's Java 25 policy keeps the major. Unlike the
 # Java 21 image, this base ships no curl, wget or gnupg (BENCHMARKS.md §62).
-# Latest available official -resolute image at the 2026-10-27 check: 25.0.4.1
-# (the 2026-10-27 digest is an Ubuntu base refresh of the same JRE build).
-# Retain the digest pin; see docs/deployment/java25-image-security.md for the
-# full scan and known JRE risks outside Trivy's coverage. APT cannot update
+# The pinned digest (pushed 2026-11-20) ships Temurin 25.0.5.1+2; each digest
+# refresh and its scan are recorded in docs/deployment/java25-image-security.md,
+# along with the known JRE risks outside Trivy's coverage. Retain the digest pin. APT cannot update
 # Temurin. Track Renovate/upstream for the patched image, then rebuild the cache.
 # Production approval is operator-controlled, not a CI/publication interlock.
 ARG JAVA_IMAGE=eclipse-temurin:25-jre-resolute@sha256:a0862ac8790c648f6b5db8a113b9990d24fbe8e65f3c4ba8d68b0302d270c1e6

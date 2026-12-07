@@ -1,4 +1,13 @@
 import { Injectable } from '@angular/core';
+import { loadStylesheet } from './core/lazy-stylesheet';
+
+/**
+ * The admin section's Tailwind utilities (`features/admin/admin-utilities.css`, the
+ * `admin-utilities` styles bundle in angular.json). They are not in `styles.css`, which every
+ * guest page loads; the admin page waits for them, and AdminDashboard applies them while it is
+ * open.
+ */
+export const ADMIN_STYLESHEET = 'admin-utilities.css';
 
 /*
  * The dashboard chunks, shared by the lazy routes (app.routes.ts) and the login-modal prefetch.
@@ -6,7 +15,9 @@ import { Injectable } from '@angular/core';
  * (same file, same import-map SRI hash, evaluated once).
  */
 export const loadAdminDashboard = () =>
-  import('./features/admin/admin-dashboard').then((m) => m.AdminDashboard);
+  Promise.all([import('./features/admin/admin-dashboard'), loadStylesheet(ADMIN_STYLESHEET)]).then(
+    ([m]) => m.AdminDashboard,
+  );
 
 export const loadCustomerPortal = () =>
   import('./features/customer/customer-portal').then((m) => m.CustomerPortal);

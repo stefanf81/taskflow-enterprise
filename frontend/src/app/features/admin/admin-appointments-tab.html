@@ -1,3 +1,5 @@
+<!-- The rows' customer names are h3: this names the section they belong to. -->
+<h2 class="sr-only">Appointments</h2>
 <app-admin-stats />
 
 <!-- SEARCH AND TABS CONTROLS -->
@@ -34,8 +36,9 @@
       <button type="button" appButton="secondary" (click)="loadAppointments()">Retry</button>
     </app-empty-state>
   } @else if (isLoading() && appointments().length === 0) {
-    <!-- Only when there is nothing to show yet: a refresh (SSE event, approve/deny/cancel) keeps
-         the current rows, so focus and scroll position survive it. -->
+    <!-- Only when there is nothing to show yet: a page turn, filter, search or refresh (SSE event,
+         approve/deny/cancel) keeps the current rows until the answer replaces them, so focus and
+         scroll position survive it (AppointmentStore, keepValueWhileLoading). -->
     <app-empty-state kind="loading" title="Loading appointments…" />
   } @else if (appointments().length === 0) {
     <app-empty-state
@@ -80,7 +83,7 @@
       </div>
     }
 
-    <ul class="space-y-2 list-none m-0 p-0">
+    <ul class="space-y-2 list-none m-0 p-0" [attr.aria-busy]="isLoading()">
       @for (appt of appointments(); track appt.id) {
         <li
           class="appt-row card px-4 py-3 flex flex-col md:flex-row md:items-center gap-x-4 gap-y-2"

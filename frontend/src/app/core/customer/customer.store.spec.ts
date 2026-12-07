@@ -97,6 +97,27 @@ describe('CustomerStore', () => {
     expect(store.appointments()[0]!.customerName).toBe('Alice');
   });
 
+  it('keeps the current page on screen while the next one loads', async () => {
+    await fixture.whenStable();
+    expect(store.appointments()).toEqual(mockAppointments.content);
+
+    store.nextPage();
+    fixture.detectChanges();
+    const next = httpMock.expectOne((r) => r.url.includes('page=1'));
+
+    expect(store.isLoading()).toBe(true);
+    expect(store.appointments()).toEqual(mockAppointments.content);
+    expect(store.totalPages()).toBe(2);
+
+    const content = [{ ...mockAppointments.content[0]!, id: 11 }];
+    next.flush({
+      content,
+      page: { ...mockAppointments.page, number: 1 },
+    } satisfies AppointmentPage);
+    await fixture.whenStable();
+    expect(store.appointments()).toEqual(content);
+  });
+
   it('should load a second page with nested metadata', async () => {
     store.currentPage.set(1);
     fixture.detectChanges();
