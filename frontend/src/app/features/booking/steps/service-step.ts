@@ -6,7 +6,7 @@ import { searchIcon } from '../../../core/ui/icons/search';
 import { timerIcon } from '../../../core/ui/icons/timer';
 import { Icon } from '../../../core/ui/icon';
 import { Button } from '../../../core/ui/button';
-import { SegmentedControl, SegmentOption } from '../../../core/ui/segmented-control';
+import { SegmentedControl } from '../../../core/ui/segmented-control';
 
 /** Wizard step 1: search and filter the catalog, pick a treatment. */
 @Component({
@@ -25,13 +25,6 @@ export class ServiceStep {
   };
   protected readonly store = inject(BookingStore);
   protected readonly formatUsd = formatUsd;
-
-  protected readonly categories: readonly SegmentOption<string>[] = [
-    { value: 'all', label: 'All' },
-    { value: 'hair', label: 'Hair' },
-    { value: 'beard', label: 'Beards' },
-    { value: 'combo', label: 'Combos' },
-  ];
 
   /** Placeholder rows shown until the catalog arrives; four fill the 380 px scroll area. */
   protected readonly skeletonRows = [0, 1, 2, 3];

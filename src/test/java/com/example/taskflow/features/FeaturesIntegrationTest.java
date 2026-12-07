@@ -265,9 +265,8 @@ public class FeaturesIntegrationTest {
         mockMvc.perform(post("/api/v1/reviews/public/" + publicId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(wrongEmailReview)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath(
-                        "$.message", is("Verification failed: the provided email does not match this booking.")));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", is("Appointment not found or not available for review.")));
 
         // Now let's approve the appointment via admin token so it can be reviewed
         mockMvc.perform(put("/api/v1/appointments/" + apptMap.get("id"))

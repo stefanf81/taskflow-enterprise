@@ -349,5 +349,73 @@ describe('AdminCalendarTab', () => {
       await answer([item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED')]);
       expect(panel()).toBeNull();
     });
+
+    it('does not open again by itself when its booking is back on screen', async () => {
+      chip('Customer 2').click();
+      fixture.detectChanges();
+      (el().querySelector('button[aria-label="Next day"]') as HTMLButtonElement).click();
+      await answer([]);
+      expect(panel()).toBeNull();
+
+      (el().querySelector('button[aria-label="Previous day"]') as HTMLButtonElement).click();
+      await answer([item(2, 'Sara', '2026-11-24', '10:30')]);
+      expect(chip('Customer 2')).toBeDefined();
+      expect(panel()).toBeNull();
+    });
+
+    describe('keyboard focus', () => {
+      const closeButton = () =>
+        Array.from(panel()?.querySelectorAll('button') ?? []).find(
+          (b) => b.textContent?.trim() === 'Close',
+        ) as HTMLButtonElement;
+
+      it('moves to the panel when a booking opens, and back to the booking on Close', () => {
+        chip('Customer 2').focus();
+        chip('Customer 2').click();
+        TestBed.tick();
+        expect(document.activeElement?.id).toBe('calendar-panel-heading');
+        expect(document.activeElement?.textContent).toContain('Customer 2');
+
+        closeButton().focus();
+        closeButton().click();
+        TestBed.tick();
+        expect(panel()).toBeNull();
+        expect(document.activeElement).toBe(chip('Customer 2'));
+      });
+
+      it('goes to the calendar heading when the booking left with the panel', async () => {
+        chip('Customer 2').click();
+        TestBed.tick();
+        closeButton().focus(); // e.g. the owner was about to close it when a reload removed it
+
+        store.refresh();
+        await answer([item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED')]);
+        TestBed.tick();
+        expect(panel()).toBeNull();
+        expect(document.activeElement?.id).toBe('calendar-heading');
+      });
+
+      it('stays where the owner moved it when the panel closes', async () => {
+        chip('Customer 2').click();
+        TestBed.tick();
+        const next = el().querySelector('button[aria-label="Next day"]') as HTMLButtonElement;
+        next.focus();
+        next.click(); // the next day has no such booking, so the panel closes
+        await answer([]);
+        TestBed.tick();
+
+        expect(panel()).toBeNull();
+        expect(document.activeElement).toBe(next);
+      });
+
+      it('stays on the booking when its own chip closes the panel', () => {
+        chip('Customer 2').click();
+        TestBed.tick();
+        chip('Customer 2').focus();
+        chip('Customer 2').click();
+        TestBed.tick();
+        expect(document.activeElement).toBe(chip('Customer 2'));
+      });
+    });
   });
 });

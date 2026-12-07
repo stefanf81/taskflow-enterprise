@@ -297,20 +297,32 @@ class NotificationOutboxIntegrationTest {
     // ------------------------------------------------------------------ DATA-12 retention
 
     @Test
-    void retentionDeletesOnlyDeliveredRowsOlderThanThirtyDays() {
+    void retentionDeletesOnlyDeliveredAndAbandonedRowsOlderThanThirtyDays() {
         LocalDateTime base = now();
         NotificationOutbox oldSent = enqueueAt("old.sent@x.test", "SENT", base.minusDays(31));
         NotificationOutbox recentSent = enqueueAt("recent.sent@x.test", "SENT", base.minusDays(29));
         NotificationOutbox oldFailed = enqueueAt("old.failed@x.test", "FAILED", base.minusDays(90));
         NotificationOutbox oldPending = enqueueAt("old.pending@x.test", "PENDING", base.minusDays(90));
+        NotificationOutbox oldAbandoned = abandon(enqueueAt("old.abandoned@x.test", "FAILED", base.minusDays(31)));
+        NotificationOutbox recentAbandoned =
+                abandon(enqueueAt("recent.abandoned@x.test", "FAILED", base.minusDays(29)));
 
         int deleted = retention.purgeOldSent();
 
-        assertEquals(1, deleted);
+        assertEquals(2, deleted);
         assertTrue(outbox.findById(oldSent.getId()).isEmpty());
         assertTrue(outbox.findById(recentSent.getId()).isPresent());
-        assertTrue(outbox.findById(oldFailed.getId()).isPresent(), "undelivered mail is never purged");
+        assertTrue(outbox.findById(oldFailed.getId()).isPresent(), "mail with retries left is never purged");
         assertTrue(outbox.findById(oldPending.getId()).isPresent());
+        assertTrue(
+                outbox.findById(oldAbandoned.getId()).isEmpty(),
+                "mail the relay gave up on does not keep the recipient forever");
+        assertTrue(outbox.findById(recentAbandoned.getId()).isPresent());
+    }
+
+    private NotificationOutbox abandon(NotificationOutbox row) {
+        row.setRetryCount(OutboxBackoff.MAX_ATTEMPTS);
+        return outbox.save(row);
     }
 
     private NotificationOutbox enqueueAt(String recipient, String status, LocalDateTime sentAt) {

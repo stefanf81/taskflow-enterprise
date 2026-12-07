@@ -48,7 +48,14 @@
                 "input": "public"
               }
             ],
-            "styles": ["src/styles.css"]
+            "styles": [
+              "src/styles.css",
+              {
+                "input": "src/app/features/admin/admin-utilities.css",
+                "bundleName": "admin-utilities",
+                "inject": false
+              }
+            ]
           },
           "configurations": {
             "production": {

@@ -29,7 +29,7 @@ export interface StylistProfile {
       >
         {{ profile().name.charAt(0) }}
       </span>
-      <span class="flex-1 block min-width-0">
+      <span class="flex-1 block min-w-0">
         <span class="flex justify-between items-center">
           <span class="flex items-center gap-2">
             <span class="m-0 text-zinc-100 font-extrabold text-sm">{{ profile().name }}</span>

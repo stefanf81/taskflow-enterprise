@@ -64,6 +64,7 @@ describe('CustomerBooking (signed-in booking entry, FE-7)', () => {
     expect(el.querySelector('app-booking-wizard')).toBeTruthy();
     expect(el.querySelector('a[href="/customer"]')?.textContent).toContain('My Appointments');
     expect(el.querySelector('h1')?.textContent).toContain('Book an Appointment');
+    expect(el.querySelector('main app-booking-wizard')).toBeTruthy();
   });
 
   it('pre-fills the email from the session and name/phone from the latest booking', async () => {

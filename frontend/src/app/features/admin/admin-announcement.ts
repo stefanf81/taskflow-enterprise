@@ -21,7 +21,7 @@ export const ANNOUNCEMENT_MAX_LENGTH = 120;
   template: `
     <section class="space-y-3" aria-labelledby="announcement-heading">
       <div>
-        <h3 id="announcement-heading" class="text-white font-bold text-lg">Landing announcement</h3>
+        <h2 id="announcement-heading" class="text-white font-bold text-lg">Landing announcement</h2>
         <p class="text-xs text-zinc-400 font-light">
           The strip at the top of the website and the app. Leave it empty to hide it.
         </p>

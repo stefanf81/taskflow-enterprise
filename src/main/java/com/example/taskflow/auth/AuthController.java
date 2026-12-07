@@ -13,6 +13,7 @@ import jakarta.validation.Valid;
 import java.time.Duration;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -49,6 +50,7 @@ class AuthController {
     private final LoginAttemptLimiter loginAttemptLimiter;
     private final TokenRevocationList tokenRevocationList;
     private final RefreshSessionService refreshSessions;
+    private final ApplicationEventPublisher events;
     private final boolean cookieSecure;
 
     public AuthController(
@@ -59,7 +61,8 @@ class AuthController {
             LoginAttemptLimiter loginAttemptLimiter,
             TokenRevocationList tokenRevocationList,
             CookieProperties cookieProperties,
-            RefreshSessionService refreshSessions) {
+            RefreshSessionService refreshSessions,
+            ApplicationEventPublisher events) {
         this.authenticationManager = authenticationManager;
         this.tokenProvider = tokenProvider;
         this.userRepository = userRepository;
@@ -68,6 +71,7 @@ class AuthController {
         this.tokenRevocationList = tokenRevocationList;
         this.cookieSecure = cookieProperties.secure();
         this.refreshSessions = refreshSessions;
+        this.events = events;
     }
 
     /**
@@ -207,28 +211,35 @@ class AuthController {
         return tokenProvider.generateToken(authentication, session.id(), session.tokenVersion());
     }
 
+    /**
+     * The same answer whether or not the address already has an account, so registration cannot be
+     * used to find out who is a customer: 201 with {@link #REGISTRATION_RECEIVED}, and the password is
+     * hashed on both paths so the timing does not tell either. The owner of an existing account is
+     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}).
+     */
     @PostMapping("/register")
     @Operation(summary = "Register a new customer account")
     @ApiResponses(
             value = {
-                @ApiResponse(responseCode = "201", description = "Account created successfully"),
-                @ApiResponse(responseCode = "400", description = "Email already registered or invalid input")
+                @ApiResponse(
+                        responseCode = "201",
+                        description = "Registration received: the account was created, or the address already "
+                                + "had one and its owner was e-mailed instead (the same answer either way)"),
+                @ApiResponse(responseCode = "400", description = "Invalid input")
             })
     public ResponseEntity<RegisterResponse> registerUser(@Valid @RequestBody RegisterRequest request) {
         // Normalise once and use the same value for the duplicate check and the
         // insert. Checking the raw input but storing the trimmed/lower-cased form
         // let " A@x.com " pass the check and then collide with "a@x.com" (500).
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
-            throw emailAlreadyRegistered();
+        // Hashed before the lookup so an existing address costs the same BCrypt round as a new one.
+        String passwordHash = passwordEncoder.encode(request.password());
+        var existing = userRepository.findByEmailIgnoreCase(email);
+        if (existing.isPresent()) {
+            return registrationForExistingAccount(existing.get().getEmail());
         }
 
-        AppUser user = new AppUser(
-                email,
-                passwordEncoder.encode(request.password()),
-                request.fullName(),
-                request.phone(),
-                "ROLE_CUSTOMER");
+        AppUser user = new AppUser(email, passwordHash, request.fullName(), request.phone(), "ROLE_CUSTOMER");
         try {
             userRepository.save(user);
         } catch (DataIntegrityViolationException e) {
@@ -237,12 +248,25 @@ class AuthController {
             // the pre-check does instead of leaking a 500. Any other integrity failure
             // (e.g. a value too long for its column) is not a duplicate: let it surface.
             if (isUniqueViolation(e)) {
-                throw emailAlreadyRegistered();
+                return registrationForExistingAccount(email);
             }
             throw e;
         }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(new RegisterResponse("Account created successfully."));
+        return registrationReceived();
+    }
+
+    static final String REGISTRATION_RECEIVED =
+            "Registration received. You can now sign in. If this email address already had an account, "
+                    + "we have sent it a message instead.";
+
+    private ResponseEntity<RegisterResponse> registrationForExistingAccount(String accountEmail) {
+        events.publishEvent(new RegistrationForExistingAccountEvent(accountEmail));
+        return registrationReceived();
+    }
+
+    private static ResponseEntity<RegisterResponse> registrationReceived() {
+        return ResponseEntity.status(HttpStatus.CREATED).body(new RegisterResponse(REGISTRATION_RECEIVED));
     }
 
     /** SQLSTATE 23505 (unique_violation, PostgreSQL and H2) anywhere in the cause chain. */
@@ -253,10 +277,6 @@ class AuthController {
             }
         }
         return false;
-    }
-
-    private static IllegalArgumentException emailAlreadyRegistered() {
-        return new IllegalArgumentException("Email is already registered.");
     }
 
     @GetMapping("/csrf")

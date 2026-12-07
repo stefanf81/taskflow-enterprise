@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { CustomerStore } from '../../core/customer/customer.store';
@@ -38,6 +38,12 @@ export class CustomerPortal {
     download: downloadIcon,
   };
   private readonly shopClock = inject(ShopClock);
+
+  constructor() {
+    // Cancel and Reschedule disappear once a booking has started: keep "now" moving while the
+    // page is open (every minute, and when the tab is shown again).
+    this.shopClock.watch(inject(DestroyRef));
+  }
   private readonly router = inject(Router);
 
   readonly errorMessage = this.flash.errorMessage;
@@ -49,6 +55,8 @@ export class CustomerPortal {
   protected readonly totalPages = this.customerStore.totalPages;
   /** The booking whose reschedule picker is open (one at a time), or null. */
   protected readonly reschedulingPublicId = signal<string | null>(null);
+  /** Raised when a move is refused, so the open picker asks for its day again. */
+  protected readonly recheckSlots = signal(0);
 
   protected openReschedule(publicId: string): void {
     this.reschedulingPublicId.set(publicId);
@@ -64,10 +72,13 @@ export class CustomerPortal {
       slot.bookingDate,
       slot.bookingTime,
     );
-    if (ok) {
-      this.reschedulingPublicId.set(null);
-      this.flash.showSuccess('Appointment moved. It is pending the shop’s confirmation again.');
+    if (!ok) {
+      // Most often the slot was taken meanwhile: show the day as it is now.
+      this.recheckSlots.update((n) => n + 1);
+      return;
     }
+    this.reschedulingPublicId.set(null);
+    this.flash.showSuccess('Appointment moved. It is pending the shop’s confirmation again.');
   }
 
   protected loadAppointments(): void {

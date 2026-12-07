@@ -365,7 +365,7 @@ public class AppointmentEventStreamService {
         try {
             emitter.send(event);
         } catch (IOException | IllegalStateException ex) {
-            logger.debug("Removing closed dashboard event stream for {}", adminName);
+            logger.debug("Removing closed dashboard event stream");
             remove(adminName, emitter);
         }
     }
