@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { AuthModalComponent } from './auth-modal';
+import { AuthModalComponent, REGISTRATION_RECEIVED_MESSAGE } from './auth-modal';
 import { AuthState } from '../../../core/auth/auth.state';
 
 describe('AuthModalComponent', () => {
@@ -147,7 +147,7 @@ describe('AuthModalComponent', () => {
 
     const req = httpMock.expectOne('/api/v1/auth/register');
     expect(req.request.body.password).toBe(' secret-password-1 ');
-    req.flush({ message: 'Account created successfully.' });
+    req.flush({ message: 'Registration received.' });
   });
 
   it('registers the account and returns to login mode with a success message', () => {
@@ -168,10 +168,10 @@ describe('AuthModalComponent', () => {
       fullName: 'Jane Smith',
       phone: '+1-555-0000',
     });
-    req.flush({ message: 'Account created successfully.' });
+    req.flush({ message: 'Registration received.' });
 
     expect(component.isRegisterMode()).toBe(false);
-    expect(component.successMessage()).toBe('Account created! You can now log in.');
+    expect(component.successMessage()).toBe(REGISTRATION_RECEIVED_MESSAGE);
     expect(component.isSubmitting()).toBe(false);
   });
 

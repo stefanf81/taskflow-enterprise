@@ -110,7 +110,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     // 5. Confirm that registration is successful and instructs to sign in
     await expect(page.locator('.alert-success')).toContainText(
-      'Account created! You can now log in.',
+      'Registration received! You can now log in.',
     );
   });
 
@@ -320,7 +320,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
-    await expect(alert).toContainText('Appointment booking not found.');
+    await expect(alert).toContainText('Appointment not found or unauthorized.');
   });
 
   test('should reject a review submission for an unknown or not-completed booking code', async ({

@@ -20,6 +20,10 @@ interface AuthFormModel {
   phone: string;
 }
 
+/** Shown after any accepted registration: the backend answers the same for a taken address. */
+export const REGISTRATION_RECEIVED_MESSAGE =
+  "Registration received! You can now log in. If this email already had an account, we've emailed it instead.";
+
 /**
  * Standalone Login / Register modal component.
  *
@@ -351,7 +355,9 @@ export class AuthModalComponent {
         next: () => {
           this.isRegisterMode.set(false);
           this.isSubmitting.set(false);
-          this.successMessage.set('Account created! You can now log in.');
+          // The same answer for a new and an already registered address (the backend does not tell
+          // which, so registration cannot reveal who is a customer).
+          this.successMessage.set(REGISTRATION_RECEIVED_MESSAGE);
           this.errorMessage.set(null);
         },
         error: (err) => {

@@ -440,6 +440,34 @@ class AppointmentControllerIntegrationTest {
     }
 
     @Test
+    void guestCancelWithTheWrongEmailAnswersLikeAnUnknownBooking() throws Exception {
+        Appointment savedItem = savedFutureBooking("Alex", "alex@test.com", "10:00");
+
+        String wrongEmail = mockMvc.perform(put("/api/v1/appointments/public/cancel/" + savedItem.getPublicId())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CancelRequest("someone@test.com"))))
+                .andExpect(status().isNotFound())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String unknown = mockMvc.perform(put("/api/v1/appointments/public/cancel/" + java.util.UUID.randomUUID())
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CancelRequest("someone@test.com"))))
+                .andExpect(status().isNotFound())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertEquals(
+                objectMapper.readTree(unknown).get("message"),
+                objectMapper.readTree(wrongEmail).get("message"));
+        assertEquals(
+                savedItem.getStatusEnum(),
+                appointmentRepository.findById(savedItem.getId()).orElseThrow().getStatusEnum(),
+                "a wrong address cancels nothing");
+    }
+
+    @Test
     void shouldReturnNotFoundWhenDeletingInvalidAppointment() throws Exception {
         mockMvc.perform(delete("/api/v1/appointments/99999").header("Authorization", authHeader))
                 .andExpect(status().isNotFound());

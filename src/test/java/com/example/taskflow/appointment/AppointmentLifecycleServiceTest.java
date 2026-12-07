@@ -275,7 +275,7 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
     }
 
     @Test
-    void testPublicCancel_DeniedIsRejected_PastIsRejected_WrongEmailIsRejected_UnknownIs404() {
+    void testPublicCancel_DeniedIsRejected_PastIsRejected_WrongEmailAndUnknownAre404() {
         Appointment denied = appointment(1, AppointmentStatus.DENIED, TOMORROW, "10:00");
         Appointment past = appointment(2, AppointmentStatus.APPROVED, TODAY, "07:00");
         Appointment ok = appointment(3, AppointmentStatus.APPROVED, TOMORROW, "10:00");
@@ -294,12 +294,16 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
                         () -> lifecycleService.publicCancelAppointment("public-2", "john@test.com"))
                 .getMessage()
                 .contains("already started"));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> lifecycleService.publicCancelAppointment("public-3", "wrong@test.com"));
-        assertThrows(
-                ResourceNotFoundException.class,
-                () -> lifecycleService.publicCancelAppointment("nope", "john@test.com"));
+        // A wrong address and an unknown booking get the same answer, so neither confirms an id.
+        String wrongEmail = assertThrows(
+                        ResourceNotFoundException.class,
+                        () -> lifecycleService.publicCancelAppointment("public-3", "wrong@test.com"))
+                .getMessage();
+        String unknown = assertThrows(
+                        ResourceNotFoundException.class,
+                        () -> lifecycleService.publicCancelAppointment("nope", "john@test.com"))
+                .getMessage();
+        assertEquals(unknown, wrongEmail);
         assertEquals(AppointmentStatus.APPROVED, ok.getStatusEnum());
         verify(appointmentRepository, never()).save(any(Appointment.class));
     }

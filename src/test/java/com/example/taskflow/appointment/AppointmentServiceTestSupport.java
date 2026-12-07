@@ -140,7 +140,8 @@ abstract class AppointmentServiceTestSupport {
                 catalogService,
                 clock,
                 BookingProperties.defaults(),
-                transactionManager);
+                transactionManager,
+                BookingEmailLock.inJvmOnly());
     }
 
     private AppointmentChangePublisher changes(Clock clock) {

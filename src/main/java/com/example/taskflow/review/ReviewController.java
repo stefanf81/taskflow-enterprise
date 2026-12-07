@@ -43,7 +43,9 @@ class ReviewController {
                 @ApiResponse(
                         responseCode = "400",
                         description = "Invalid review data, appointment not completed, or duplicate review"),
-                @ApiResponse(responseCode = "404", description = "Appointment with given public ID not found")
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "Booking not found or verification failed (the same answer for both)")
             })
     public ResponseEntity<Void> submitReview(
             @Parameter(description = "Public UUID of the completed appointment") @PathVariable String publicId,

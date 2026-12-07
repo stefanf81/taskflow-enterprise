@@ -29,11 +29,11 @@ Access tokens are short-lived JWTs (1 h): an HttpOnly `access_token` cookie on t
 ### Negative
 - One indexed query per authenticated request and family every 10 s per replica (cached), plus a write per renewal.
 - A revocation reaches other replicas within the 10 s cache TTL; the presented token of a logout is denied at once on the replica that revoked it, and on the others at once through the revocation announcement, or, should that message be lost, within about one second: `TokenRevocationList` trusts a cached "not revoked" only under the revocation generation it last read, at most 1 s ago, and every revocation write increments that generation (amended 2026-11, BENCHMARKS.md §82).
-- The 30 s grace lets a credential stolen within that window fork a chain of the same family; the family deadline still bounds it.
+- The 30 s grace lets a credential stolen within that window fork a chain of the same family, but only until either side renews again: a renewal with an unused credential retires the family's other unused ones, so the loser's next renewal (after the grace) is reuse and revokes the family. Before this the fork rotated alongside the client's chain until the family deadline and reuse detection never fired (backend review, December 2026).
 - A device whose renewal response is lost and that does not retry within the grace is signed out at its next renewal.
 
 ## Verification
 
-- `RefreshSessionIntegrationTest`: rotation, reuse revocation (grace 0 over HTTP), the grace window, purge, cached and fail-open validation, the web cookie flow with CSRF and the hint cookie.
+- `RefreshSessionIntegrationTest`: rotation, reuse revocation (grace 0 over HTTP), the grace window, a grace-window copy retired by the client's next renewal, purge, cached and fail-open validation, the web cookie flow with CSRF and the hint cookie.
 - `AuthControllerTest`, `SecurityConfigTest` (which cookies count as ambient credentials), `SecurityAuthorizationIntegrationTest` (access rules of the renewal endpoints).
 - Web: `auth.state.spec.ts` (renewal at boot and on a protected 401, single flight, CSRF retry, replay rejection, transient renewal failures, renewals and 401s overtaken by a logout or a newer login). Mobile: `api.client.test.ts` (the same, plus a logout while the refresh token is read and an unreadable Keychain), `storage.test.ts` (session batches, a logout during a rotation), `useAuthStore.test.ts`.
