@@ -34,8 +34,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       existing booking only for the same customer and payload, otherwise 409. The check runs
  *       before the attempt, after a unique-index collision and after a validation rejection.</li>
  *   <li><b>Per-email lock.</b> The per-address cap is a read-check-insert, so attempts for the same
- *       address are serialised (per JVM) until the attempt's transaction has committed; a caller
- *       waits at most {@link EmailLockStripes#DEFAULT_MAX_WAIT} and then gets a 503.</li>
+ *       address are serialised until the attempt's transaction has committed: per JVM by
+ *       {@link EmailLockStripes} (a caller waits at most {@link EmailLockStripes#DEFAULT_MAX_WAIT}
+ *       and then gets a 503), and across replicas by {@link BookingEmailLock} inside the
+ *       transaction.</li>
  *   <li><b>Deadlock retry.</b> A PostgreSQL deadlock victim (40P01) is retried once.</li>
  *   <li><b>No Preference (ADR-014).</b> {@link #NO_PREFERENCE_BARBER} is resolved to a concrete,
  *       available barber inside the booking transaction; the sentinel is never persisted.</li>
@@ -64,6 +66,7 @@ class AppointmentBookingService {
     private final BookingProperties bookingProperties;
     private final TransactionTemplate createTransactionTemplate;
     private final TransactionTemplate idempotencyLookupTemplate;
+    private final BookingEmailLock bookingEmailLock;
 
     /** Lock stripes for the per-email booking cap, with a bounded wait. */
     private final EmailLockStripes emailLocks = new EmailLockStripes(64, EmailLockStripes.DEFAULT_MAX_WAIT);
@@ -76,7 +79,8 @@ class AppointmentBookingService {
             CatalogService catalogService,
             Clock clock,
             BookingProperties bookingProperties,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            BookingEmailLock bookingEmailLock) {
         this.appointmentRepository = appointmentRepository;
         this.changes = changes;
         this.busySlotsService = busySlotsService;
@@ -89,6 +93,7 @@ class AppointmentBookingService {
         this.idempotencyLookupTemplate = new TransactionTemplate(transactionManager);
         this.idempotencyLookupTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.idempotencyLookupTemplate.setReadOnly(true);
+        this.bookingEmailLock = bookingEmailLock;
     }
 
     public AppointmentCreationResult createAppointment(AppointmentCreateRequest request, String idempotencyKey) {
@@ -110,8 +115,8 @@ class AppointmentBookingService {
         // "session flushed after exception" / "current transaction is aborted".
         // The per-email cap is a read-check-insert: serialise attempts for the same address (until
         // the attempt's transaction has committed) so concurrent requests cannot all read the same
-        // count and overshoot it. Per JVM, matching the documented single-replica deployment. The
-        // wait is bounded (503 after it), so an outage does not queue every booking behind it.
+        // count and overshoot it. This stripe covers one JVM with a bounded wait (503 after it), so an
+        // outage does not queue every booking behind it; BookingEmailLock covers other replicas.
         Lock emailLock = emailLocks.acquire(request.customerEmail());
         try {
             return createAppointmentRetryingDeadlock(request, trimmedKey);
@@ -205,6 +210,8 @@ class AppointmentBookingService {
     private AppointmentCreationResult createAppointmentInTransaction(
             AppointmentCreateRequest request, String trimmedKey) {
         return createTransactionTemplate.execute(status -> {
+            // First, before the barber locks: the per-address cap below must hold across replicas.
+            bookingEmailLock.lockForCurrentTransaction(request.customerEmail());
             LocalDateTime now = LocalDateTime.now(clock);
             LocalDate today = now.toLocalDate();
             LocalDate bookingDate = request.bookingDate();

@@ -127,6 +127,46 @@ class RefreshSessionIntegrationTest {
     }
 
     @Test
+    void aGraceWindowCopyDoesNotForkTheFamilyOnceTheClientRenewsAgain() {
+        MutableClock clock = new MutableClock();
+        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService.Issued login = service.create(CUSTOMER);
+        RefreshSessionService.Issued client =
+                service.rotate(login.refreshToken()).orElseThrow();
+
+        // A copy of the just-used credential is replayed inside the grace window ...
+        clock.advance(Duration.ofSeconds(10));
+        RefreshSessionService.Issued copy = service.rotate(login.refreshToken()).orElseThrow();
+        // ... and the client renews as usual later on, which retires the copy's credential.
+        clock.advance(Duration.ofMinutes(15));
+        RefreshSessionService.Issued renewed =
+                service.rotate(client.refreshToken()).orElseThrow();
+
+        clock.advance(Duration.ofMinutes(15));
+        assertTrue(service.rotate(copy.refreshToken()).isEmpty(), "the copy comes back after the grace: reuse");
+        assertTrue(service.rotate(renewed.refreshToken()).isEmpty(), "the family is revoked");
+        assertTrue(service.validate(tokenOf(login)).hasErrors());
+    }
+
+    @Test
+    void theClientKeepsTheCopyWhenItsOwnResponseWasLost() {
+        MutableClock clock = new MutableClock();
+        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService.Issued login = service.create(CUSTOMER);
+        // The first answer never reached the client, which retries with the same credential.
+        RefreshSessionService.Issued lost = service.rotate(login.refreshToken()).orElseThrow();
+        clock.advance(Duration.ofSeconds(5));
+        RefreshSessionService.Issued kept = service.rotate(login.refreshToken()).orElseThrow();
+
+        clock.advance(Duration.ofMinutes(15));
+        RefreshSessionService.Issued renewed =
+                service.rotate(kept.refreshToken()).orElseThrow();
+        clock.advance(Duration.ofMinutes(15));
+        assertTrue(service.rotate(renewed.refreshToken()).isPresent(), "the client's chain carries on");
+        assertTrue(service.rotate(lost.refreshToken()).isEmpty(), "the lost answer's credential was retired");
+    }
+
+    @Test
     void purgeDeletesRevokedAndExpiredFamiliesWithTheirCredentials() {
         MutableClock clock = new MutableClock();
         RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);

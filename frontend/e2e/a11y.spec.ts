@@ -168,7 +168,9 @@ test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
       await page.fill('#username', email);
       await page.fill('#password', password);
       await page.click('.modal-card button[type="submit"]');
-      await expect(page.locator('.modal-card .alert-success')).toContainText('Account created!');
+      await expect(page.locator('.modal-card .alert-success')).toContainText(
+        'Registration received!',
+      );
 
       await page.fill('#username', email);
       await page.fill('#password', password);

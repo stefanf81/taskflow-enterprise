@@ -114,11 +114,12 @@ class ReviewServiceImplTest {
         when(appointmentService.findDetailsByPublicId(PUBLIC_ID))
                 .thenReturn(Optional.of(appointment(TODAY, "09:00", "APPROVED")));
 
-        IllegalArgumentException ex = assertThrows(
-                IllegalArgumentException.class,
+        ResourceNotFoundException ex = assertThrows(
+                ResourceNotFoundException.class,
                 () -> service.submitReview(PUBLIC_ID, request(5, "someone.else@example.com")));
 
-        assertEquals("Verification failed: the provided email does not match this booking.", ex.getMessage());
+        // The same answer as an unknown booking: a distinct one would confirm that the id exists.
+        assertEquals("Appointment not found or not available for review.", ex.getMessage());
         verify(reviewRepository, never()).save(any());
     }
 

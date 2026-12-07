@@ -44,6 +44,9 @@ class AuthControllerTest {
     @Mock
     private RefreshSessionService refreshSessions;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher events;
+
     private static final String REFRESH = "r".repeat(43);
 
     private AuthController authController;
@@ -62,7 +65,8 @@ class AuthControllerTest {
                 loginAttemptLimiter,
                 tokenRevocationList,
                 new CookieProperties(false),
-                refreshSessions);
+                refreshSessions,
+                events);
     }
 
     /** The session family a login creates; its access token names it. */
@@ -184,19 +188,26 @@ class AuthControllerTest {
         ResponseEntity<RegisterResponse> result = authController.registerUser(request);
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
-        assertEquals("Account created successfully.", result.getBody().message());
+        assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
         verify(userRepository).save(any(AppUser.class));
+        verifyNoInteractions(events);
     }
 
+    /** An existing address gets the same answer and the same BCrypt cost; its owner is told instead. */
     @Test
-    void registerUser_shouldRejectDuplicateEmail() {
-        RegisterRequest request = new RegisterRequest("Existing", "exists@test.com", "password123", null);
-        when(userRepository.findByEmailIgnoreCase("exists@test.com")).thenReturn(Optional.of(new AppUser()));
+    void registerUser_existingEmailAnswersLikeANewOneAndNotifiesTheOwner() {
+        RegisterRequest request = new RegisterRequest("Existing", " Exists@Test.com ", "password123", null);
+        AppUser owner = new AppUser("exists@test.com", "hash", "Owner", null, "ROLE_CUSTOMER");
+        when(userRepository.findByEmailIgnoreCase("exists@test.com")).thenReturn(Optional.of(owner));
+        when(passwordEncoder.encode("password123")).thenReturn("encoded");
 
-        IllegalArgumentException ex =
-                assertThrows(IllegalArgumentException.class, () -> authController.registerUser(request));
-        assertEquals("Email is already registered.", ex.getMessage());
+        ResponseEntity<RegisterResponse> result = authController.registerUser(request);
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
+        verify(passwordEncoder).encode("password123");
         verify(userRepository, never()).save(any());
+        verify(events).publishEvent(new RegistrationForExistingAccountEvent("exists@test.com"));
     }
 
     @Test
@@ -373,7 +384,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void registerUser_losingTheUniqueConstraintRaceAnswersLikeTheDuplicateCheck() {
+    void registerUser_losingTheUniqueConstraintRaceAnswersLikeAnExistingAccount() {
         RegisterRequest request = new RegisterRequest("Racer", "race@test.com", "password123", null);
         when(userRepository.findByEmailIgnoreCase("race@test.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("password123")).thenReturn("encoded");
@@ -381,9 +392,11 @@ class AuthControllerTest {
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
                         "duplicate key", new java.sql.SQLException("duplicate key value", "23505")));
 
-        IllegalArgumentException ex =
-                assertThrows(IllegalArgumentException.class, () -> authController.registerUser(request));
-        assertEquals("Email is already registered.", ex.getMessage());
+        ResponseEntity<RegisterResponse> result = authController.registerUser(request);
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
+        verify(events).publishEvent(new RegistrationForExistingAccountEvent("race@test.com"));
     }
 
     /** A value too long for its column (22001) is not a duplicate and must not say so. */
