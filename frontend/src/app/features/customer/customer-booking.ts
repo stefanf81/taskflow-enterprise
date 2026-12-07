@@ -18,7 +18,7 @@ import { PageHeader } from '../../core/ui/page-header';
   selector: 'app-customer-booking',
   imports: [BookingWizard, RouterLink, Button, PageHeader],
   template: `
-    <div class="w-full px-4 sm:px-8 lg:px-16 pt-12 pb-24">
+    <main class="block w-full px-4 sm:px-8 lg:px-16 pt-12 pb-24">
       <app-page-header
         [icon]="scissorsIcon"
         title="Book an Appointment"
@@ -29,7 +29,7 @@ import { PageHeader } from '../../core/ui/page-header';
       <div class="max-w-6xl mx-auto">
         <app-booking-wizard />
       </div>
-    </div>
+    </main>
   `,
 })
 export class CustomerBooking {

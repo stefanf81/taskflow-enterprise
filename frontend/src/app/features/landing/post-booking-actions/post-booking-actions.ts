@@ -203,6 +203,7 @@ interface ReviewFormModel {
             [publicId]="target.publicId"
             [email]="target.email"
             [saving]="isRescheduling()"
+            [recheck]="recheckSlots()"
             (confirmed)="onReschedule($event)"
             (cancelled)="rescheduleTarget.set(null)"
           />
@@ -357,6 +358,8 @@ export class PostBookingActionsComponent {
   });
 
   protected readonly isRescheduling = signal(false);
+  /** Raised when a move is refused, so the open picker asks for its day again. */
+  protected readonly recheckSlots = signal(0);
   readonly rescheduleModel = signal<CancelFormModel>({ publicId: '', email: '' });
   protected readonly rescheduleForm = form(this.rescheduleModel, (f) => {
     required(f.publicId);
@@ -456,6 +459,8 @@ export class PostBookingActionsComponent {
         },
         error: (err) => {
           this.isRescheduling.set(false);
+          // Most often the slot was taken meanwhile: show the day as it is now.
+          this.recheckSlots.update((n) => n + 1);
           this.flash.errorMessage.set(
             extractApiError(
               err,

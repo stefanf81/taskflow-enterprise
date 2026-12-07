@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -21,6 +21,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   let fixture: ComponentFixture<CustomerPortal>;
   let component: CustomerPortal;
   let httpMock: HttpTestingController;
+  let watchClock: ReturnType<typeof vi.fn<(owner: unknown) => void>>;
 
   const mockAppointments: AppointmentPage = {
     content: [
@@ -57,6 +58,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   };
 
   beforeEach(async () => {
+    watchClock = vi.fn<(owner: unknown) => void>();
     await TestBed.configureTestingModule({
       imports: [CustomerPortal],
       providers: [
@@ -71,7 +73,7 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
           useValue: {
             now: () => new Date(2026, 6, 15, 12, 0),
             rules: () => DEFAULT_SHOP_RULES,
-            watch: () => undefined,
+            watch: (owner: unknown) => watchClock(owner),
             tick: () => undefined,
           },
         },
@@ -103,6 +105,19 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
   it('should compile and render the customer portal', () => {
     expect(component).toBeTruthy();
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('My Appointments');
+  });
+
+  it("is the page's main landmark, with the list under its own heading", () => {
+    const main = (fixture.nativeElement as HTMLElement).querySelector('main');
+    expect(main?.querySelector('h1')?.textContent).toContain('My Appointments');
+    expect(main?.querySelector('app-page-header')?.getAttribute('role')).toBeNull();
+    expect(main?.querySelector('h2')?.textContent).toBe('Your appointments');
+  });
+
+  it('keeps the shop clock running while open, so a booking that starts loses its buttons', () => {
+    expect(watchClock).toHaveBeenCalledTimes(1);
+    const owner = watchClock.mock.calls[0]?.[0] as { onDestroy?: unknown } | undefined;
+    expect(typeof owner?.onDestroy).toBe('function');
   });
 
   it('should expose the loaded appointments', () => {
@@ -253,12 +268,41 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
           { message: 'The selected slot is already booked or unavailable.' },
           { status: 409, statusText: 'x' },
         );
+      // ...and the picker asks again, so the slot just taken is no longer offered.
+      await Promise.resolve();
+      TestBed.tick();
+      availabilityOf('pub-1').flush(['15:00']);
       await fixture.whenStable();
+      fixture.detectChanges();
+      expect(buttonWith('3:00 PM')).toBeUndefined();
 
       expect(TestBed.inject(FlashMessages).errorMessage()).toBe(
         'The selected slot is already booked or unavailable.',
       );
       expect(component['reschedulingPublicId']()).toBe('pub-1');
+    });
+
+    it('names the export button by what it shows, also while exporting', () => {
+      const exportButton = () =>
+        Array.from(fixture.nativeElement.querySelectorAll('button') as NodeList).find(
+          (b) =>
+            (b as HTMLElement).textContent?.includes('.ics') ||
+            (b as HTMLElement).textContent?.includes('Exporting'),
+        ) as HTMLButtonElement;
+      fixture.detectChanges();
+      expect(exportButton().getAttribute('aria-label')).toBe(
+        'Download .ics calendar file for Classic Haircut',
+      );
+
+      component.customerStore.exportCalendar('pub-1');
+      fixture.detectChanges();
+      // The visible "Exporting…" is its name meanwhile, not a label that says "Download".
+      expect(exportButton().textContent?.trim()).toBe('Exporting…');
+      expect(exportButton().hasAttribute('aria-label')).toBe(false);
+
+      httpMock
+        .expectOne((r) => r.url.endsWith('/api/v1/customer/appointments/pub-1/calendar'))
+        .flush(null, { status: 500, statusText: 'x' });
     });
 
     it('reports a failed calendar export instead of failing silently', () => {

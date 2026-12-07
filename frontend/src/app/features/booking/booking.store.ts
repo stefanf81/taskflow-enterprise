@@ -36,6 +36,8 @@ import { ShopClock } from '../../core/shop-clock';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import * as calendar from './booking-calendar';
 import { LookbookSelectionBus } from './lookbook-selection';
+import { newIdempotencyKey } from './idempotency-key';
+import { ALL_CATEGORIES, categoryKey, categoryOptions } from './service-categories';
 import { PublicBarberStore } from './public-barber.store';
 import { toStylistProfiles } from './stylist-card/stylist-profiles';
 
@@ -250,13 +252,24 @@ export class BookingStore {
     ),
   );
 
+  /** The category tabs: the categories the catalog really uses (the owner can add any). */
+  readonly categoryOptions = computed(() => categoryOptions(this.services()));
+
+  /** The tab in effect: the selected one, or All once the catalog no longer has it. */
+  readonly activeCategory = computed(() => {
+    const selected = this.selectedCategory();
+    return this.categoryOptions().some((option) => option.value === selected)
+      ? selected
+      : ALL_CATEGORIES;
+  });
+
   readonly filteredServices = computed(() => {
-    const cat = this.selectedCategory();
+    const cat = this.activeCategory();
     const query = this.serviceSearchQuery().trim().toLowerCase();
 
     let list = this.services();
-    if (cat !== 'all') {
-      list = list.filter((s) => s.category === cat);
+    if (cat !== ALL_CATEGORIES) {
+      list = list.filter((s) => categoryKey(s.category) === cat);
     }
     if (query) {
       list = list.filter(
@@ -310,7 +323,7 @@ export class BookingStore {
       // style that is about to become valid; a failed catalog still reports "not available".
       if (this.catalogStore.isLoading()) return;
       lastLookbookSeq = pick.seq;
-      untracked(() => this.selectLookbookStyle(pick.serviceName, pick.category));
+      untracked(() => this.selectLookbookStyle(pick.serviceName, pick.category, pick.serviceId));
     });
 
     // The shop's zone arrives after the first render: re-read "now" in it and re-arm midnight.
@@ -390,18 +403,32 @@ export class BookingStore {
     this.bookingModel.update((m) => ({ ...m, barberName: name }));
   }
 
-  selectLookbookStyle(serviceName: string, category: string): void {
-    // The lookbook names its styles itself; only a service the catalog offers can be booked.
-    if (!this.services().some((s) => s.name === serviceName)) {
+  /**
+   * Applies a lookbook card. The cards are fixed copy, but the owner edits the catalog, so a
+   * card finds its service by id first (a renamed service keeps it), then by name in any case
+   * (a service deleted and added again). Only a service the catalog offers can be booked: with
+   * none, the guest gets the card's category (when the catalog still has it) to choose from.
+   */
+  selectLookbookStyle(serviceName: string, category: string, serviceId?: number): void {
+    const services = this.services();
+    const wanted = serviceName.toLowerCase();
+    const service =
+      services.find((s) => serviceId !== undefined && s.id === serviceId) ??
+      services.find((s) => s.name.toLowerCase() === wanted);
+    if (!service) {
+      const key = categoryKey(category);
+      this.selectedCategory.set(
+        services.some((s) => categoryKey(s.category) === key) ? key : ALL_CATEGORIES,
+      );
       this.flash.errorMessage.set(
         `${serviceName} is not available right now. Please choose a service from the list.`,
       );
       return;
     }
-    this.bookingModel.update((m) => ({ ...m, serviceType: serviceName }));
-    this.selectedCategory.set(category);
+    this.bookingModel.update((m) => ({ ...m, serviceType: service.name }));
+    this.selectedCategory.set(categoryKey(service.category));
     this.activeStep.set(2);
-    this.flash.showSuccess(`Lookbook Style selected: ${serviceName}! Choose your stylist next.`);
+    this.flash.showSuccess(`Lookbook Style selected: ${service.name}! Choose your stylist next.`);
   }
 
   isStepValid(step: number): boolean {
@@ -677,8 +704,6 @@ export class BookingStore {
       return;
     }
 
-    this.isSubmitting.set(true);
-    errorMessage.set(null);
     // What the customer is shown and agrees to NOW; the receipt must not re-derive it later.
     const bookedTotal = this.checkoutTotal();
 
@@ -697,9 +722,14 @@ export class BookingStore {
     // as a new request rather than replayed against the old one.
     const fingerprint = JSON.stringify(payload);
     if (this.idempotencyKey === null || this.idempotencyFingerprint !== fingerprint) {
-      this.idempotencyKey = crypto.randomUUID();
+      this.idempotencyKey = newIdempotencyKey();
       this.idempotencyFingerprint = fingerprint;
     }
+
+    // Only now, with nothing left that can throw before the request is sent: a throw after this
+    // point would leave the button disabled for good.
+    this.isSubmitting.set(true);
+    errorMessage.set(null);
 
     this.appointmentsApi
       .createAppointment(payload, this.idempotencyKey)
@@ -738,6 +768,9 @@ export class BookingStore {
           }
           errorMessage.set(extractApiError(err, 'Failed to submit booking request.'));
           this.isSubmitting.set(false);
+          // A refusal (400, 409) is most often a slot taken since the last check: ask again, or
+          // the grid keeps offering it and every retry fails the same way.
+          if (err?.status === 400 || err?.status === 409) this.retrySlots();
         },
       });
   }

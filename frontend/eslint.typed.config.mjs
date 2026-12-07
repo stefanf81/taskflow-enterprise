@@ -11,7 +11,8 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig({
-  files: ['src/**/*.ts'],
+  // e2e/ is typed by e2e/tsconfig.json: an unawaited Playwright call there is the classic flake.
+  files: ['src/**/*.ts', 'e2e/**/*.ts'],
   languageOptions: {
     parser: tseslint.parser,
     parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },

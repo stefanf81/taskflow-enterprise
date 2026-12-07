@@ -20,6 +20,10 @@ logback = "1.6.8"
 # constraints in build.gradle. checkBomOverrides fails once the BOM manages this release or a later
 # one; then remove this entry and the three constraints.
 tomcat = "11.0.29"
+# Ahead of the Spring Boot 4.2.0 BOM (42.7.14) for CVE-2026-134841 / GHSA-4743-5rfh-f7mp (JDBC escape
+# parsing; the code uses no JDBC escapes, so it is not reachable here). checkBomOverrides fails once
+# the BOM manages this release or a later one; then remove this entry and the version.ref below.
+postgresql = "42.7.15"
 # Jackson 2.x and 3.x remain separate families and must stay internally aligned.
 jackson2 = "2.23.0"
 jackson-annotations = "2.23"
@@ -41,6 +45,11 @@ findsecbugs = "1.14.0"
 # Only for slf4j-simple on the spotbugsSlf4j configuration, which the Boot platform does not cover.
 slf4j = "2.0.20"
 jacoco = "0.8.16"
+# Build plugin classpath only (buildscript block of build.gradle): floors for libraries the
+# Dependency-Check and dependency-analysis plugins bring in older, flagged releases.
+classpath-jsoup = "1.24.1"
+classpath-guava = "33.8.0-jre"
+classpath-org-json = "20260814"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -89,7 +98,7 @@ springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc
 spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
-postgresql = { module = "org.postgresql:postgresql" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 lettuce = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
@@ -103,6 +112,10 @@ archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 findsecbugs-plugin = { module = "com.h3xstream.findsecbugs:findsecbugs-plugin", version.ref = "findsecbugs" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
+# Build plugin classpath constraints (build.gradle buildscript block), not application dependencies.
+classpath-jsoup = { module = "org.jsoup:jsoup", version.ref = "classpath-jsoup" }
+classpath-guava = { module = "com.google.guava:guava", version.ref = "classpath-guava" }
+classpath-org-json = { module = "org.json:json", version.ref = "classpath-org-json" }
 # Not a dependency: Spotless resolves the formatter itself. Declared so Renovate tracks the version.
 palantir-java-format = { module = "com.palantir.javaformat:palantir-java-format", version.ref = "palantir-java-format" }
 

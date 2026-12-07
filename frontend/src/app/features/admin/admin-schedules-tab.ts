@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { form, required, FormField } from '@angular/forms/signals';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
-import { AppointmentStore } from './appointment.store';
+import { AppointmentActions } from './appointment-actions';
 import { BarberStore } from './barber.store';
 import { formatLocalDate } from '../../core/time-utils';
 import { banIcon } from '../../core/ui/icons/ban';
@@ -29,7 +29,7 @@ export class AdminSchedulesTab {
     calendar: calendarIcon,
   };
   private readonly barberStore = inject(BarberStore);
-  private readonly appointmentStore = inject(AppointmentStore);
+  private readonly appointmentActions = inject(AppointmentActions);
 
   protected readonly barbersList = this.barberStore.barbers;
   protected readonly timeOffs = this.barberStore.timeOffs;
@@ -77,6 +77,11 @@ export class AdminSchedulesTab {
       this.barberStore.actionErrorMessage.set('Start and end dates are required.');
       return;
     }
+    // Time off belongs to one barber; the store would otherwise drop the request without a word.
+    if (!this.selectedBarberId()) {
+      this.barberStore.actionErrorMessage.set('Add a barber first, then select them on the left.');
+      return;
+    }
     this.barberStore.actionSuccessMessage.set(null);
     const saved = await this.barberStore.addTimeOff({
       startDate: model.startDate,
@@ -87,8 +92,8 @@ export class AdminSchedulesTab {
     // owner can correct it (the store already shows the server's message).
     if (saved) {
       this.timeOffModel.set({ startDate: '', endDate: '', reason: '' });
-      // The server may have cancelled conflicting bookings: refresh the appointment list.
-      this.appointmentStore.refresh();
+      // The server may have cancelled conflicting bookings: refresh the list and the calendar.
+      this.appointmentActions.changedHere();
     }
   }
 

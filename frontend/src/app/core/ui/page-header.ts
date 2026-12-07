@@ -27,8 +27,9 @@ import { Icon } from './icon';
     <div class="flex flex-wrap items-center gap-3"><ng-content /></div>
   `,
   host: {
+    // No `banner` role: that landmark is the site's header, one per page and outside <main>; this
+    // is the top of a page's content.
     class: 'flex flex-wrap justify-between items-center gap-4 mb-10 pb-6 border-b border-white/10',
-    role: 'banner',
   },
 })
 export class PageHeader {

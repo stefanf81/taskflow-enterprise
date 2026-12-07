@@ -1,6 +1,6 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { BarberScheduleResponse, ScheduleDay, SchedulePreviewResponse } from '../../types/api';
-import { AppointmentStore } from './appointment.store';
+import { AppointmentActions } from './appointment-actions';
 import { BarberStore } from './barber.store';
 import { Button } from '../../core/ui/button';
 
@@ -36,7 +36,7 @@ function toDraft(schedule: BarberScheduleResponse | null): DayDraft[] {
   imports: [Button],
   template: `
     <div class="card p-5">
-      <h4 class="text-zinc-100 font-extrabold mb-4 border-b border-white/5 pb-2">Weekly Hours</h4>
+      <h3 class="text-zinc-100 font-extrabold mb-4 border-b border-white/5 pb-2">Weekly Hours</h3>
 
       @if (loadError()) {
         <div class="flex items-center gap-3" role="alert">
@@ -154,7 +154,7 @@ function toDraft(schedule: BarberScheduleResponse | null): DayDraft[] {
 })
 export class AdminWeeklySchedule {
   private readonly barberStore = inject(BarberStore);
-  private readonly appointmentStore = inject(AppointmentStore);
+  private readonly appointmentActions = inject(AppointmentActions);
 
   protected readonly schedule = this.barberStore.schedule;
   protected readonly loadError = this.barberStore.scheduleError;
@@ -237,7 +237,7 @@ export class AdminWeeklySchedule {
     this.preview.set(null);
     this.confirmCancellation.set(false);
     // Cancelled bookings leave the owner's appointment list.
-    if (saved && preview.conflictCount > 0) this.appointmentStore.refresh();
+    if (saved && preview.conflictCount > 0) this.appointmentActions.changedHere();
   }
 
   protected reset(): void {

@@ -1,6 +1,16 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { asyncScheduler, throttleTime } from 'rxjs';
+import {
+  Component,
+  DOCUMENT,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
 import { ShopClock } from '../../core/shop-clock';
 import { formatLocalDate, formatTime12Hour } from '../../core/time-utils';
@@ -13,7 +23,6 @@ import { chevronLeftIcon } from '../../core/ui/icons/chevron-left';
 import { chevronRightIcon } from '../../core/ui/icons/chevron-right';
 import { SegmentedControl, SegmentOption } from '../../core/ui/segmented-control';
 import { AppointmentResponse } from '../../types/api';
-import { AdminEventsService } from './admin-events.service';
 import { AppointmentActions } from './appointment-actions';
 import {
   CalendarRow,
@@ -117,6 +126,12 @@ export class AdminCalendarTab {
   );
   protected readonly pendingIds = this.actions.pendingIds;
 
+  private readonly host: HTMLElement = inject(ElementRef).nativeElement;
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  /** The booking button that opened the panel: focus goes back to it when the panel closes. */
+  private panelOpener: HTMLElement | null = null;
+
   protected readonly title = computed(() => {
     const { from, to } = this.store.range();
     if (this.view() === 'day') return DAY_TITLE.format(parseLocalDate(from));
@@ -172,20 +187,53 @@ export class AdminCalendarTab {
   });
 
   constructor() {
-    this.shopClock.watch(inject(DestroyRef));
-    // A booking changed somewhere (a customer booked, another tab approved): refresh what is shown.
-    inject(AdminEventsService)
-      .appointmentChanges.pipe(
-        throttleTime(300, asyncScheduler, { leading: true, trailing: true }),
-        takeUntilDestroyed(),
-      )
-      .subscribe(() => this.store.refreshWhenIdle());
-    // The owner approved, denied or cancelled a booking from the panel.
-    this.actions.changed.pipe(takeUntilDestroyed()).subscribe(() => this.store.refresh());
+    const destroyRef = inject(DestroyRef);
+    this.shopClock.watch(destroyRef);
+    // Loads the range, and catches up on bookings changed while the section was closed.
+    this.store.show(destroyRef);
+
+    // The panel closes by its Close button, or when its booking leaves the calendar (denied,
+    // cancelled, filtered out, another day shown). Either way the control that had focus is gone:
+    // give focus back to the booking that opened it, or to the calendar's heading when that
+    // booking is gone too. The booking is forgotten as well, or its panel would open again by
+    // itself once it is back on screen (the owner returns to that day).
+    let panelWasOpen = false;
+    effect(() => {
+      const open = this.selected() !== null;
+      untracked(() => {
+        if (panelWasOpen && !open) {
+          this.selectedId.set(null);
+          this.afterRender(() => this.restoreFocus());
+        }
+        panelWasOpen = open;
+      });
+    });
   }
 
-  protected select(appointment: AppointmentResponse): void {
-    this.selectedId.update((id) => (id === appointment.id ? null : appointment.id));
+  private afterRender(callback: () => void): void {
+    afterNextRender(callback, { injector: this.injector });
+  }
+
+  private restoreFocus(): void {
+    const active = this.document.activeElement;
+    if (active && active !== this.document.body) return; // focus is somewhere on purpose
+    const target =
+      this.panelOpener?.isConnected === true
+        ? this.panelOpener
+        : this.host.querySelector<HTMLElement>('#calendar-heading');
+    target?.focus();
+  }
+
+  protected select(appointment: AppointmentResponse, event: Event): void {
+    const opening = this.selectedId() !== appointment.id;
+    this.selectedId.set(opening ? appointment.id : null);
+    if (!opening) return;
+    // The panel opens above the grid: take focus there, so a keyboard or screen-reader user
+    // learns it opened (Close brings them back to this booking).
+    this.panelOpener = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    this.afterRender(() =>
+      this.host.querySelector<HTMLElement>('#calendar-panel-heading')?.focus(),
+    );
   }
 
   protected closeDetails(): void {

@@ -85,6 +85,27 @@ export default defineConfig(
     },
   },
   {
+    // The admin section's lazy stylesheet (admin-utilities.css) scans admin/, core/ and the app
+    // shell only; a component from another feature would render with utilities in the wrong order.
+    files: ['src/app/features/admin/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [COMMON_TEMPLATE_IMPORTS],
+          patterns: [
+            {
+              regex: '^\\.\\./(?!\\.\\./)',
+              message:
+                'admin/ imports no other feature: admin-utilities.css does not scan other features.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // core/ is the app-wide layer (API clients, singletons, session). Features depend on it, never
     // the other way round; lazy feature loading lives in app.routes.ts / dashboard-loaders.ts.
     files: ['src/app/core/**/*.ts'],

@@ -22,7 +22,7 @@ describe('PageHeader', () => {
     fixture.detectChanges();
     const header = (fixture.nativeElement as HTMLElement).querySelector('app-page-header')!;
 
-    expect(header.getAttribute('role')).toBe('banner');
+    expect(header.getAttribute('role')).toBeNull();
     expect(header.querySelector('h1')?.textContent).toBe('My Appointments');
     expect(header.querySelector('p')?.textContent).toBe('Upcoming visits');
     expect(header.querySelector('app-icon')?.getAttribute('aria-hidden')).toBe('true');

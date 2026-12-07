@@ -11,7 +11,12 @@ describe('dashboard loaders', () => {
   });
 
   it('resolve the dashboard components', async () => {
-    expect(await loadAdminDashboard()).toBe(AdminDashboard);
+    const admin = loadAdminDashboard();
+    // The admin page also waits for its stylesheet, which jsdom never downloads.
+    document.head
+      .querySelector('link[href="admin-utilities.css"]')
+      ?.dispatchEvent(new Event('load'));
+    expect(await admin).toBe(AdminDashboard);
     expect(await loadCustomerPortal()).toBe(CustomerPortal);
   });
 

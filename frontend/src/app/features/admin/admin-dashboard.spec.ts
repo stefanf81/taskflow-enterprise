@@ -9,6 +9,8 @@ import { AppointmentStore } from './appointment.store';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { AuthState } from '../../core/auth/auth.state';
 import { AdminEventsService } from './admin-events.service';
+import { loadStylesheet } from '../../core/lazy-stylesheet';
+import { ADMIN_STYLESHEET } from '../../dashboard-loaders';
 import { AppointmentDashboardResponse } from '../../types/api';
 
 @Component({ template: 'section' })
@@ -140,13 +142,20 @@ describe('AdminDashboard shell', () => {
     expect(TestBed.inject(FlashMessages).errorMessage()).toContain('Could not sign out');
   });
 
+  it('loads no appointment list while another section is shown, not even on an SSE tick', () => {
+    TestBed.inject(AdminEventsService)['appointmentChangesSubject'].next();
+    TestBed.tick();
+
+    httpMock.expectNone((r) => r.url.includes('/api/v1/appointments') && r.method === 'GET');
+  });
+
   it('refetches the list on an SSE tick at once and coalesces a burst into one trailing refresh', () => {
     vi.useFakeTimers();
     try {
       const adminEvents = TestBed.inject(AdminEventsService);
       const store = TestBed.inject(AppointmentStore);
-      // SSE ticks never cancel a load in flight (see AppointmentStore.refreshWhenIdle).
-      const refresh = vi.spyOn(store, 'refreshWhenIdle');
+      // SSE ticks never cancel a load in flight (see AppointmentStore.changedElsewhere).
+      const refresh = vi.spyOn(store, 'changedElsewhere');
 
       adminEvents['appointmentChangesSubject'].next();
       expect(refresh).toHaveBeenCalledTimes(1);
@@ -163,6 +172,21 @@ describe('AdminDashboard shell', () => {
     }
   });
 
+  it('says when live updates are paused and reconnects on request', () => {
+    const adminEvents = TestBed.inject(AdminEventsService);
+    const resume = vi.spyOn(adminEvents, 'resume');
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.live-updates-paused')).toBeNull();
+
+    adminEvents.evicted.set(true);
+    fixture.detectChanges();
+    const notice = root.querySelector<HTMLElement>('.live-updates-paused');
+    expect(notice?.textContent).toContain('Live updates are paused');
+
+    notice?.querySelector<HTMLButtonElement>('button')?.click();
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
   it('closes the live stream when the dashboard is destroyed', () => {
     const adminEvents = TestBed.inject(AdminEventsService);
     const close = vi.spyOn(adminEvents, 'close');
@@ -170,5 +194,20 @@ describe('AdminDashboard shell', () => {
     fixture.destroy();
 
     expect(close).toHaveBeenCalled();
+  });
+
+  it('applies the admin stylesheet only while the dashboard is open', () => {
+    void loadStylesheet(ADMIN_STYLESHEET);
+    const link = document.head.querySelector<HTMLLinkElement>(`link[href="${ADMIN_STYLESHEET}"]`);
+    try {
+      expect(link?.media).toBe('not all');
+      const open = TestBed.createComponent(AdminDashboard);
+      expect(link?.media).toBe('all');
+
+      open.destroy();
+      expect(link?.media).toBe('not all');
+    } finally {
+      link?.dispatchEvent(new Event('error'));
+    }
   });
 });

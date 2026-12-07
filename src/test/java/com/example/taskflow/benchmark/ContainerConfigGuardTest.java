@@ -62,6 +62,21 @@ class ContainerConfigGuardTest {
                 Files.readString(Path.of("frontend/src/styles.css")).contains("url('./assets/fonts/"),
                 "the font must be referenced relatively, so the build hashes it into media/");
 
+        // Angular does not hash a styles bundle that is not injected (angular.json "inject": false),
+        // so each one needs a revalidating location: the immutable js/css block would keep last
+        // release's file for months.
+        Matcher unhashedSheet = Pattern.compile("\"bundleName\": \"([^\"]+)\",\\s*\"inject\": false")
+                .matcher(Files.readString(Path.of("frontend/angular.json")));
+        while (unhashedSheet.find()) {
+            String location = "location = /" + unhashedSheet.group(1) + ".css {";
+            assertTrue(content.contains(location), "the unhashed stylesheet needs its own location: " + location);
+            String block = content.substring(content.indexOf(location));
+            block = block.substring(0, block.indexOf('}'));
+            assertTrue(
+                    block.contains("add_header Cache-Control \"no-cache\";"),
+                    "the unhashed stylesheet must be revalidated: " + location);
+        }
+
         // Verify index.html not immutable (served via location / try_files)
         assertTrue(content.contains("location / {") && content.contains("try_files"), "index.html via location /");
 
@@ -323,6 +338,36 @@ class ContainerConfigGuardTest {
         }
         assertFalse(server.contains("gzip_disable"), "no MSIE 6 workaround");
         assertFalse(server.contains("proxy_cache off;"), "proxy_cache is off by default and never enabled");
+    }
+
+    /**
+     * Query strings can carry customer data (the owner dashboard's search matches names, e-mails and
+     * phone numbers), and customer data stays out of logs: the access log records the request path
+     * only, and no location logs in another format.
+     */
+    @Test
+    void nginx_access_log_records_the_path_without_the_query_string() throws Exception {
+        String main = Files.readString(Path.of("frontend/nginx-main.conf"));
+        String server = Files.readString(Path.of("frontend/nginx.conf"));
+        int start = main.indexOf("log_format main ");
+        assertTrue(start >= 0, "nginx-main.conf defines the main log format");
+        String logFormat = main.substring(start, main.indexOf(';', start));
+        assertTrue(
+                java.util.regex.Pattern.compile("\\$(request|request_uri|args|query_string|is_args|arg_\\w+)(?!\\w)")
+                        .matcher(logFormat)
+                        .results()
+                        .findAny()
+                        .isEmpty(),
+                "the log format names no variable that carries the query string: " + logFormat);
+        assertTrue(logFormat.contains("\"$request_method $request_path $server_protocol\""), logFormat);
+        assertTrue(
+                main.contains("map $request_uri $request_path {") && main.contains("~^([^?]*) $1;"),
+                "$request_path is $request_uri up to the first '?'");
+        assertTrue(
+                directives(server)
+                        .filter(line -> line.startsWith("access_log ") || line.startsWith("log_format "))
+                        .allMatch(line -> line.equals("access_log off;")),
+                "locations either use the main format or log nothing");
     }
 
     /** The text between a block's opening line and its matching closing brace. */
