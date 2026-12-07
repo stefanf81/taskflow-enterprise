@@ -45,6 +45,11 @@ findsecbugs = "1.14.0"
 # Only for slf4j-simple on the spotbugsSlf4j configuration, which the Boot platform does not cover.
 slf4j = "2.0.20"
 jacoco = "0.8.16"
+# Build plugin classpath only (buildscript block of build.gradle): floors for libraries the
+# Dependency-Check and dependency-analysis plugins bring in older, flagged releases.
+classpath-jsoup = "1.24.1"
+classpath-guava = "33.8.0-jre"
+classpath-org-json = "20260814"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -107,6 +112,10 @@ archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 findsecbugs-plugin = { module = "com.h3xstream.findsecbugs:findsecbugs-plugin", version.ref = "findsecbugs" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
+# Build plugin classpath constraints (build.gradle buildscript block), not application dependencies.
+classpath-jsoup = { module = "org.jsoup:jsoup", version.ref = "classpath-jsoup" }
+classpath-guava = { module = "com.google.guava:guava", version.ref = "classpath-guava" }
+classpath-org-json = { module = "org.json:json", version.ref = "classpath-org-json" }
 # Not a dependency: Spotless resolves the formatter itself. Declared so Renovate tracks the version.
 palantir-java-format = { module = "com.palantir.javaformat:palantir-java-format", version.ref = "palantir-java-format" }
 
