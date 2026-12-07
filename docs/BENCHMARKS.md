@@ -94,7 +94,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
      *   **Project Loom / Virtual Threads**: Explicitly enabled with `spring.threads.virtual.enabled=true` and kept alive with `spring.main.keep-alive=true`. §32 benchmarks the full I/O-bound mixed workload — VT delivers marginal gains on H2 in-memory (+0.4% throughput) but significantly higher throughput on PostgreSQL when combined with larger HikariCP pool sizes (§33). The earlier §3 finding that VT hurts the CPU-bound `/login` (BCrypt/RSA) path is absorbed by the read-heavy workload mix in production.
      *   **Container Support & Crash Diagnostics (P1-2 §43)**: Explicit `-XX:+UseContainerSupport` for cgroup-aware heap sizing (self-documenting), `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/taskflow` for post-mortem dumps, and `-Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m` for GC analysis. Deployed via `JAVA_TOOL_OPTIONS` in `docker-compose.yml` (local) and `homelab/TF/gitops/apps/taskflow/backend.yaml` (prod); `/var/log/taskflow` is the `backend-diagnostics` named volume, not the `/tmp` tmpfs, which would charge a dump to the memory limit and lose it when the container stops (§60). Zero overhead until OOM; GC log ~0.7% at 10% tracing (see §7).
 
-### 🍃 2. Spring Boot 4.1.1 Application Layer
+### 🍃 2. Spring Boot 4.2 Application Layer
 *   **Embedded Apache Tomcat 11**:
     *   **Thread Pre-Warming**: Pre-allocated `server.tomcat.threads.min-spare=20` to entirely bypass OS-level thread spawning overhead during sudden high-concurrency traffic bursts.
     *   **Keep-Alive Optimizations**: `max-keep-alive-requests=10000` and `keep-alive-timeout=60s`, so the Nginx upstream pool reuses warm TCP connections (at 100 Tomcat closed every connection after 100 requests: +4–6% throughput when lifted, §58). Nginx retires idle upstream connections first (`keepalive_timeout 50s`).
@@ -102,7 +102,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
     *   **Asymmetric Cryptography**: Standardized on RSA-2048 signing/verification using asymmetric key-pairs (`app.rsa.private-key` / `public-key`).
     *   **Zero-Trust Session Isolation**: Enforced stateless token authentication via HttpOnly, SameSite=Strict cookies set by the backend, restoring auth state via `GET /api/v1/auth/me` into an in-memory Signal (`AuthState`). Restricted all routes except public `/api/v1/auth/**`.
 *   **Springdoc OpenAPI 3 (Swagger UI)**:
-    *   Integrated `springdoc-openapi-starter-webmvc-ui` version **`3.1.0`** for automated, interactive API documentation generation from code structures. Fully compatible with Spring Boot 4.1.1.
+    *   Integrated `springdoc-openapi-starter-webmvc-ui` (version in `gradle/libs.versions.toml`) for automated, interactive API documentation generation from code structures.
 *   **Spring Boot Validation**:
     *   Integrated `spring-boot-starter-validation` (Hibernate Validator 9) for rigorous JSR-380 input sanitization and boundary enforcement.
 *   **Flyway Database Migrations**:
@@ -114,7 +114,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
 
 ### 📦 3. Serialization & Caching (Jackson 3.x & Redis)
 *   **Jackson 3.x Library**:
-    *   Upgraded from Jackson 2.x to **Jackson 3.x** (under the `tools.jackson` namespace) as standard in Spring Boot 4.1.1, leveraging modernized factories, fast parser constraints, and low-latency JSON serialization.
+    *   Upgraded from Jackson 2.x to **Jackson 3.x** (under the `tools.jackson` namespace) as standard in Spring Boot 4, leveraging modernized factories, fast parser constraints, and low-latency JSON serialization.
     *   **Typed Cache Values (§60)**: every feature cache uses a typed Jackson 3 serializer (`CacheConfig.listCache`/`typedValueSerializer`, a dedicated `JsonMapper`, no type ids in the JSON); unreadable values, such as entries still in the old format right after a deploy, read as a miss. The Jackson 2 `GenericJackson2JsonRedisSerializer` with its `BasicPolymorphicTypeValidator` allow-list remains only as the default for a cache without its own configuration; no feature cache uses it.
 *   **Netty (Off-Heap Buffers)**:
      *   No allocator system properties are set: Netty 4.2 defaults to its adaptive allocator, and Lettuce encodes commands on its event-loop threads, which get thread-local caches anyway. `io.netty.allocator.useCacheForAllThreads=true` is not set and should not be added blindly: it only affects the pooled allocator, and under virtual threads it would give every short-lived request thread its own cache that is never reused.
@@ -122,13 +122,13 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
      *   `@Cacheable(value="barbers" / "publicBarbers" / "services", sync=true)` with `sync=true` stampede protection, `RedisCacheConfiguration` TTL **10m** (`CacheConfig.java`), and `@CacheEvict(allEntries=true)` on `create/update/delete` mutations. Benchmark (200 rows): cached **0.6 µs** vs DB **42 µs** — **50–90×** faster, eviction verified (see §39). `busySlots` cache is separate (`TTL 2m`, `sync=true`).
 
 ### 🗄️ 4. Database, JPA & Connection Pooling Layer
-*   **PostgreSQL 18 (Alpine)**:
+*   **PostgreSQL 19 (Alpine)**:
      *   **Memory Architecture Tuning**: Configured `shared_buffers=256MB` (25% system RAM), `effective_cache_size=768MB` (75% RAM), `work_mem=16MB` (for sorting and hash joins in memory), and `maintenance_work_mem=256MB` (for vacuuming).
     *   **Write & WAL Tuning**: Enforced `wal_buffers=16MB`, `checkpoint_completion_target=0.9` (spreading write I/O over 15-minute intervals), and `wal_compression=lz4` (was `on` = pglz until §60).
-    *   **OLTP JIT Compilation Guard**: Explicitly disabled Just-In-Time query compilation (`jit=off`), saving the query planner from wasting CPU compiling dynamic queries when raw execution time is already under 1ms.
+    *   **OLTP JIT Compilation Guard**: Just-In-Time query compilation stays off, saving the query planner from wasting CPU compiling dynamic queries when raw execution time is already under 1ms. Since PostgreSQL 19 that is the default, so compose no longer sets `jit=off` (dropped with the 19.0 upgrade, #248).
     *   **Storage Access Tuning**: Reduced `random_page_cost=1.1` and raised `effective_io_concurrency=200` to inform the planner of NVMe flash speeds, forcing index scans over sequential disk sweeps.
     *   **Observability**: Integrated `pg_stat_statements` preloaded extension for global slow-query logging.
-    *   **Parallel Maintenance**: `max_parallel_maintenance_workers` is no longer set (PostgreSQL's default of 2 applies); the §16 value of 4 was dropped when the §24 tuning replaced the compose `command`.
+    *   **Parallel Maintenance**: compose sets `max_parallel_maintenance_workers=4` again (§16's value; it was dropped for a while when the §24 tuning replaced the compose `command`).
 *   **Hibernate 7 (JPA)**:
     *   **AST Cache Sizing**: Bounded Query Plan Cache to `plan_cache_max_size=4096` to eliminate AST compiler thrashing.
     *   **IN-Clause Parameter Padding**: Enabled power-of-2 parameter list padding (`in_clause_parameter_padding=true`) to reuse prepared query plans on the database regardless of array sizes.

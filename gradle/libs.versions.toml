@@ -20,6 +20,10 @@ logback = "1.6.8"
 # constraints in build.gradle. checkBomOverrides fails once the BOM manages this release or a later
 # one; then remove this entry and the three constraints.
 tomcat = "11.0.29"
+# Ahead of the Spring Boot 4.2.0 BOM (42.7.14) for CVE-2026-134841 / GHSA-4743-5rfh-f7mp (JDBC escape
+# parsing; the code uses no JDBC escapes, so it is not reachable here). checkBomOverrides fails once
+# the BOM manages this release or a later one; then remove this entry and the version.ref below.
+postgresql = "42.7.15"
 # Jackson 2.x and 3.x remain separate families and must stay internally aligned.
 jackson2 = "2.23.0"
 jackson-annotations = "2.23"
@@ -89,7 +93,7 @@ springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc
 spring-boot-starter-flyway = { module = "org.springframework.boot:spring-boot-starter-flyway" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
 flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
-postgresql = { module = "org.postgresql:postgresql" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
 lettuce = { module = "io.lettuce:lettuce-core", version.ref = "lettuce" }
