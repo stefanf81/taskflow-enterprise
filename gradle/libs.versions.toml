@@ -16,7 +16,7 @@ commons-lang3 = "3.22.0"
 # hardening for disallowed conditional configuration references. checkBomOverrides
 # fails once the BOM manages this release or a later one.
 logback = "1.6.8"
-# Ahead of the Spring Boot 4.2.0 BOM (11.0.27) for the fixes in 11.0.29; applied as dependency
+# Ahead of the Spring Boot 4.2.0 BOM (11.0.27) for the fixes in 11.0.29 and 11.0.30; applied as dependency
 # constraints in build.gradle. checkBomOverrides fails once the BOM manages this release or a later
 # one; then remove this entry and the three constraints.
 tomcat = "11.0.30"
@@ -37,7 +37,7 @@ h2 = "2.5.252"
 hikari = "7.1.0"
 lettuce = "7.9.0.RELEASE"
 semconv = "1.45.0"
-nimbus-jose-jwt = "10.11"
+nimbus-jose-jwt = "10.11.1"
 error-prone-annotations = "2.53.0"
 archunit = "1.5.1"
 junit-platform = "6.1.3"
