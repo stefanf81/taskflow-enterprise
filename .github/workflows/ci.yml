@@ -55,7 +55,7 @@ env:
 
   # Keep in sync with renovate.yml's RENOVATEBOT_VERSION.
   # renovate-image: tracked by the dedicated regex manager in .github/renovate.json
-  RENOVATEBOT_VERSION: "45.17.1@sha256:036709d766e66f91e64e20dceea946bcdfc80db3236c19efadaa3ff4cfb40194"
+  RENOVATEBOT_VERSION: "45.30.9@sha256:c629fe4df855f503a728a2c7ff8c23e4587212fb1b59707d38683aa89cc9dcf7"
 
 defaults:
   run:
@@ -449,7 +449,7 @@ jobs:
       # dispatch cannot do it: GitHub cache entries are immutable, and the entry for the
       # dispatched SHA was already saved by its push run.)
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
@@ -551,7 +551,7 @@ jobs:
       # Before an entry exists (or after eviction) the restore falls through
       # to the newest Linux entry of any job.
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.event_name != 'push' }}
 
@@ -771,7 +771,7 @@ jobs:
       # rather than adding setup-gradle. `backend` owns writes in this workflow;
       # restore its entry (see `package`).
       - name: Submit Dependency Graph
-        uses: gradle/actions/dependency-submission@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         env:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: backend
         with:
@@ -1010,7 +1010,7 @@ jobs:
     # pinned PostgreSQL and Redis images, so Renovate updates one place.
     services:
       postgres:
-        image: &postgres-image postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+        image: &postgres-image postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
 
         env:
           POSTGRES_DB: taskflow
@@ -1027,7 +1027,7 @@ jobs:
           --health-retries 30
 
       redis:
-        image: &redis-image redis:8.12.0-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+        image: &redis-image redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
 
         ports:
           - 6379:6379

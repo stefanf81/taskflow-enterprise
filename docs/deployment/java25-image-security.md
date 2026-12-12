@@ -10,6 +10,14 @@ sha256:41d9263c0d5b2a74d89af6e29e73b04298bc65e3cb705d03e9e2271ef49fef84
 Temurin 25.0.4.1+1 / Ubuntu 26.04
 ```
 
+**2026-12-12 digest refresh:** the Dockerfile now pins
+`sha256:1e7c7628a7039379d9c207e91f9532e13cfae43482c2f5c82b6efc901a0d853f`
+(image created 2026-12-02; previous pin
+`sha256:a0862ac8790c648f6b5db8a113b9990d24fbe8e65f3c4ba8d68b0302d270c1e6`). It is the same Temurin
+`jdk-25.0.5.1+2` / Ubuntu 26.04 build, rebuilt with refreshed packages. Applied ahead of Renovate's
+3-day soak at the maintainer's request; the image scan result for this digest is the CI run of the
+pull request that introduced it.
+
 **2026-11-21 digest refresh:** the Dockerfile now pins
 `sha256:a0862ac8790c648f6b5db8a113b9990d24fbe8e65f3c4ba8d68b0302d270c1e6`
 (pushed 2026-11-20; previous pin

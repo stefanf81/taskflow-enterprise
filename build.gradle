@@ -168,16 +168,15 @@ dependencies {
 	constraints {
 		implementation(libs.commons.lang3)
 		implementation(libs.logback.classic)
-		// Tomcat 11.0.29 ahead of the Boot 4.2.0 BOM (11.0.27): CVE-2026-116830 (HTTP/2),
+		// Tomcat 11.0.30 ahead of the Boot 4.2.0 BOM (11.0.27): CVE-2026-116830 (HTTP/2),
 		// CVE-2026-118028 (RewriteValve), CVE-2026-121649 (ExpiresFilter), CVE-2026-116600 and six
-		// lower ones. None is reachable here (no HTTP/2, valve, filter or WebSocket endpoint), but the
+		// lower ones (fixed in 11.0.29), and CVE-2026-133325 (cluster TLS-PSK, fixed in 11.0.30).
+		// None is reachable here (no HTTP/2, valve, filter or WebSocket endpoint), but the
 		// image scan gates on every fixed HIGH. Constraints, not declarations: they raise the three
 		// modules spring-boot-starter-tomcat already brings without adding an edge (a declared
 		// tomcat-embed-core re-added tomcat-annotations-api, BENCHMARKS.md §61), and a constraint is a
 		// floor, so a later BOM release wins on its own. checkBomOverrides fails once the BOM manages
 		// this release or a later one: then delete these three lines and the catalog entry.
-		// 11.0.29 is in the listed range of CVE-2026-133325 (cluster TLS-PSK, fixed in the unreleased
-		// 11.0.30): the tomcat-embed jars carry no cluster classes; take 11.0.30 when it is released.
 		implementation(libs.tomcat.embed.core)
 		implementation(libs.tomcat.embed.el)
 		implementation(libs.tomcat.embed.websocket)
