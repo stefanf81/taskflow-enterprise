@@ -73,7 +73,7 @@ describe('AdminSchedulesTab', () => {
     httpMock.expectNone((r) => r.url.includes('/time-off') && r.method === 'POST');
   });
 
-  it('posts validated time off through the Signal Form model', async () => {
+  it('previews and saves time off immediately when no bookings will be cancelled', async () => {
     const store = TestBed.inject(BarberStore);
     store.selectBarber(1);
     let bookingsChanged = 0;
@@ -86,12 +86,18 @@ describe('AdminSchedulesTab', () => {
     });
     const saving = component.addTimeOff();
 
-    const req = httpMock.expectOne((r) => r.url.includes('/api/v1/barbers/1/time-off'));
+    httpMock
+      .expectOne('/api/v1/barbers/1/time-off/preview')
+      .flush({ conflictCount: 0, conflictsRevision: 'no-conflicts' });
+    await Promise.resolve();
+    await Promise.resolve();
+    const req = httpMock.expectOne('/api/v1/barbers/1/time-off');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({
       startDate: '2026-09-01',
       endDate: '2026-09-05',
       reason: 'Vacation',
+      expectedConflicts: 'no-conflicts',
     });
     // Not reset while the request is still in flight.
     expect(component.timeOffModel().startDate).toBe('2026-09-01');
@@ -101,13 +107,11 @@ describe('AdminSchedulesTab', () => {
 
     expect(component.timeOffModel().startDate).toBe('');
     expect(component.timeOffModel().reason).toBe('');
-    // The server may have cancelled conflicting bookings: the list, the calendar (which follows
-    // AppointmentActions.changed, not only the event stream) and the time off refetch.
-    expect(bookingsChanged).toBe(1);
+    expect(bookingsChanged).toBe(0);
     httpMock.match(() => true);
   });
 
-  it('keeps the form input and shows the server message when the write fails', async () => {
+  it('requires an explicit confirmation, then keeps the dates for a fresh review after a conflict', async () => {
     const store = TestBed.inject(BarberStore);
     store.selectBarber(1);
 
@@ -116,14 +120,37 @@ describe('AdminSchedulesTab', () => {
       endDate: '2026-09-05',
       reason: 'Vacation',
     });
-    const saving = component.addTimeOff();
-
+    const reviewing = component.addTimeOff();
     httpMock
-      .expectOne((r) => r.url.includes('/api/v1/barbers/1/time-off'))
-      .flush({ message: 'Overlaps existing time off' }, { status: 409, statusText: 'Conflict' });
-    await saving;
+      .expectOne('/api/v1/barbers/1/time-off/preview')
+      .flush({ conflictCount: 2, conflictsRevision: 'conflicts' });
+    await reviewing;
+    fixture.detectChanges();
 
-    expect(store.actionErrorMessage()).toBe('Overlaps existing time off');
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.textContent).toContain('This time off cancels 2 bookings');
+    httpMock.expectNone((r) => r.url.endsWith('/time-off') && r.method === 'POST');
+    const save = Array.from(root.querySelectorAll('button')).find((button) =>
+      button.textContent.includes('Save time off and cancel bookings'),
+    )!;
+    expect(save.disabled).toBe(true);
+
+    // The weekly schedule has checkboxes too; use the one in the time-off confirmation.
+    const confirmation = save.parentElement!.querySelector<HTMLInputElement>('input')!;
+    confirmation.click();
+    fixture.detectChanges();
+    expect(save.disabled).toBe(false);
+    save.click();
+    const request = httpMock.expectOne((r) => r.url.endsWith('/time-off') && r.method === 'POST');
+    expect(request.request.body.expectedConflicts).toBe('conflicts');
+    request.flush({ message: 'Bookings changed' }, { status: 409, statusText: 'Conflict' });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect(store.actionErrorMessage()).toBe('Bookings changed');
+    expect(root.textContent).not.toContain('Confirm these cancellations');
     expect(component.timeOffModel()).toEqual({
       startDate: '2026-09-01',
       endDate: '2026-09-05',

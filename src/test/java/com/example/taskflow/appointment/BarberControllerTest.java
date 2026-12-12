@@ -82,7 +82,7 @@ class BarberControllerTest {
     @Test
     void addTimeOff_shouldCreateAndReturn() {
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation", null);
         BarberTimeOffResponse response =
                 new BarberTimeOffResponse(1L, LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation");
         when(barberService.addTimeOff(eq(1L), any(BarberTimeOffRequest.class))).thenReturn(response);
@@ -96,7 +96,7 @@ class BarberControllerTest {
     @Test
     void addTimeOff_rejectsAStartDateBeforeTheShopsToday() {
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 19), LocalDate.of(2026, 7, 23), "Vacation");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 19), LocalDate.of(2026, 7, 23), "Vacation", null);
 
         IllegalArgumentException ex =
                 assertThrows(IllegalArgumentException.class, () -> barberController.addTimeOff(1L, request));
@@ -113,7 +113,7 @@ class BarberControllerTest {
                 java.time.Clock.fixed(
                         java.time.Instant.parse("2026-07-21T02:00:00Z"), java.time.ZoneId.of("America/New_York")));
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 20), "Sick");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 20), "Sick", null);
         when(barberService.addTimeOff(eq(1L), any(BarberTimeOffRequest.class)))
                 .thenReturn(
                         new BarberTimeOffResponse(1L, LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 20), "Sick"));
@@ -127,7 +127,7 @@ class BarberControllerTest {
                 .thenThrow(new ResourceNotFoundException("Barber not found with id: 99"));
 
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation", null);
 
         assertThrows(ResourceNotFoundException.class, () -> barberController.addTimeOff(99L, request));
     }

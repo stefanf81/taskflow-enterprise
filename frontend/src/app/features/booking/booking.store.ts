@@ -12,7 +12,12 @@ import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { form, required } from '@angular/forms/signals';
 import { appointmentCreateSchema } from '@taskflow/schemas';
-import { NO_PREFERENCE_BARBER, closedDaysMessage, isWithinBookingWindow } from '@taskflow/domain';
+import {
+  NO_PREFERENCE_BARBER,
+  closedDaysMessage,
+  isWithinBookingWindow,
+  openSlotsOn,
+} from '@taskflow/domain';
 import { AppointmentItem } from '../../types/api';
 import {
   DEFAULT_TIME_SLOTS,
@@ -111,7 +116,7 @@ export class BookingStore {
     ...NO_CONTACT,
     barberName: NO_PREFERENCE_LABEL,
     bookingDate: '',
-    bookingTime: '09:00',
+    bookingTime: '',
     // Chosen from the catalog (see the constructor): a hard-coded name would break the
     // wizard as soon as that service is retired or renamed.
     serviceType: '',
@@ -283,6 +288,11 @@ export class BookingStore {
     this.services().find((s) => s.name === this.bookingService()),
   );
 
+  readonly selectionHiddenByFilter = computed(() => {
+    const selected = this.selectedServiceObj();
+    return !!selected && !this.filteredServices().includes(selected);
+  });
+
   readonly estimatedEndTime = computed(() => {
     const svc = this.selectedServiceObj();
     const time = this.bookingTime();
@@ -333,6 +343,11 @@ export class BookingStore {
         this.refreshToday();
         this.rearmMidnight?.();
       });
+    });
+
+    effect(() => {
+      this.shopRules();
+      untracked(() => this.revalidateSelection());
     });
 
     // Keep the selection on a service the catalog really offers: preselect the first one
@@ -441,10 +456,6 @@ export class BookingStore {
     }
     if (step === 3) {
       return (
-        !!m.bookingDate &&
-        !!m.bookingTime &&
-        isWithinBookingWindow(m.bookingDate, this.now(), this.shopRules()) &&
-        !calendar.isClosedDay(m.bookingDate, this.shopRules()) &&
         !this.isSlotUnavailable(m.bookingTime) &&
         // Never validate against a stale or missing availability answer: while a lookup is
         // running there is no answer for this selection yet, and after a failed lookup
@@ -459,13 +470,14 @@ export class BookingStore {
     return false;
   }
 
-  /**
-   * The slots of the selected date a visitor can still pick, grouped into morning, afternoon and
-   * evening: taken and already started slots are left out instead of greyed out.
-   */
-  readonly freeSlotGroups = computed(() =>
-    calendar.groupSlotsByPartOfDay(this.timeSlots.filter((slot) => !this.isSlotUnavailable(slot))),
+  private readonly shopOpenSlots = computed(() =>
+    openSlotsOn(this.bookingDate(), this.now(), this.shopRules(), this.timeSlots),
   );
+  private readonly freeSlots = computed(() => {
+    const busy = this.busySlots();
+    return this.shopOpenSlots().filter((slot) => !busy.includes(slot));
+  });
+  readonly freeSlotGroups = computed(() => calendar.groupSlotsByPartOfDay(this.freeSlots()));
 
   /** The bookable day after the selected one ('' when it is the last, or none is selected). */
   readonly nextBookableDay = computed(() => {
@@ -474,9 +486,8 @@ export class BookingStore {
     return index < 0 ? '' : (days[index + 1]?.dateStr ?? '');
   });
 
-  /** A slot of the selected date that cannot be chosen: taken, or already started today. */
   isSlotUnavailable(slot: string): boolean {
-    return calendar.isSlotUnavailable(this.bookingDate(), slot, this.now(), this.busySlots());
+    return !this.freeSlots().includes(slot);
   }
 
   /** Whether `slot` on the selected date has already started (on the shop's wall clock). */
@@ -532,25 +543,25 @@ export class BookingStore {
 
   private revalidateSelection(): void {
     const m = this.bookingModel();
-    const now = this.now();
-    if (m.bookingDate && !isWithinBookingWindow(m.bookingDate, now, this.shopRules())) {
+    if (!m.bookingDate) return;
+    const open = this.shopOpenSlots();
+    if (open.length === 0) {
       // Clearing the date also drops its availability lookup (the resource goes idle).
-      this.bookingModel.update((model) => ({ ...model, bookingDate: '' }));
+      this.bookingModel.update((model) => ({ ...model, bookingDate: '', bookingTime: '' }));
       this.flash.errorMessage.set(
         'The date you selected is no longer available. Please pick a new date.',
       );
       return;
     }
-    if (m.bookingDate && isSlotInPast(m.bookingDate, m.bookingTime, now)) {
+    // Keep an invalid time on the contact step until submit sends the customer back to choose.
+    if (this.activeStep() < 4 && !open.includes(m.bookingTime)) {
+      const firstFree = this.freeSlots()[0] ?? '';
+      if (firstFree === m.bookingTime) return;
       this.bookingModel.update((model) => ({
         ...model,
-        bookingTime: this.firstOpenSlot(model.bookingDate),
+        bookingTime: firstFree,
       }));
     }
-  }
-
-  private firstOpenSlot(date: string): string {
-    return calendar.firstOpenSlot(date, this.now(), this.timeSlots, this.busySlots());
   }
 
   /**
@@ -624,14 +635,23 @@ export class BookingStore {
       this.flash.errorMessage.set(
         `${closedDaysMessage(rules) ?? 'We are closed that day.'} Please pick another day.`,
       );
-      this.bookingModel.update((m) => ({ ...m, bookingDate: '' }));
+      this.bookingModel.update((m) => ({ ...m, bookingDate: '', bookingTime: '' }));
       return;
     }
-    this.bookingModel.update((m) => ({ ...m, bookingDate: dateStr }));
-    // The preselected default time may already be over on the chosen day (today).
-    if (isSlotInPast(dateStr, this.bookingTime(), this.now())) {
-      this.bookingModel.update((m) => ({ ...m, bookingTime: this.firstOpenSlot(dateStr) }));
+    // Availability for the previous date says nothing about the newly selected date.
+    const busy = dateStr === this.bookingDate() ? this.busySlots() : [];
+    const open = openSlotsOn(dateStr, this.now(), rules, this.timeSlots);
+    if (open.length === 0) {
+      this.flash.errorMessage.set('No bookable times remain on that day. Please pick another day.');
+      return;
     }
+    this.bookingModel.update((m) => ({
+      ...m,
+      bookingDate: dateStr,
+      bookingTime: open.includes(m.bookingTime)
+        ? m.bookingTime
+        : (open.find((slot) => !busy.includes(slot)) ?? ''),
+    }));
   }
 
   selectTimeSlot(slot: string): void {
@@ -680,11 +700,14 @@ export class BookingStore {
       return;
     }
 
-    if (model.bookingTime !== chosenTime) {
-      // The slot started while the form sat open and refreshToday() moved the selection:
-      // never submit a time the customer did not pick.
-      errorMessage.set('That time has already passed. Please pick a later slot.');
+    if (model.bookingTime !== chosenTime || !this.shopOpenSlots().includes(model.bookingTime)) {
+      errorMessage.set(
+        this.isSlotPast(chosenTime)
+          ? 'That time has already passed. Please pick a later slot.'
+          : 'That time is outside booking hours. Please pick another slot.',
+      );
       this.activeStep.set(3);
+      this.revalidateSelection();
       return;
     }
 
@@ -783,7 +806,7 @@ export class BookingStore {
       ...this.sessionContact,
       barberName: NO_PREFERENCE_LABEL,
       bookingDate: '',
-      bookingTime: this.timeSlots[0] ?? '',
+      bookingTime: '',
       serviceType: defaultService,
     });
     this.selectedCategory.set('all');

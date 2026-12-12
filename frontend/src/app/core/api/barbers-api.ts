@@ -52,6 +52,26 @@ export class BarbersApi {
     });
   }
 
+  previewTimeOff(
+    barberId: number,
+    request: BarberTimeOffRequest,
+  ): Observable<SchedulePreviewResponse> {
+    return defer(() => {
+      const validated = parseRequest(barberTimeOffSchema, request);
+      return this.http
+        .post<SchedulePreviewResponse>(`${this.timeOffUrl(barberId)}/preview`, validated)
+        .pipe(
+          map((raw) =>
+            parseResponse(
+              schedulePreviewResponseSchema,
+              raw,
+              'POST /api/v1/barbers/{id}/time-off/preview',
+            ),
+          ),
+        );
+    });
+  }
+
   addTimeOff(barberId: number, request: BarberTimeOffRequest): Observable<BarberTimeOff> {
     return defer(() => {
       const validated = parseRequest(barberTimeOffSchema, request);

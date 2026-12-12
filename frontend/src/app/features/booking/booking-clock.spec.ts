@@ -105,14 +105,41 @@ describe('BookingStore clock (FE-5)', () => {
     expect(store.isSlotPast('09:00')).toBe(false);
   });
 
-  it('moves the preselected 09:00 to the first slot still open when picking today', async () => {
-    expect(store.bookingTime()).toBe('09:00');
+  it('preselects the first slot still open when picking today', async () => {
+    expect(store.bookingTime()).toBe('');
 
     store.selectBookingDate('2026-10-12');
     await flushBusySlots();
 
     expect(store.bookingTime()).toBe('15:00');
     expect(store.isStepValid(3)).toBe(true);
+  });
+
+  it('only offers slots within a short day before and after the availability lookup', async () => {
+    TestBed.inject(ShopClock).reload();
+    TestBed.tick();
+    httpMock.expectOne('/api/v1/appointments/public/shop').flush({
+      ...DEFAULT_SHOP_RULES,
+      openingHours: [{ dayOfWeek: 6, opens: '10:00', closes: '14:00' }],
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    await fixture.whenStable();
+
+    store.selectBookingDate('2026-10-17');
+    const freeSlots = () => store.freeSlotGroups().flatMap((group) => group.slots);
+    expect(store.bookingTime()).toBe('10:00');
+    expect(freeSlots()).toEqual(['10:00', '11:00', '13:00']);
+    store.selectTimeSlot('14:00');
+    expect(store.bookingTime()).toBe('10:00');
+
+    await flushBusySlots(['11:00']);
+    expect(freeSlots()).toEqual(['10:00', '13:00']);
+    expect(store.isStepValid(3)).toBe(true);
+
+    vi.setSystemTime(new Date(2026, 9, 17, 14, 30));
+    store.refreshToday();
+    expect(store.bookingDate()).toBe('');
+    expect(store.upcomingBookingDays()[0]?.dateStr).toBe('2026-10-24');
   });
 
   it('refuses to select a past slot and keeps step 3 invalid for one', async () => {
@@ -543,7 +570,7 @@ describe('BookingStore clock in the shop time zone', () => {
       expect(store.today()).toBe('2026-10-13');
 
       // Not a one-off: the zone drives the past-slot decision too (08:30 in Tokyo).
-      expect(store.isSlotUnavailable('08:00')).toBe(false); // no date picked yet
+      expect(store.isSlotUnavailable('09:00')).toBe(true); // no date picked yet
       store.bookingModel.update((m) => ({ ...m, bookingDate: '2026-10-13' }));
       expect(store.isSlotUnavailable('08:00')).toBe(true);
       expect(store.isSlotUnavailable('09:00')).toBe(false);

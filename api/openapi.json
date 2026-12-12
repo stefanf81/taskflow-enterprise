@@ -295,6 +295,11 @@
             "format": "date",
             "type": "string"
           },
+          "expectedConflicts": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
           "reason": {
             "maxLength": 255,
             "minLength": 0,
@@ -2506,6 +2511,7 @@
         ]
       },
       "post": {
+        "description": "If upcoming bookings would be cancelled, first preview this barber and date range. After confirming the cancellations, send the preview's conflictsRevision as expectedConflicts. A stale revision is refused, even if the range no longer contains any bookings.",
         "operationId": "addTimeOff",
         "parameters": [
           {
@@ -2559,9 +2565,82 @@
               }
             },
             "description": "Barber not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking cancellations not confirmed or preview changed"
           }
         },
         "summary": "Add time-off for a barber",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/time-off/preview": {
+      "post": {
+        "operationId": "previewTimeOff",
+        "parameters": [
+          {
+            "description": "Barber database ID",
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarberTimeOffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulePreviewResponse"
+                }
+              }
+            },
+            "description": "Conflict count and revision"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid time-off data"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber not found"
+          }
+        },
+        "summary": "Preview the upcoming bookings a time-off period would cancel",
         "tags": [
           "Barber Management"
         ]

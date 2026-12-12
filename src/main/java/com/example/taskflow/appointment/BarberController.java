@@ -74,22 +74,49 @@ class BarberController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(barberService.getTimeOff(barberId));
     }
 
+    @PostMapping("/{barberId}/time-off/preview")
+    @Operation(summary = "Preview the upcoming bookings a time-off period would cancel")
+    @ApiResponses(
+            value = {
+                @ApiResponse(responseCode = "200", description = "Conflict count and revision"),
+                @ApiResponse(responseCode = "400", description = "Invalid time-off data"),
+                @ApiResponse(responseCode = "404", description = "Barber not found")
+            })
+    @PreAuthorize("hasRole('ADMIN')")
+    public SchedulePreviewResponse previewTimeOff(
+            @Parameter(description = "Barber database ID") @PathVariable Long barberId,
+            @Valid @RequestBody BarberTimeOffRequest request) {
+        validateTimeOffStart(request);
+        return barberService.previewTimeOff(barberId, request);
+    }
+
     @PostMapping("/{barberId}/time-off")
-    @Operation(summary = "Add time-off for a barber")
+    @Operation(
+            summary = "Add time-off for a barber",
+            description = "If upcoming bookings would be cancelled, first preview this barber and date range. "
+                    + "After confirming the cancellations, send the preview's conflictsRevision as expectedConflicts. "
+                    + "A stale revision is refused, even if the range no longer contains any bookings.")
     @ApiResponses(
             value = {
                 @ApiResponse(responseCode = "201", description = "Time-off period created"),
                 @ApiResponse(responseCode = "400", description = "Invalid time-off data"),
-                @ApiResponse(responseCode = "404", description = "Barber not found")
+                @ApiResponse(responseCode = "404", description = "Barber not found"),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "Booking cancellations not confirmed or preview changed")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<BarberTimeOffResponse> addTimeOff(
             @Parameter(description = "Barber database ID") @PathVariable Long barberId,
             @Valid @RequestBody BarberTimeOffRequest request) {
+        validateTimeOffStart(request);
+        return new ResponseEntity<>(barberService.addTimeOff(barberId, request), HttpStatus.CREATED);
+    }
+
+    private void validateTimeOffStart(BarberTimeOffRequest request) {
         // Today is the shop's today (app.shop.time-zone), not the JVM's.
         if (request.startDate().isBefore(LocalDate.now(clock))) {
             throw new IllegalArgumentException("Start date must be today or in the future.");
         }
-        return new ResponseEntity<>(barberService.addTimeOff(barberId, request), HttpStatus.CREATED);
     }
 }

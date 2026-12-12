@@ -6,15 +6,11 @@ import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -61,7 +57,7 @@ class BarberScheduleService {
         validate(request.days());
         checkRevision(request, schedules.findByBarberIdOrderByDayOfWeek(barberId));
         List<Appointment> conflicts = conflicts(barber, request.days());
-        return new SchedulePreviewResponse(conflicts.size(), conflictRevision(conflicts));
+        return new SchedulePreviewResponse(conflicts.size(), BookingRevisions.conflicts("", conflicts));
     }
 
     @Transactional
@@ -74,7 +70,7 @@ class BarberScheduleService {
         List<Appointment> conflicts = conflicts(barber, request.days());
         if (!conflicts.isEmpty()
                 && (!request.cancelConflictingAppointments()
-                        || !conflictRevision(conflicts).equals(request.expectedConflicts()))) {
+                        || !BookingRevisions.conflicts("", conflicts).equals(request.expectedConflicts()))) {
             throw new ConflictException("Preview the affected bookings and confirm their cancellation before saving.");
         }
         Map<Integer, BarberSchedule> remaining =
@@ -147,11 +143,6 @@ class BarberScheduleService {
         }
     }
 
-    private static String conflictRevision(List<Appointment> conflicts) {
-        return hash(
-                conflicts.stream().map(a -> a.getId() + ":" + a.getVersion()).collect(Collectors.joining(";")));
-    }
-
     private static BarberScheduleResponse response(List<BarberSchedule> schedules) {
         List<ScheduleDay> days = schedules.stream()
                 .sorted(Comparator.comparing(BarberSchedule::getDayOfWeek))
@@ -160,15 +151,6 @@ class BarberScheduleService {
                         s.getStartTime().toString().substring(0, 5),
                         s.getEndTime().toString().substring(0, 5)))
                 .toList();
-        return new BarberScheduleResponse(days, hash(days.toString()));
-    }
-
-    private static String hash(String value) {
-        try {
-            return HexFormat.of()
-                    .formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return new BarberScheduleResponse(days, BookingRevisions.hash(days.toString()));
     }
 }

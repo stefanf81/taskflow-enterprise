@@ -161,12 +161,12 @@ describe('BarberStore', () => {
 
     const saving = store.addTimeOff(newTimeOff);
 
-    // POST to create time-off (subscribe-based, synchronous)
     const postReq = httpMock.expectOne(
       (r) => r.url.includes('/api/v1/barbers/1/time-off') && r.method === 'POST',
     );
     expect(postReq.request.body).toEqual(newTimeOff);
     postReq.flush({ id: 2, ...newTimeOff });
+    expect(await saving).toBe(true);
 
     // After successful POST, the store reloads time-offs via httpResource.reload()
     fixture.detectChanges();
@@ -178,7 +178,6 @@ describe('BarberStore', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(await saving).toBe(true);
     expect(store.actionSuccessMessage()).toBe('Time off added successfully.');
     expect(store.isSaving()).toBe(false);
   });
@@ -266,6 +265,30 @@ describe('BarberStore', () => {
       .flush({ message: 'Overlap' }, { status: 409, statusText: 'Conflict' });
     expect(await failed).toBe(false);
     expect(store.actionErrorMessage()).toBe('Overlap');
+  });
+
+  it('clears action banners only when changing barber, including via loadTimeOffs', () => {
+    store.actionErrorMessage.set('Old error');
+    store.actionSuccessMessage.set('Old success');
+    store.selectBarber(1);
+    expect(store.actionSuccessMessage()).toBe('Old success');
+
+    store.selectBarber(2);
+    expect(store.actionErrorMessage()).toBeNull();
+    expect(store.actionSuccessMessage()).toBeNull();
+
+    store.actionSuccessMessage.set('Another success');
+    store.loadTimeOffs(1);
+    expect(store.actionSuccessMessage()).toBeNull();
+  });
+
+  it('does not show a time-off error for the previous barber after switching mid-request', async () => {
+    const saving = store.addTimeOff({ startDate: '2026-10-01', endDate: '2026-10-02' });
+    const request = httpMock.expectOne('/api/v1/barbers/1/time-off');
+    store.selectBarber(2);
+    request.flush({ message: 'Bookings changed' }, { status: 409, statusText: 'Conflict' });
+    expect(await saving).toBe(false);
+    expect(store.actionErrorMessage()).toBeNull();
   });
 
   it('ignores a second add while one is saving', () => {

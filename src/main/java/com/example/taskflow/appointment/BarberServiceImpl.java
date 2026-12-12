@@ -6,6 +6,7 @@ import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.Clock;
 import java.time.Instant;
@@ -80,6 +81,16 @@ class BarberServiceImpl implements BarberService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public SchedulePreviewResponse previewTimeOff(Long barberId, BarberTimeOffRequest request) {
+        Barber barber = barberRepository
+                .findById(barberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Barber not found with id: " + barberId));
+        List<Appointment> conflicts = timeOffConflicts(barber, request);
+        return new SchedulePreviewResponse(conflicts.size(), timeOffRevision(barberId, request, conflicts));
+    }
+
+    @Override
     @Transactional
     // A new barber brings a schedule, so the shop's opening hours may change with it.
     public BarberResponse createBarber(BarberRequest request) {
@@ -129,21 +140,22 @@ class BarberServiceImpl implements BarberService {
         Barber barber = barberRepository
                 .findByIdForUpdate(barberId)
                 .orElseThrow(() -> new ResourceNotFoundException("Barber not found with id: " + barberId));
-        if (!request.isDateRangeValid()) {
-            throw new IllegalArgumentException("End date must not be before start date.");
+        // The same lock excludes new bookings, reschedules and approvals while we check and save.
+        List<Appointment> conflicts = timeOffConflicts(barber, request);
+        String expected = request.expectedConflicts();
+        if (expected == null ? !conflicts.isEmpty() : !expected.equals(timeOffRevision(barberId, request, conflicts))) {
+            throw new ConflictException(
+                    "Review the affected bookings again and confirm any cancellations before saving time off.");
         }
         BarberTimeOff saved = timeOffRepository.save(request.toEntity(barber));
 
-        // Bookings that fall inside the new time off can no longer be served: cancel them
-        // (customers are e-mailed through the cancellation event). Dates already in the past
-        // are left alone, as are earlier hours of today.
-        int cancelled = cancelBookingsDuringTimeOff(barber, request.startDate(), request.endDate());
+        cancelBookingsDuringTimeOff(conflicts);
         logger.info(
                 "Time off for barber id {} from {} to {} cancelled {} booking(s).",
                 barber.getId(),
                 request.startDate(),
                 request.endDate(),
-                cancelled);
+                conflicts.size());
 
         // Invalidate the busy-slots cache for every affected date after commit so
         // a freshly-added time-off immediately blocks bookings instead of waiting
@@ -155,20 +167,29 @@ class BarberServiceImpl implements BarberService {
         return BarberTimeOffResponse.fromEntity(saved);
     }
 
-    private int cancelBookingsDuringTimeOff(Barber barber, LocalDate startDate, LocalDate endDate) {
-        LocalDateTime now = LocalDateTime.now(clock);
-        LocalDate from = startDate.isBefore(now.toLocalDate()) ? now.toLocalDate() : startDate;
-        if (endDate.isBefore(from)) {
-            return 0;
+    private List<Appointment> timeOffConflicts(Barber barber, BarberTimeOffRequest request) {
+        if (!request.isDateRangeValid()) {
+            throw new IllegalArgumentException("End date must not be before start date.");
         }
-        int count = 0;
-        for (Appointment appointment :
-                appointmentRepository.findActiveForBarberInRange(barber.getName(), from, endDate)) {
-            LocalDateTime start =
-                    LocalDateTime.of(appointment.getBookingDate(), LocalTime.parse(appointment.getBookingTime()));
-            if (!start.isAfter(now)) {
-                continue;
-            }
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate from = request.startDate().isBefore(now.toLocalDate()) ? now.toLocalDate() : request.startDate();
+        if (request.endDate().isBefore(from)) {
+            return List.of();
+        }
+        return appointmentRepository.findActiveForBarberInRange(barber.getName(), from, request.endDate()).stream()
+                .filter(appointment -> LocalDateTime.of(
+                                appointment.getBookingDate(), LocalTime.parse(appointment.getBookingTime()))
+                        .isAfter(now))
+                .toList();
+    }
+
+    private static String timeOffRevision(Long barberId, BarberTimeOffRequest request, List<Appointment> conflicts) {
+        String scope = "time-off:" + barberId + ":" + request.startDate() + ":" + request.endDate() + ";";
+        return BookingRevisions.conflicts(scope, conflicts);
+    }
+
+    private void cancelBookingsDuringTimeOff(List<Appointment> conflicts) {
+        for (Appointment appointment : conflicts) {
             appointment.setStatus(AppointmentStatus.CANCELLED);
             Appointment saved = appointmentRepository.save(appointment);
             appointmentRepository.flush();
@@ -176,8 +197,6 @@ class BarberServiceImpl implements BarberService {
                     AppointmentDetails.of(saved), AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE));
             eventPublisher.publishEvent(
                     new AppointmentAdminEvent(AppointmentAdminEvent.Type.UPDATED, saved.getId(), Instant.now(clock)));
-            count++;
         }
-        return count;
     }
 }

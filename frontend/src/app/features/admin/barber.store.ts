@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject, effect, DestroyRef } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { merge } from 'rxjs';
+import { firstValueFrom, merge, Observable } from 'rxjs';
 import { AuthState } from '../../core/auth/auth.state';
 import {
   Barber,
@@ -139,11 +139,14 @@ export class BarberStore {
   }
 
   selectBarber(id: number): void {
+    if (this.selectedBarberId() === id) return;
     this.selectedBarberId.set(id);
+    this.actionErrorMessage.set(null);
+    this.actionSuccessMessage.set(null);
   }
 
   loadTimeOffs(barberId: number): void {
-    this.selectedBarberId.set(barberId);
+    this.selectBarber(barberId);
     refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
   }
 
@@ -151,38 +154,60 @@ export class BarberStore {
     refreshResource(this.scheduleResource, this.scheduleRefreshTick);
   }
 
-  /**
-   * Adds a time-off entry. Resolves `true` on success and `false` on failure so
-   * the caller can reset its form ONLY when the server accepted the entry (the
-   * input is kept on error so the owner can fix it and retry).
-   */
-  addTimeOff(request: BarberTimeOffRequest): Promise<boolean> {
-    const barberId = this.selectedBarberId();
-    if (!barberId || this.isSaving()) return Promise.resolve(false);
+  previewTimeOff(
+    barberId: number,
+    request: BarberTimeOffRequest,
+  ): Promise<SchedulePreviewResponse | null> {
+    return this.runTimeOffAction(
+      barberId,
+      this.barbersApi.previewTimeOff(barberId, request),
+      'Failed to preview time off. Please try again.',
+    );
+  }
 
+  /** Returns true only when the server accepted the entry, so the caller can reset the form. */
+  async addTimeOff(request: BarberTimeOffRequest, conflictCount = 0): Promise<boolean> {
+    const barberId = this.selectedBarberId();
+    if (!barberId) return false;
+    const saved = await this.runTimeOffAction(
+      barberId,
+      this.barbersApi.addTimeOff(barberId, request),
+      'Failed to add time off. Please try again.',
+    );
+    if (!saved) return false;
+    if (this.selectedBarberId() === barberId) {
+      const bookings = conflictCount === 1 ? 'booking' : 'bookings';
+      this.actionSuccessMessage.set(
+        conflictCount > 0
+          ? `Time off added. ${conflictCount} ${bookings} cancelled.`
+          : 'Time off added successfully.',
+      );
+      refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
+    }
+    return true;
+  }
+
+  private async runTimeOffAction<T>(
+    barberId: number,
+    action: Observable<T>,
+    fallback: string,
+  ): Promise<T | null> {
+    if (this.isSaving() || this.selectedBarberId() !== barberId) return null;
+    const epoch = this.sessionEvents.epoch();
     this.actionErrorMessage.set(null);
+    this.actionSuccessMessage.set(null);
     this.isSaving.set(true);
-    return new Promise<boolean>((resolve) => {
-      this.barbersApi
-        .addTimeOff(barberId, request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: () => {
-            this.isSaving.set(false);
-            this.actionErrorMessage.set(null);
-            this.actionSuccessMessage.set('Time off added successfully.');
-            refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
-            resolve(true);
-          },
-          error: (err) => {
-            this.isSaving.set(false);
-            this.actionErrorMessage.set(
-              this.extractError(err, 'Failed to add time off. Please try again.'),
-            );
-            resolve(false);
-          },
-        });
-    });
+    try {
+      const result = await firstValueFrom(action.pipe(takeUntilDestroyed(this.destroyRef)));
+      return this.sessionEvents.epoch() === epoch ? result : null;
+    } catch (err) {
+      if (this.sessionEvents.epoch() === epoch && this.selectedBarberId() === barberId) {
+        this.actionErrorMessage.set(this.extractError(err, fallback));
+      }
+      return null;
+    } finally {
+      if (this.sessionEvents.epoch() === epoch) this.isSaving.set(false);
+    }
   }
 
   createBarber(request: BarberRequest): Promise<Barber | null> {
@@ -196,9 +221,9 @@ export class BarberStore {
         .subscribe({
           next: (created) => {
             this.isSaving.set(false);
-            this.actionSuccessMessage.set(`Barber ${created.name} added.`);
             this.loadBarbers();
-            this.selectedBarberId.set(created.id);
+            this.selectBarber(created.id);
+            this.actionSuccessMessage.set(`Barber ${created.name} added.`);
             // The booking flow's barber list and the shop's hours change with the roster.
             this.referenceData.notifyRosterChanged();
             resolve(created);
@@ -236,7 +261,7 @@ export class BarberStore {
           },
           error: (err) => {
             this.isSaving.set(false);
-            this.reportScheduleError(err, 'Failed to preview the schedule change.');
+            this.reportScheduleError(barberId, err, 'Failed to preview the schedule change.');
             resolve(null);
           },
         });
@@ -261,22 +286,25 @@ export class BarberStore {
         .subscribe({
           next: (res) => {
             this.isSaving.set(false);
-            this.actionSuccessMessage.set('Weekly schedule updated.');
-            if (this.selectedBarberId() === barberId) this.scheduleResource.set(res);
+            if (this.selectedBarberId() === barberId) {
+              this.actionSuccessMessage.set('Weekly schedule updated.');
+              this.scheduleResource.set(res);
+            }
             // The shop's opening hours derive from the schedules.
             this.referenceData.notifyRosterChanged();
             resolve(res);
           },
           error: (err) => {
             this.isSaving.set(false);
-            this.reportScheduleError(err, 'Failed to update the weekly schedule.');
+            this.reportScheduleError(barberId, err, 'Failed to update the weekly schedule.');
             resolve(null);
           },
         });
     });
   }
 
-  private reportScheduleError(err: unknown, fallback: string): void {
+  private reportScheduleError(barberId: number, err: unknown, fallback: string): void {
+    if (this.selectedBarberId() !== barberId) return;
     this.actionErrorMessage.set(this.extractError(err, fallback));
     if ((err as { status?: number } | null)?.status === 409) this.loadSchedule();
   }

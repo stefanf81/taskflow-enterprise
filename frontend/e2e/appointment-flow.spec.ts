@@ -141,7 +141,9 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     await page.click('.wizard-footer-controls .btn-submit');
 
     // Step 2: Choose Stylist (Alex the Barber)
-    await page.click('.card:has-text("Alex the Barber")');
+    const stylist = page.locator('#step-panel-2').getByRole('button', { name: /Alex the Barber/ });
+    await stylist.click();
+    await expect(stylist).toHaveAttribute('aria-pressed', 'true');
     await page.click('.wizard-footer-controls .btn-submit');
 
     // Step 3: Pick Date & Time
@@ -160,7 +162,17 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     // the submit handler reads, instead of a fixed pause.
     await expect(page.locator('#customerPhone')).toHaveValue('555-1122');
     await expect(page.locator('#step-panel-4 [aria-invalid="true"]')).toHaveCount(0);
+    const bookingRequest = page.waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname === '/api/v1/appointments' && request.method() === 'POST',
+    );
     await page.click('button:has-text("Confirm & Request Booking")');
+    const booking = (await bookingRequest).postDataJSON() as {
+      barberName: string;
+      bookingDate: string;
+    };
+    expect(booking.barberName).toBe('Alex the Barber');
+    const { bookingDate } = booking;
 
     // Assert receipt modal is visible
     const receiptModal = page.locator('.modal-overlay');
@@ -202,26 +214,38 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     // Select Barber (Alex the Barber)
     await page.click('p:has-text("Alex the Barber")');
 
-    // Populate and save Time-Off details. Dates are computed relative to today
-    // because the backend enforces @FutureOrPresent on the start date — a
-    // hardcoded date would silently drift into the past and fail with 400.
+    // Reviewing the booked day requires confirmation. Edit the dates instead so this booking
+    // remains available for approval later in the journey.
+    const startDate = schedulesContainer.getByLabel('Start Date');
+    const endDate = schedulesContainer.getByLabel('End Date');
+    const saveTimeOff = schedulesContainer.getByRole('button', {
+      name: 'Save Time-Off',
+      exact: true,
+    });
+    await startDate.fill(bookingDate);
+    await endDate.fill(bookingDate);
+    await saveTimeOff.click();
+    const confirmTimeOff = schedulesContainer.getByRole('button', {
+      name: 'Save time off and cancel bookings',
+    });
+    await expect(confirmTimeOff).toBeDisabled();
+    await expect(
+      schedulesContainer.getByText('and queues an email', { exact: false }),
+    ).toBeVisible();
+
     const toDateInputValue = (d: Date): string =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
         d.getDate(),
       ).padStart(2, '0')}`;
-    const timeOffStart = new Date();
-    const timeOffEnd = new Date();
+    const timeOffStart = new Date(`${bookingDate}T12:00:00`);
+    timeOffStart.setDate(timeOffStart.getDate() + 14);
+    const timeOffEnd = new Date(timeOffStart);
     timeOffEnd.setDate(timeOffEnd.getDate() + 4);
-    await schedulesContainer
-      .locator('input[type="date"]')
-      .first()
-      .fill(toDateInputValue(timeOffStart));
-    await schedulesContainer
-      .locator('input[type="date"]')
-      .nth(1)
-      .fill(toDateInputValue(timeOffEnd));
+    await startDate.fill(toDateInputValue(timeOffStart));
+    await endDate.fill(toDateInputValue(timeOffEnd));
     await page.fill('input[placeholder="e.g. Vacation"]', 'Annual Summer Vacation');
-    await page.click('button:has-text("Save Time-Off")');
+    await expect(confirmTimeOff).toHaveCount(0);
+    await saveTimeOff.click();
 
     // Confirm that Success Banner matches time-off action. Scope to the schedules
     // card: the app-level banner (e.g. the transient "Welcome back" alert) can

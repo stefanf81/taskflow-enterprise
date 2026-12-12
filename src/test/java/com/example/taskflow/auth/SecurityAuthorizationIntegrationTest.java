@@ -152,6 +152,17 @@ class SecurityAuthorizationIntegrationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/barbers/1/time-off").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
+        String timeOff = "{\"startDate\":\"2027-01-01\",\"endDate\":\"2027-01-02\"}";
+        mockMvc.perform(post("/api/v1/barbers/1/time-off/preview")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(timeOff))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/barbers/1/time-off/preview")
+                        .header("Authorization", customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(timeOff))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/barbers/1/schedule").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/barbers/1/schedule/preview")

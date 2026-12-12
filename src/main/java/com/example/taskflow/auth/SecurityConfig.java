@@ -272,7 +272,12 @@ class SecurityConfig {
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/appointments/{id}")
                         .hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/barbers/**")
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/barbers",
+                                "/api/v1/barbers/*/time-off",
+                                "/api/v1/barbers/*/time-off/preview",
+                                "/api/v1/barbers/*/schedule/preview")
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/barbers/**")
                         .hasRole("ADMIN")

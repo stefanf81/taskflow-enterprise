@@ -236,7 +236,7 @@ class BarberServiceImplTest {
         when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
 
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation", null);
         BarberTimeOff saved = new BarberTimeOff();
         saved.setId(1L);
         saved.setStartDate(LocalDate.of(2026, 7, 22));
@@ -263,7 +263,7 @@ class BarberServiceImplTest {
         when(barberRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 23), "Vacation", null);
 
         assertThrows(ResourceNotFoundException.class, () -> barberService.addTimeOff(99L, request));
     }
@@ -275,7 +275,7 @@ class BarberServiceImplTest {
         when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
 
         BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 25), LocalDate.of(2026, 7, 22), "Bad range");
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 25), LocalDate.of(2026, 7, 22), "Bad range", null);
 
         assertThrows(IllegalArgumentException.class, () -> barberService.addTimeOff(1L, request));
     }
@@ -295,6 +295,7 @@ class BarberServiceImplTest {
         Barber barber = new Barber();
         barber.setId(1L);
         barber.setName("Alex the Barber");
+        when(barberRepository.findById(1L)).thenReturn(Optional.of(barber));
         when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
         BarberTimeOff saved = new BarberTimeOff();
         saved.setId(1L);
@@ -311,8 +312,14 @@ class BarberServiceImplTest {
                 .thenReturn(List.of(pending, approved));
         when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        BarberTimeOffRequest request =
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation", null);
+        SchedulePreviewResponse preview = barberService.previewTimeOff(1L, request);
+        assertEquals(2, preview.conflictCount());
         barberService.addTimeOff(
-                1L, new BarberTimeOffRequest(LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation"));
+                1L,
+                new BarberTimeOffRequest(
+                        request.startDate(), request.endDate(), request.reason(), preview.conflictsRevision()));
 
         assertEquals(AppointmentStatus.CANCELLED, pending.getStatusEnum());
         assertEquals(AppointmentStatus.CANCELLED, approved.getStatusEnum());
@@ -330,6 +337,7 @@ class BarberServiceImplTest {
         Barber barber = new Barber();
         barber.setId(1L);
         barber.setName("Alex the Barber");
+        when(barberRepository.findById(1L)).thenReturn(Optional.of(barber));
         when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
         when(timeOffRepository.save(any(BarberTimeOff.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -343,8 +351,14 @@ class BarberServiceImplTest {
                 .thenReturn(List.of(earlierToday, laterToday));
         when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        BarberTimeOffRequest request =
+                new BarberTimeOffRequest(LocalDate.of(2026, 7, 13), LocalDate.of(2026, 7, 24), "Long leave", null);
+        SchedulePreviewResponse preview = barberService.previewTimeOff(1L, request);
+        assertEquals(1, preview.conflictCount());
         barberService.addTimeOff(
-                1L, new BarberTimeOffRequest(LocalDate.of(2026, 7, 13), LocalDate.of(2026, 7, 24), "Long leave"));
+                1L,
+                new BarberTimeOffRequest(
+                        request.startDate(), request.endDate(), request.reason(), preview.conflictsRevision()));
 
         assertEquals(AppointmentStatus.APPROVED, earlierToday.getStatusEnum());
         assertEquals(AppointmentStatus.CANCELLED, laterToday.getStatusEnum());
@@ -360,7 +374,7 @@ class BarberServiceImplTest {
         when(timeOffRepository.save(any(BarberTimeOff.class))).thenAnswer(inv -> inv.getArgument(0));
 
         barberService.addTimeOff(
-                1L, new BarberTimeOffRequest(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 3), "Backfilled"));
+                1L, new BarberTimeOffRequest(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 3), "Backfilled", null));
 
         verify(appointmentRepository, never()).findActiveForBarberInRange(any(), any(), any());
         assertTrue(eventsOfType(AppointmentCancelledEvent.class).isEmpty());

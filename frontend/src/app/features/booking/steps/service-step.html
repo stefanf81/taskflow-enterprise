@@ -40,6 +40,10 @@
     </div>
   }
 
+  @if (store.selectionHiddenByFilter()) {
+    <p class="text-sm text-accent" role="status">Selected: {{ store.bookingService() }}</p>
+  }
+
   <div class="services-list max-h-[380px] overflow-y-auto pr-0.5 space-y-3">
     @for (service of store.filteredServices(); track service.name) {
       <button

@@ -84,6 +84,7 @@ export interface BarberScheduleResponse {
 
 export interface BarberTimeOffRequest {
   endDate: string;
+  expectedConflicts?: string;
   reason?: string;
   startDate: string;
 }

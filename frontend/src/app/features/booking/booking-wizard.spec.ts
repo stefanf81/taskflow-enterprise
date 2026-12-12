@@ -89,6 +89,20 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     vi.useRealTimers();
   });
 
+  it('shows the selected treatment when a search hides it from the list', async () => {
+    store.serviceSearchQuery.set('beard');
+    await render();
+    const panel = el().querySelector('#step-panel-1');
+    expect(panel?.textContent).toContain('Selected: Classic Haircut');
+    expect(panel?.textContent).toContain('No treatments match this filter.');
+    expect(store.isStepValid(1)).toBe(true);
+
+    store.serviceSearchQuery.set('');
+    await render();
+    expect(panel?.textContent).not.toContain('Selected: Classic Haircut');
+    expect(panel?.querySelector('button[aria-pressed=true].selected-service-item')).not.toBeNull();
+  });
+
   describe('stepper (WAI-ARIA tabs, manual activation)', () => {
     it('exposes a labelled tablist whose selected tab controls the rendered panel', () => {
       expect(el().querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe(

@@ -656,18 +656,41 @@ class BookingRulesIntegrationTest {
     @Test
     void timeOffCancelsAndNotifiesAffectedBookingsAndLeavesOthersAlone() throws Exception {
         JsonNode tue = book("tue@example.com", TUE, "10:00");
+        // Availability is cached before the time off.
+        assertEquals(List.of("10:00"), busySlots(BARBER, TUE));
+        long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
+        String url = "/api/v1/barbers/" + barberId + "/time-off";
+        var dates = Map.of("startDate", TUE.toString(), "endDate", WED.toString(), "reason", "Vacation");
+
+        mockMvc.perform(post(url)
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dates)))
+                .andExpect(status().isConflict());
+        String staleRevision = previewTimeOff(url, dates, 1);
+
         JsonNode wed = book("wed@example.com", WED, "11:00");
         long wedId = wed.get("id").asLong();
         adminSetStatus(wedId, "APPROVED").andExpect(status().isOk());
         JsonNode thu = book("thu@example.com", THU, "10:00");
-        // availability is cached before the time off
-        assertEquals(List.of("10:00"), busySlots(BARBER, TUE));
-        long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
 
-        mockMvc.perform(post("/api/v1/barbers/" + barberId + "/time-off")
+        var confirmed = new HashMap<>(dates);
+        confirmed.put("expectedConflicts", staleRevision);
+        mockMvc.perform(post(url)
                         .header("Authorization", adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"startDate\":\"" + TUE + "\",\"endDate\":\"" + WED + "\",\"reason\":\"Vacation\"}"))
+                        .content(objectMapper.writeValueAsString(confirmed)))
+                .andExpect(status().isConflict());
+        assertEquals(AppointmentStatus.PENDING, statusOf(tue.get("id").asLong()));
+        assertEquals(AppointmentStatus.APPROVED, statusOf(wedId));
+        assertEquals(0, outboxFor("tue@example.com").size());
+        assertEquals(List.of("10:00"), busySlots(BARBER, TUE));
+
+        confirmed.put("expectedConflicts", previewTimeOff(url, dates, 2));
+        mockMvc.perform(post(url)
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(confirmed)))
                 .andExpect(status().isCreated());
 
         assertEquals(AppointmentStatus.CANCELLED, statusOf(tue.get("id").asLong()));
@@ -684,6 +707,19 @@ class BookingRulesIntegrationTest {
         assertEquals(2, outboxFor("wed@example.com").size());
         assertEquals(0, outboxFor("thu@example.com").size());
         assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+    }
+
+    private String previewTimeOff(String url, Map<String, String> request, int count) throws Exception {
+        String json = mockMvc.perform(post(url + "/preview")
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conflictCount", is(count)))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(json).get("conflictsRevision").asText();
     }
 
     @Test

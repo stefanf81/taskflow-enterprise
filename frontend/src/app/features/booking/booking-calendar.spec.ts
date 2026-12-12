@@ -6,12 +6,9 @@ import {
   bookableDays,
   dayPageCount,
   daysOfPage,
-  firstOpenSlot,
   groupSlotsByPartOfDay,
   pageOfDay,
   isClosedDay,
-  isDayOver,
-  isSlotUnavailable,
   upcomingBookingDays,
 } from './booking-calendar';
 
@@ -67,6 +64,20 @@ describe('booking calendar rules', () => {
       expect(upcomingBookingDays(evening, DEFAULT_TIME_SLOTS, RULES)[0]?.dateStr).toBe(
         '2026-10-13',
       );
+    });
+
+    it('skips a short day after closing even if later grid slots have not started', () => {
+      const shortMonday: ShopRules = {
+        ...RULES,
+        openingHours: [
+          { dayOfWeek: 1, opens: '10:00', closes: '14:00' },
+          { dayOfWeek: 2, opens: '09:00', closes: '17:00' },
+          { dayOfWeek: 3, opens: '11:15', closes: '12:00' }, // no slot in this shift
+        ],
+      };
+      const days = bookableDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, shortMonday);
+      expect(days[0]?.dateStr).toBe('2026-10-13');
+      expect(days.some((day) => day.dayName === 'Wed')).toBe(false);
     });
 
     it('crosses month boundaries in the local calendar', () => {
@@ -148,34 +159,6 @@ describe('booking calendar rules', () => {
         { part: 'afternoon', label: 'Afternoon', slots: ['16:00'] },
       ]);
       expect(groupSlotsByPartOfDay([])).toEqual([]);
-    });
-  });
-
-  describe('slots', () => {
-    it('knows when a day is over', () => {
-      expect(isDayOver('2026-10-12', MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS)).toBe(false);
-      expect(isDayOver('2026-10-12', new Date(2026, 9, 12, 16, 0), DEFAULT_TIME_SLOTS)).toBe(true);
-      expect(isDayOver('2026-10-13', new Date(2026, 9, 12, 23, 0), DEFAULT_TIME_SLOTS)).toBe(false);
-    });
-
-    it('treats a taken or already started slot as unavailable', () => {
-      expect(isSlotUnavailable('2026-10-12', '14:00', MONDAY_AFTERNOON, [])).toBe(true);
-      expect(isSlotUnavailable('2026-10-12', '15:00', MONDAY_AFTERNOON, [])).toBe(false);
-      expect(isSlotUnavailable('2026-10-12', '15:00', MONDAY_AFTERNOON, ['15:00'])).toBe(true);
-      expect(isSlotUnavailable('2026-10-13', '09:00', MONDAY_AFTERNOON, [])).toBe(false);
-    });
-
-    it('finds the first slot that is neither past nor taken', () => {
-      expect(firstOpenSlot('2026-10-12', MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, [])).toBe('15:00');
-      expect(firstOpenSlot('2026-10-12', MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, ['15:00'])).toBe(
-        '16:00',
-      );
-      expect(firstOpenSlot('2026-10-13', MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, ['09:00'])).toBe(
-        '10:00',
-      );
-      expect(
-        firstOpenSlot('2026-10-12', MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, ['15:00', '16:00']),
-      ).toBe('');
     });
   });
 });

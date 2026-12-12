@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Input DTO for creating a barber time-off period. Replaces binding directly to
@@ -18,7 +19,9 @@ public record BarberTimeOffRequest(
 
         @NotNull(message = "End date is required") LocalDate endDate,
 
-        @Size(max = 255, message = "Reason must be at most 255 characters") String reason) {
+        @Size(max = 255, message = "Reason must be at most 255 characters") String reason,
+
+        @Nullable @Size(max = 64) String expectedConflicts) {
     public BarberTimeOff toEntity(Barber barber) {
         BarberTimeOff timeOff = new BarberTimeOff();
         timeOff.setBarber(barber);

@@ -435,6 +435,7 @@ describe('BookingStore', () => {
       customerEmail: 'jane@example.com',
       customerPhone: '555',
       bookingDate: FUTURE,
+      bookingTime: '10:00',
     }));
     await answerBusySlots();
 
@@ -489,6 +490,7 @@ describe('BookingStore', () => {
       customerEmail: 'jane@example.com',
       customerPhone: '555',
       bookingDate: FUTURE,
+      bookingTime: '10:00',
     }));
     await answerBusySlots();
 
@@ -654,6 +656,7 @@ describe('BookingStore', () => {
       customerName: 'Jane Smith',
       customerPhone: '555-0100',
       bookingDate: FUTURE,
+      bookingTime: '10:00',
     };
 
     it('rejects "a@b" with a field message before anything is sent', () => {

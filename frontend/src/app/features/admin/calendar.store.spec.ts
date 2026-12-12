@@ -89,7 +89,6 @@ describe('CalendarStore', () => {
     http = TestBed.inject(HttpTestingController);
     TestBed.inject(AuthState).applyRole('ROLE_ADMIN', 'admin');
     store = TestBed.inject(CalendarStore);
-    store.goTo('2026-11-24');
     open();
   });
 
@@ -316,7 +315,6 @@ describe('CalendarStore', () => {
   it("shows today in the shop's time zone until the owner moves, and again after Today", () => {
     TestBed.tick();
     only().flush(dashboard([]));
-    store.goToToday();
     expect(store.anchor()).toBe('2026-11-24');
 
     // The shop's zone became known (or midnight passed there): it is already the 25th.

@@ -237,7 +237,7 @@ class AppointmentCacheInvalidationIntegrationTest {
         busySlotsService.getBusySlots(AppointmentBookingService.NO_PREFERENCE_BARBER, secondDate.toString());
 
         Long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
-        barberService.addTimeOff(barberId, new BarberTimeOffRequest(DATE, secondDate, "Vacation"));
+        barberService.addTimeOff(barberId, new BarberTimeOffRequest(DATE, secondDate, "Vacation", null));
 
         assertNull(busySlotsCache.get(BARBER + "-" + DATE));
         assertNull(busySlotsCache.get(AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + DATE));

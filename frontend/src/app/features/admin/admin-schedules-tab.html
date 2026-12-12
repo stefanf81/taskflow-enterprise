@@ -147,9 +147,43 @@
             class="form-control w-full"
           />
         </div>
-        <button appButton class="w-full" [disabled]="isSaving()" (click)="addTimeOff()">
-          {{ isSaving() ? 'Saving…' : 'Save Time-Off' }}
-        </button>
+        @if (currentTimeOffPreview(); as preview) {
+          <div class="space-y-3">
+            <app-alert tone="warning">
+              This time off cancels {{ preview.result.conflictCount }}
+              {{ preview.result.conflictCount === 1 ? 'booking' : 'bookings' }} and queues an email
+              to each customer.
+            </app-alert>
+            <label class="flex items-center gap-2 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                [checked]="confirmCancellation()"
+                [disabled]="isSaving()"
+                (change)="confirmCancellation.set($any($event.target).checked)"
+              />
+              Confirm these cancellations
+            </label>
+            <button
+              type="button"
+              appButton="danger"
+              class="w-full"
+              [disabled]="isSaving() || !confirmCancellation()"
+              (click)="saveConfirmedTimeOff()"
+            >
+              {{ isSaving() ? 'Saving…' : 'Save time off and cancel bookings' }}
+            </button>
+          </div>
+        } @else {
+          <button
+            type="button"
+            appButton
+            class="w-full"
+            [disabled]="isSaving()"
+            (click)="addTimeOff()"
+          >
+            {{ isSaving() ? 'Working…' : 'Save Time-Off' }}
+          </button>
+        }
       </div>
 
       <!-- Existing Time Off -->

@@ -14,5 +14,7 @@ public interface BarberService {
 
     List<BarberTimeOffResponse> getTimeOff(Long barberId);
 
+    SchedulePreviewResponse previewTimeOff(Long barberId, BarberTimeOffRequest request);
+
     BarberTimeOffResponse addTimeOff(Long barberId, BarberTimeOffRequest request);
 }
