@@ -320,5 +320,6 @@ test('workflows never use npm --prefix exec, which keeps the root working direct
     assert.doesNotMatch(content, /npm\s+--prefix\s+\S+\s+exec\b/, name);
   }
   const dast = fs.readFileSync(path.join(workflows, 'dast.yml'), 'utf8');
-  assert.match(dast, /npm --workspace frontend exec -- ng build/);
+  // The release build (ng build plus the booking prefetch hint) runs inside the frontend workspace.
+  assert.match(dast, /npm --workspace frontend run build:release/);
 });
