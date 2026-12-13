@@ -11,6 +11,7 @@ import { NETWORK_ERROR_MESSAGE } from '../../core/api/extract-api-error';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { LookbookSelectionBus } from './lookbook-selection';
 import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
+import { ReviewStore } from '../../core/reviews/review.store';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
 
 /** A bookable (non-Sunday, within 90 days, never today) date for tests that run on the real clock. */
@@ -107,9 +108,6 @@ describe('BookingStore', () => {
     httpMock
       .match((req) => req.url.includes('/api/v1/catalog'))
       .forEach((req) => req.flush(mockServices));
-    httpMock
-      .match((req) => req.url.includes('/api/v1/reviews/public/barber-ratings'))
-      .forEach((req) => req.flush(mockRatings));
     httpMock.match((req) => req.url === '/api/v1/barbers').forEach((req) => req.flush(mockBarbers));
     // The shop's zone is the machine's own, so the wizard's clock is unchanged in these specs.
     httpMock
@@ -154,7 +152,16 @@ describe('BookingStore', () => {
     expect(flash().errorMessage()).toContain('Retired Service');
   });
 
-  it('builds the stylist roster from the public API and joins ratings', () => {
+  it('joins ratings to the already available roster once ratings load', async () => {
+    const ratingsUrl = '/api/v1/reviews/public/barber-ratings';
+    httpMock.expectNone(ratingsUrl);
+    expect(store.stylistProfiles().map((p) => p.reviews)).toEqual(['Loading', 'Loading']);
+
+    TestBed.inject(ReviewStore).ensureLoaded();
+    TestBed.tick();
+    httpMock.expectNone('/api/v1/barbers');
+    httpMock.expectOne(ratingsUrl).flush(mockRatings);
+    await fixture.whenStable();
     const profiles = store.stylistProfiles();
     expect(profiles.map((p) => p.name)).toEqual(['Alex the Barber', 'Sara the Stylist']);
     expect(profiles[0]!.rating).toBe('4.8 ★');
@@ -982,9 +989,6 @@ describe('BookingStore lookbook hand-off', () => {
 
     httpMock.match((r) => r.url.includes('/api/v1/catalog')).forEach((r) => r.flush(services));
     httpMock.match((r) => r.url === '/api/v1/barbers').forEach((r) => r.flush([]));
-    httpMock
-      .match((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'))
-      .forEach((r) => r.flush([]));
     httpMock
       .match((r) => r.url.includes('/public/shop'))
       .forEach((r) =>

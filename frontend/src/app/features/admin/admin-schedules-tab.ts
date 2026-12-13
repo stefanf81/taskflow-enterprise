@@ -1,4 +1,4 @@
-import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
 import { form, required, FormField } from '@angular/forms/signals';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
 import { AppointmentActions } from './appointment-actions';
@@ -63,6 +63,10 @@ export class AdminSchedulesTab {
   protected readonly newBarberName = signal('');
   protected readonly newBarberEmail = signal('');
   protected readonly newBarberPhone = signal('');
+
+  constructor() {
+    this.barberStore.showDetails(inject(DestroyRef));
+  }
 
   async createBarber(): Promise<void> {
     const name = this.newBarberName().trim();

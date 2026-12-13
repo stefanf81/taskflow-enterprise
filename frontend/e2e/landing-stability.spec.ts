@@ -100,6 +100,35 @@ test.describe('Landing page stability', () => {
 
     expect(await animatedAround(hero, { descendants: true })).toEqual([]);
   });
+
+  test('the phone wizard warms the roster and only loads ratings on the stylist step', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const roster = '/api/v1/barbers';
+    const ratings = '/api/v1/reviews/public/barber-ratings';
+    const requests: string[] = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === roster || path === ratings) requests.push(path);
+    });
+
+    const [barbersResponse] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === roster),
+      page.goto('/'),
+    ]);
+    expect(barbersResponse.ok()).toBe(true);
+    const next = page.locator('.wizard-next-btn');
+    await expect(next).toBeEnabled();
+    expect(requests).toEqual([roster]);
+
+    await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === ratings),
+      next.click(),
+    ]);
+    await expect(page.locator('#step-panel-2 app-stylist-card').first()).toBeVisible();
+    expect(requests).toEqual([roster, ratings]);
+  });
 });
 
 test.describe('Signed-in pages', () => {

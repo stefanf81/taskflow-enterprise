@@ -11,16 +11,15 @@ import {
 import {
   type CalendarRange,
   type CalendarView,
-  SLOT_HOLDING_STATUSES,
   datesOf,
   rangeOf,
   shiftDate,
   stepOf,
   weekStart,
 } from '@taskflow/domain/src/calendar';
-import { AppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../types/api';
 
-export { SLOT_HOLDING_STATUSES, datesOf, rangeOf, shiftDate, stepOf, weekStart };
+export { datesOf, rangeOf, shiftDate, stepOf, weekStart };
 export type { CalendarRange, CalendarView };
 
 /** The hours shown when the shop's opening hours say nothing (closed all week, not loaded). */
@@ -45,7 +44,7 @@ export function hourOf(time: string): number {
 export function calendarHours(
   rules: ShopRules,
   dates: readonly string[],
-  appointments: readonly Pick<AppointmentResponse, 'bookingTime'>[],
+  appointments: readonly Pick<CalendarAppointmentResponse, 'bookingTime'>[],
 ): number[] {
   const opening = dates
     .map((date) => hoursOn(rules, isoWeekday(parseLocalDate(date))))
@@ -65,7 +64,7 @@ export function calendarHours(
 }
 
 /** One cell of the grid: the bookings starting in that hour, earliest first. */
-export type CalendarCell = readonly AppointmentResponse[];
+export type CalendarCell = readonly CalendarAppointmentResponse[];
 
 /** A row of the grid: an hour and one cell per column. */
 export interface CalendarRow {
@@ -79,12 +78,12 @@ export interface CalendarRow {
  * among `columnKeys` is left out, so a barber filter is just a shorter key list.
  */
 export function buildGrid(
-  appointments: readonly AppointmentResponse[],
+  appointments: readonly CalendarAppointmentResponse[],
   columnKeys: readonly string[],
-  columnOf: (appointment: AppointmentResponse) => string,
+  columnOf: (appointment: CalendarAppointmentResponse) => string,
   hours: readonly number[],
 ): CalendarRow[] {
-  const slots = new Map<string, AppointmentResponse[]>();
+  const slots = new Map<string, CalendarAppointmentResponse[]>();
   for (const appointment of appointments) {
     const key = `${hourOf(appointment.bookingTime)}|${columnOf(appointment)}`;
     const cell = slots.get(key);

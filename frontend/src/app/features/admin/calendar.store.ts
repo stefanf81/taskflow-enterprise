@@ -11,44 +11,24 @@ import {
 } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import {
-  Observable,
-  asyncScheduler,
-  forkJoin,
-  map,
-  merge,
-  of,
-  switchMap,
-  throttleTime,
-} from 'rxjs';
-import { appointmentDashboardResponseSchema } from '@taskflow/schemas';
+import { Observable, asyncScheduler, map, merge, throttleTime } from 'rxjs';
+import { calendarAppointmentListSchema } from '@taskflow/schemas';
 import { toLocalDateString } from '@taskflow/domain';
 import { AuthState } from '../../core/auth/auth.state';
 import { parseResponse } from '../../core/api/request-validation';
 import { SessionEvents } from '../../core/session-events';
 import { ShopClock } from '../../core/shop-clock';
-import { AppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../types/api';
 import { AdminEventsService } from './admin-events.service';
 import { AppointmentActions } from './appointment-actions';
 import { CalendarRange, CalendarView, rangeOf, shiftDate, stepOf } from './admin-calendar';
 
-/** The server's largest page. A week is rarely more than two. */
-const PAGE_SIZE = 100;
-
-/** The bookings of a range, and whether its pages agree on how many there are. */
-interface RangeAnswer {
-  appointments: AppointmentResponse[];
-  /** False when a booking was added or removed between the pages: some may be missing. */
-  consistent: boolean;
-}
-
 /**
  * The owner's calendar: which day or week is shown, and the bookings in it.
  *
- * It asks the server for just that range (`from`/`to` on `GET /api/v1/appointments`) and, since a
- * busy week can be longer than one page, fetches the remaining pages in parallel. Changing the
- * view, the day or calling {@link refresh} cancels a load still in flight, so a slow answer for a
- * range the owner has already left never overwrites the one they are looking at.
+ * The server returns the whole range in one read (`GET /api/v1/appointments/calendar`). Changing
+ * the view, the day or calling {@link refresh} cancels a load still in flight, so a slow answer
+ * for a range the owner has already left never overwrites the one they are looking at.
  *
  * It lives for the whole app, but the calendar section is mounted only while open: the section
  * calls {@link show} while mounted, and the store follows the event stream and the owner's own
@@ -78,7 +58,7 @@ export class CalendarStore {
   });
   readonly range = computed<CalendarRange>(() => rangeOf(this.view(), this.anchor()));
 
-  readonly appointments = signal<readonly AppointmentResponse[]>([]);
+  readonly appointments = signal<readonly CalendarAppointmentResponse[]>([]);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
   private readonly reloadTick = signal(0);
@@ -104,10 +84,8 @@ export class CalendarStore {
         this.loadError.set(null);
       });
       const subscription = this.fetchRange(from, to).subscribe({
-        next: ({ appointments, consistent }) => {
+        next: (appointments) => {
           this.appointments.set(appointments);
-          // A booking came or went between the pages, so one may have slipped past: load again.
-          if (!consistent) this.refreshPending = true;
           this.settle();
         },
         // The rows already shown stay: a failed refresh is not an empty day.
@@ -199,7 +177,7 @@ export class CalendarStore {
   /**
    * Reloads for a change made elsewhere (the event stream): at once when nothing is loading,
    * otherwise once the running load has settled. Restarting it on every event, as `refresh()`
-   * does, kept a multi-page week from ever finishing while a burst of events arrived (a bulk
+   * does, can keep a busy week from ever finishing while a burst of events arrives (a bulk
    * approve, time off cancelling many bookings). Any number of calls during one load cost one
    * extra load, like `AppointmentStore.refreshWhenIdle()`.
    */
@@ -239,48 +217,11 @@ export class CalendarStore {
     this.anchor.update((date) => shiftDate(date, direction * stepOf(this.view())));
   }
 
-  /**
-   * The pages are offsets into a list that can change while they load: a booking added or removed
-   * meanwhile shifts the later pages, so one booking can come twice (kept once here) or not at all
-   * (the pages then disagree on the total, see {@link RangeAnswer.consistent}).
-   */
-  private fetchRange(from: string, to: string): Observable<RangeAnswer> {
-    const page = (index: number) =>
-      this.http
-        .get<unknown>('/api/v1/appointments', {
-          params: new HttpParams()
-            .set('from', from)
-            .set('to', to)
-            .set('page', index)
-            .set('size', PAGE_SIZE),
-        })
-        .pipe(
-          map((raw) =>
-            parseResponse(appointmentDashboardResponseSchema, raw, 'GET /api/v1/appointments'),
-          ),
-        );
-    return page(0).pipe(
-      switchMap((first) => {
-        const more = Array.from({ length: Math.max(first.page.page.totalPages - 1, 0) }, (_, i) =>
-          page(i + 1),
-        );
-        return (more.length === 0 ? of([]) : forkJoin(more)).pipe(
-          map((rest) => {
-            const pages = [first, ...rest];
-            const byId = new Map<number, AppointmentResponse>();
-            for (const response of pages) {
-              for (const appointment of response.page.content) {
-                if (!byId.has(appointment.id)) byId.set(appointment.id, appointment);
-              }
-            }
-            const total = first.page.page.totalElements;
-            return {
-              appointments: [...byId.values()],
-              consistent: rest.every((response) => response.page.page.totalElements === total),
-            };
-          }),
-        );
-      }),
-    );
+  private fetchRange(from: string, to: string): Observable<CalendarAppointmentResponse[]> {
+    const url = '/api/v1/appointments/calendar';
+    const params = new HttpParams().set('from', from).set('to', to);
+    return this.http
+      .get<unknown>(url, { params })
+      .pipe(map((raw) => parseResponse(calendarAppointmentListSchema, raw, `GET ${url}`)));
   }
 }

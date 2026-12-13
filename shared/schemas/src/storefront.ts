@@ -15,7 +15,7 @@ import {
   trim,
   type infer as zInfer,
 } from "zod/mini";
-import { omittedAsEmptyString } from "./catalog";
+import { omittedAsEmptyString } from "./formats";
 
 // Retail products and the landing pages' promo strip. A module of their own on purpose: zod/mini
 // schemas are top-level calls a bundler cannot prove pure, so every schema in a module the web

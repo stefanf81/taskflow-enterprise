@@ -109,7 +109,7 @@
            Hydrated on viewport, not on interaction: the cards show live data (hours, ratings),
            which a dehydrated block would never update. Below the wizard, so it hydrates when
            scrolled to. -->
-        @defer (on idle; hydrate on viewport) {
+        @defer (on viewport; hydrate on viewport) {
           <app-shop-details />
         } @placeholder {
           <!-- Only shown on client-side navigation to `/`: the prerendered page renders the cards. -->

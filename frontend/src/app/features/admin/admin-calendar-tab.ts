@@ -22,12 +22,11 @@ import { xIcon } from '../../core/ui/icons/x';
 import { chevronLeftIcon } from '../../core/ui/icons/chevron-left';
 import { chevronRightIcon } from '../../core/ui/icons/chevron-right';
 import { SegmentedControl, SegmentOption } from '../../core/ui/segmented-control';
-import { AppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../types/api';
 import { AppointmentActions } from './appointment-actions';
 import {
   CalendarRow,
   CalendarView,
-  SLOT_HOLDING_STATUSES,
   buildGrid,
   calendarHours,
   datesOf,
@@ -86,23 +85,16 @@ export class AdminCalendarTab {
   protected readonly barberFilter = signal(ALL_BARBERS);
 
   private readonly today = computed(() => toLocalDateString(this.shopClock.now()));
-  /** Bookings that hold a slot: the only ones drawn, and the only ones that add a barber. */
-  private readonly slotHolding = computed<readonly AppointmentResponse[]>(() =>
-    this.store
-      .appointments()
-      .filter((appointment) => SLOT_HOLDING_STATUSES.includes(appointment.status)),
-  );
-
   /**
    * The roster, plus any barber that only appears in a booking that holds a slot (left the shop
    * since). A denied or cancelled booking is not drawn, so it adds no column and no filter entry.
    */
   protected readonly barberNames = computed(() => {
-    const names = this.barberStore.barbers().map((barber) => barber.name);
-    for (const appointment of this.slotHolding()) {
-      if (!names.includes(appointment.barberName)) names.push(appointment.barberName);
+    const names = new Set(this.barberStore.barbers().map((barber) => barber.name));
+    for (const appointment of this.store.appointments()) {
+      names.add(appointment.barberName);
     }
-    return names.sort((a, b) => a.localeCompare(b));
+    return [...names].sort((a, b) => a.localeCompare(b));
   });
 
   /** The week view's barber filter, or all barbers once the chosen one is no longer listed. */
@@ -112,11 +104,12 @@ export class AdminCalendarTab {
   });
 
   /** Bookings that hold a slot, in the barber filter (week view). */
-  private readonly shown = computed<readonly AppointmentResponse[]>(() => {
+  private readonly shown = computed(() => {
     const filter = this.view() === 'week' ? this.activeBarber() : ALL_BARBERS;
-    return this.slotHolding().filter(
-      (appointment) => filter === ALL_BARBERS || appointment.barberName === filter,
-    );
+    const appointments = this.store.appointments();
+    return filter === ALL_BARBERS
+      ? appointments
+      : appointments.filter((appointment) => appointment.barberName === filter);
   });
 
   /** The booking whose details are open (by id, so it follows the booking through a reload). */
@@ -224,7 +217,7 @@ export class AdminCalendarTab {
     target?.focus();
   }
 
-  protected select(appointment: AppointmentResponse, event: Event): void {
+  protected select(appointment: CalendarAppointmentResponse, event: Event): void {
     const opening = this.selectedId() !== appointment.id;
     this.selectedId.set(opening ? appointment.id : null);
     if (!opening) return;
@@ -248,7 +241,7 @@ export class AdminCalendarTab {
     this.actions.deny(id);
   }
 
-  protected cancel(appointment: AppointmentResponse): void {
+  protected cancel(appointment: CalendarAppointmentResponse): void {
     this.actions.cancel(appointment);
   }
 

@@ -4,6 +4,7 @@ import { StylistCard } from '../stylist-card/stylist-card';
 import { shuffleIcon } from '../../../core/ui/icons/shuffle';
 import { Icon } from '../../../core/ui/icon';
 import { Button } from '../../../core/ui/button';
+import { ReviewStore } from '../../../core/reviews/review.store';
 
 /** Wizard step 2: a stylist from the public roster, or "No Preference". */
 @Component({
@@ -18,4 +19,8 @@ export class StylistStep {
     shuffle: shuffleIcon,
   };
   protected readonly store = inject(BookingStore);
+
+  constructor() {
+    inject(ReviewStore).ensureLoaded();
+  }
 }

@@ -30,6 +30,7 @@ describe('prerendering (server platform)', () => {
     const catalog = TestBed.inject(ServiceCatalogStore);
     const barbers = TestBed.inject(PublicBarberStore);
     const reviews = TestBed.inject(ReviewStore);
+    reviews.ensureLoaded();
     TestBed.tick();
 
     http.expectNone(() => true);

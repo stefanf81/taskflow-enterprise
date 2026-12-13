@@ -146,9 +146,25 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     await expect(stylist).toHaveAttribute('aria-pressed', 'true');
     await page.click('.wizard-footer-controls .btn-submit');
 
-    // Step 3: Pick Date & Time
+    // Step 3: Pick Date & Time. A retained local database can have a full day or time off.
     await page.locator('.form-group .slot-picker-btn').first().click();
-    await page.locator('.time-slots-grid .slot-picker-btn').first().click();
+    const firstFreeTime = page.locator('.time-slots-grid .slot-picker-btn').first();
+    const nextDay = page.getByRole('button', { name: 'Check the next day' });
+    for (let daysChecked = 1; daysChecked < 7; daysChecked++) {
+      await expect(firstFreeTime.or(nextDay)).toBeVisible();
+      if (await firstFreeTime.isVisible()) break;
+      await Promise.all([
+        page.waitForResponse((response) =>
+          new URL(response.url()).pathname.endsWith('/public/busy-slots'),
+        ),
+        nextDay.click(),
+      ]);
+    }
+    await expect(
+      firstFreeTime,
+      'Alex has no free appointment in the first seven days',
+    ).toBeVisible();
+    await firstFreeTime.click();
     await page.click('.wizard-footer-controls .btn-submit');
 
     // Step 4: Contact Info & Confirm

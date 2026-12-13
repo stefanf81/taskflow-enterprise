@@ -17,8 +17,7 @@ import {
   trim,
   type infer as zInfer,
 } from "zod/mini";
-import { omittedAsEmptyString } from "./catalog";
-import { dateSchema, timeSchema } from "./formats";
+import { dateSchema, omittedAsEmptyString, timeSchema } from "./formats";
 
 export const appointmentCreateSchema = object({
   customerName: string().check(

@@ -32,11 +32,6 @@ describe('ReviewStore', () => {
     httpMock = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
 
-    // Flush the initial auto-triggered httpResource request.
-    httpMock
-      .match((req) => req.url.includes('/api/v1/reviews/public/barber-ratings'))
-      .forEach((req) => req.flush([]));
-    fixture.detectChanges();
     await fixture.whenStable();
   });
 
@@ -44,13 +39,17 @@ describe('ReviewStore', () => {
     httpMock.verify();
   });
 
-  it('should initialize with empty ratings', () => {
+  it('stays idle until a reader asks for ratings', () => {
+    store.refreshRatings();
+    fixture.detectChanges();
+    httpMock.expectNone('/api/v1/reviews/public/barber-ratings');
     expect(store.ratings()).toEqual([]);
     expect(store.errorMessage()).toBeNull();
   });
 
-  it('should load ratings via loadRatings', async () => {
-    store.loadRatings();
+  it('shares one load between consumers', async () => {
+    store.ensureLoaded();
+    store.ensureLoaded();
     fixture.detectChanges();
 
     const req = httpMock.expectOne((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'));
@@ -63,10 +62,13 @@ describe('ReviewStore', () => {
     expect(store.ratings().length).toBe(2);
     expect(store.ratings()[0]!.barberName).toBe('Alex the Barber');
     expect(store.ratings()[0]!.averageRating).toBe(4.8);
+    store.ensureLoaded();
+    fixture.detectChanges();
+    httpMock.expectNone('/api/v1/reviews/public/barber-ratings');
   });
 
   it('should surface error on HTTP failure', async () => {
-    store.loadRatings();
+    store.ensureLoaded();
     fixture.detectChanges();
 
     const req = httpMock.expectOne((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'));
@@ -81,9 +83,9 @@ describe('ReviewStore', () => {
     expect(store.ratings()).toEqual([]);
   });
 
-  it('should reload ratings on repeated calls', async () => {
+  it('refreshes previously requested ratings after a review', async () => {
     // First load
-    store.loadRatings();
+    store.ensureLoaded();
     fixture.detectChanges();
     httpMock
       .expectOne((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'))
@@ -93,7 +95,7 @@ describe('ReviewStore', () => {
     expect(store.ratings().length).toBe(2);
 
     // Second load
-    store.loadRatings();
+    store.refreshRatings();
     fixture.detectChanges();
     const req = httpMock.expectOne((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'));
     req.flush([mockRatings[0]]);
@@ -104,11 +106,15 @@ describe('ReviewStore', () => {
   });
 
   it('reports hasLoaded and a shop summary once the ratings have answered', async () => {
-    // beforeEach answered with an empty list: loaded, but nobody reviewed yet.
+    expect(store.hasLoaded()).toBe(false);
+    store.ensureLoaded();
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/reviews/public/barber-ratings').flush([]);
+    await fixture.whenStable();
     expect(store.hasLoaded()).toBe(true);
     expect(store.shopSummary()).toBeNull();
 
-    store.loadRatings();
+    store.refreshRatings();
     fixture.detectChanges();
     httpMock
       .expectOne((r) => r.url.includes('/api/v1/reviews/public/barber-ratings'))

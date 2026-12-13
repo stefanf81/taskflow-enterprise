@@ -10,7 +10,13 @@
       {{ title() }}
     </h2>
     <p class="text-xs text-zinc-500 m-0 mt-1 flex flex-wrap items-center gap-x-3">
-      <span>{{ bookingCount() }} {{ bookingCount() === 1 ? 'booking' : 'bookings' }}</span>
+      <span>
+        @if (isLoading()) {
+          Loading bookings…
+        } @else {
+          {{ bookingCount() }} {{ bookingCount() === 1 ? 'booking' : 'bookings' }}
+        }
+      </span>
       <span class="flex items-center gap-1.5"
         ><span class="size-2 rounded-full bg-amber-400" aria-hidden="true"></span>Pending</span
       >
@@ -162,11 +168,7 @@
     }
 
     <!-- aria-busy while a range loads: the rows already shown stay until the new ones arrive -->
-    <div
-      class="overflow-x-auto rounded-xl border border-white/10"
-      [attr.aria-busy]="isLoading()"
-      [class.opacity-60]="isLoading()"
-    >
+    <div class="overflow-x-auto rounded-xl border border-white/10" [attr.aria-busy]="isLoading()">
       <table class="w-full border-collapse text-left">
         <caption class="sr-only">
           Bookings for

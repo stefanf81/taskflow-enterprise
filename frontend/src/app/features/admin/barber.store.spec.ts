@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -10,6 +10,10 @@ import { AuthState } from '../../core/auth/auth.state';
 @Component({ template: '' })
 class TestHost {
   readonly store = inject(BarberStore);
+
+  constructor() {
+    this.store.showDetails(inject(DestroyRef));
+  }
 }
 
 describe('BarberStore', () => {

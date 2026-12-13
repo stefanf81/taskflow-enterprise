@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { DestroyRef } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
 import { AppointmentActions } from './appointment-actions';
@@ -40,6 +41,7 @@ describe('AdminWeeklySchedule', () => {
     store = TestBed.inject(BarberStore);
     store.selectedBarberId.set(1);
     fixture = TestBed.createComponent(AdminWeeklySchedule);
+    store.showDetails(fixture.componentRef.injector.get(DestroyRef));
     fixture.detectChanges();
 
     httpMock

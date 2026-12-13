@@ -496,7 +496,7 @@ export class PostBookingActionsComponent {
         next: () => {
           this.isReviewing.set(false);
           this.flash.showSuccess('Thank you for your review! We appreciate your feedback.');
-          this.reviewStore.loadRatings();
+          this.reviewStore.refreshRatings();
           this.reviewForm().reset({ publicId: '', email: '', rating: 5, comment: '' });
         },
         error: (err) => {

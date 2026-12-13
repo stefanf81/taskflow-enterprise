@@ -123,4 +123,8 @@ export class ShopDetails {
   protected readonly ratingSummary = this.reviewStore.shopSummary;
   protected readonly ratingsLoaded = this.reviewStore.hasLoaded;
   protected readonly ratingsError = this.reviewStore.errorMessage;
+
+  constructor() {
+    this.reviewStore.ensureLoaded();
+  }
 }

@@ -22,11 +22,6 @@ describe('PostBookingActionsComponent', () => {
     httpMock = TestBed.inject(HttpTestingController);
     flash = TestBed.inject(FlashMessages);
     fixture.detectChanges();
-
-    // ReviewStore's ratings resource fires eagerly; drain it.
-    httpMock
-      .match((req) => req.url.includes('/api/v1/reviews/public/barber-ratings'))
-      .forEach((req) => req.flush([]));
   });
 
   afterEach(() => httpMock.verify());
@@ -285,9 +280,7 @@ describe('PostBookingActionsComponent', () => {
     httpMock.expectOne('/api/v1/reviews/public/r-id').flush(null);
     fixture.detectChanges();
     expect(button('Submit Review').disabled).toBe(false);
-    // A successful review reloads the public ratings.
-    httpMock
-      .match((req) => req.url.includes('/api/v1/reviews/public/barber-ratings'))
-      .forEach((req) => req.flush([]));
+    // Neither ratings view has requested the list, so there's nothing to refresh yet.
+    httpMock.expectNone('/api/v1/reviews/public/barber-ratings');
   });
 });

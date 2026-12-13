@@ -1,6 +1,5 @@
 import { array, gte, lte, minLength, number, object, string, type infer as zInfer } from "zod/mini";
-import { omittedAsEmptyString } from "./catalog";
-import { timeSchema } from "./formats";
+import { omittedAsEmptyString, timeSchema } from "./formats";
 
 /** One weekday's hours in the shop info: ISO weekday (1 = Monday) and HH:mm opening/closing times. */
 export const openingHoursSchema = object({

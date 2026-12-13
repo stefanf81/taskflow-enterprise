@@ -7,7 +7,7 @@ import {
 } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthState } from '../../core/auth/auth.state';
-import { AppointmentDashboardResponse, AppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../types/api';
 import { AdminCalendarTab } from './admin-calendar-tab';
 import { CalendarStore } from './calendar.store';
 
@@ -16,10 +16,9 @@ const item = (
   barberName: string,
   bookingDate: string,
   bookingTime: string,
-  status = 'PENDING',
-): AppointmentResponse => ({
+  status: CalendarAppointmentResponse['status'] = 'PENDING',
+): CalendarAppointmentResponse => ({
   id,
-  publicId: `p${id}`,
   customerName: `Customer ${id}`,
   customerEmail: 'c@example.com',
   customerPhone: '1',
@@ -28,21 +27,6 @@ const item = (
   bookingTime,
   serviceType: 'Classic Haircut',
   status,
-  createdAt: '',
-  updatedAt: '',
-});
-
-const dashboard = (content: AppointmentResponse[]): AppointmentDashboardResponse => ({
-  page: { content, page: { number: 0, size: 100, totalElements: content.length, totalPages: 1 } },
-  stats: {
-    total: 0,
-    pending: 0,
-    approved: 0,
-    denied: 0,
-    overdue: 0,
-    progress: 0,
-    approvedRevenue: 0,
-  },
 });
 
 const BARBERS = [
@@ -69,15 +53,17 @@ describe('AdminCalendarTab', () => {
    * Answers whatever is asked: the barber roster, the calendar range, and (as a failure, so the
    * shop's default opening hours apply) the shop info.
    */
-  const answer = async (bookings: AppointmentResponse[]) => {
+  const answer = async (bookings: CalendarAppointmentResponse[]) => {
     // Flushing can start more requests (a resource that reacts to an answer): go until quiet.
     for (let round = 0; round < 5; round++) {
       TestBed.tick();
       const pending = http.match(() => true);
       if (pending.length === 0) break;
       pending.forEach((r: TestRequest) => {
-        if (r.request.url.includes('/barbers')) r.flush(BARBERS);
-        else if (r.request.url === '/api/v1/appointments') r.flush(dashboard(bookings));
+        if (r.request.url === '/api/v1/barbers/admin') r.flush(BARBERS);
+        else if (r.request.url.startsWith('/api/v1/barbers/')) {
+          throw new Error(`Unexpected barber details request: ${r.request.url}`);
+        } else if (r.request.url === '/api/v1/appointments/calendar') r.flush(bookings);
         else r.flush(null, { status: 500, statusText: 'Server Error' });
       });
     }
@@ -106,8 +92,6 @@ describe('AdminCalendarTab', () => {
     await answer([
       item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED'),
       item(2, 'Sara', '2026-11-24', '10:30'),
-      item(3, 'Alex', '2026-11-24', '10:00', 'DENIED'),
-      item(4, 'Alex', '2026-11-24', '11:00', 'CANCELLED'),
     ]);
   });
 
@@ -141,7 +125,7 @@ describe('AdminCalendarTab', () => {
       ),
     );
     expect(cells[0]).toEqual([1, 0]); // 9 AM: Alex
-    expect(cells[1]).toEqual([0, 1]); // 10 AM: Sara (10:30), the denied one is gone
+    expect(cells[1]).toEqual([0, 1]); // 10 AM: Sara (10:30)
     expect(el().textContent).toContain('2 bookings');
   });
 
@@ -227,11 +211,12 @@ describe('AdminCalendarTab', () => {
     store.refresh();
     await answer([
       item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED'),
-      item(5, 'Jordan', '2026-11-24', '13:00', 'CANCELLED'),
       item(6, 'Kim', '2026-11-24', '14:00'),
     ]);
-    // Jordan left the shop and their only booking is cancelled: no empty column.
     expect(headers()).toEqual(['Alex', 'Kim', 'Sara']);
+    store.refresh();
+    await answer([item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED')]);
+    expect(headers()).toEqual(['Alex', 'Sara']);
   });
 
   it('shows every barber again when the filtered one is no longer listed', async () => {
@@ -253,10 +238,7 @@ describe('AdminCalendarTab', () => {
 
     // Kim's booking was cancelled: Kim (not on the roster) leaves the list, the filter with it.
     store.refresh();
-    await answer([
-      item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED'),
-      item(6, 'Kim', '2026-11-26', '14:00', 'CANCELLED'),
-    ]);
+    await answer([item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED')]);
     expect(Array.from(select.options).map((o) => o.textContent?.trim())).not.toContain('Kim');
     expect(select.value).toBe('');
     // All barbers again, so each booking names its barber.
@@ -267,7 +249,7 @@ describe('AdminCalendarTab', () => {
     store.refresh();
     TestBed.tick();
     http
-      .match((r) => r.url === '/api/v1/appointments')
+      .match((r) => r.url === '/api/v1/appointments/calendar')
       .forEach((r) => r.flush(null, { status: 500, statusText: 'Server Error' }));
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
@@ -329,7 +311,12 @@ describe('AdminCalendarTab', () => {
         (r) => r.url.endsWith('/api/v1/appointments/2') && r.method === 'PUT',
       );
       expect(put.request.body).toEqual({ status: 'APPROVED' });
-      put.flush({ ...item(2, 'Sara', '2026-11-24', '10:30', 'APPROVED') });
+      put.flush({
+        ...item(2, 'Sara', '2026-11-24', '10:30', 'APPROVED'),
+        publicId: 'p2',
+        createdAt: '',
+        updatedAt: '',
+      });
       await new Promise((resolve) => setTimeout(resolve));
       fixture.detectChanges();
 

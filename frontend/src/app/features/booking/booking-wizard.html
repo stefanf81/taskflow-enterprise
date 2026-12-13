@@ -127,11 +127,10 @@
   </aside>
 </div>
 
-<!-- Squire-Style Interactive Booking Confirmation Receipt Modal (lazy chunk — P1).
-     @defer (when ...) renders it the first time a booking completes (the chunk is prefetched once
-     the browser is idle); the inner @if still controls show/hide so closing the modal removes it
-     from the DOM. @error is the fallback when that chunk cannot be loaded. -->
-@defer (when store.showReceiptModal(); prefetch on idle) {
+<!-- Fetch the receipt while the visitor fills in their contact details. It renders after the
+     booking completes; the inner @if still lets them close it. @error keeps the booking code
+     available if the chunk fails to load. -->
+@defer (when store.showReceiptModal(); prefetch when store.activeStep() === 4) {
   @if (store.showReceiptModal()) {
     <app-receipt-modal
       [appointment]="store.lastBookedAppointment()"

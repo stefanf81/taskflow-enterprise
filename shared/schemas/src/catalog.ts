@@ -7,21 +7,18 @@ import {
   maximum,
   minLength,
   multipleOf,
-  nullish,
   number,
   object,
   optional,
-  pipe,
   positive,
   string,
-  transform,
   trim,
   union,
   type infer as zInfer,
 } from "zod/mini";
+import { omittedAsEmptyString } from "./formats";
 
-/** A string field the backend omits when null/empty (NON_NULL Jackson inclusion), read as "". */
-export const omittedAsEmptyString = () => pipe(nullish(string()), transform((value) => value ?? ""));
+export { omittedAsEmptyString } from "./formats";
 
 export const serviceItemSchema = object({
   name: string().check(trim(), minLength(1, "Service name is required"), maxLength(100, "Service name must not exceed 100 characters")),

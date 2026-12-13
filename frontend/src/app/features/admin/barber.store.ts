@@ -48,11 +48,16 @@ export class BarberStore {
   /** Error-safe: an empty roster (never a throw) while loading or after a failed load. */
   readonly barbers = safeResourceValue<Barber[]>(this.barbersResource, []);
   readonly selectedBarberId = signal<number | null>(null);
+  private readonly detailsShown = signal(false);
 
   private readonly timeOffRefreshTick = signal(0);
   private readonly timeOffsResource = httpResource<BarberTimeOff[]>(
     () => {
-      if (!this.authState.isLoggedIn() || this.authState.role() !== 'ROLE_ADMIN') {
+      if (
+        !this.detailsShown() ||
+        !this.authState.isLoggedIn() ||
+        this.authState.role() !== 'ROLE_ADMIN'
+      ) {
         return undefined;
       }
       const id = this.selectedBarberId();
@@ -71,7 +76,11 @@ export class BarberStore {
   private readonly scheduleRefreshTick = signal(0);
   private readonly scheduleResource = httpResource<BarberScheduleResponse | null>(
     () => {
-      if (!this.authState.isLoggedIn() || this.authState.role() !== 'ROLE_ADMIN') {
+      if (
+        !this.detailsShown() ||
+        !this.authState.isLoggedIn() ||
+        this.authState.role() !== 'ROLE_ADMIN'
+      ) {
         return undefined;
       }
       const id = this.selectedBarberId();
@@ -127,11 +136,18 @@ export class BarberStore {
         this.isSaving.set(false);
       });
     effect(() => {
+      if (!this.detailsShown()) return;
       const first = this.barbers()[0];
       if (first && !this.selectedBarberId()) {
         this.selectedBarberId.set(first.id);
       }
     });
+  }
+
+  /** The calendar needs only the roster; load barber details while Schedules is mounted. */
+  showDetails(owner: DestroyRef): void {
+    this.detailsShown.set(true);
+    owner.onDestroy(() => this.detailsShown.set(false));
   }
 
   loadBarbers(): void {

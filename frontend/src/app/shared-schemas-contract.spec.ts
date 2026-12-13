@@ -24,6 +24,7 @@ const VALIDATOR_FOR_CONTRACT: Record<keyof typeof contracts, keyof typeof valida
   barberResponseContract: 'barberResponseSchema',
   barberScheduleResponseContract: 'barberScheduleResponseSchema',
   barberTimeOffResponseContract: 'barberTimeOffResponseSchema',
+  calendarAppointmentResponseContract: 'calendarAppointmentResponseSchema',
   calendarExportResponseContract: 'calendarExportResponseSchema',
   loginResponseContract: 'loginResponseSchema',
   mobileLoginResponseContract: 'mobileLoginResponseSchema',
@@ -47,7 +48,18 @@ const pairs = Object.entries(VALIDATOR_FOR_CONTRACT) as [
 
 type FieldSchema = ObjectSchema['shape'][string];
 // Include valid examples for constrained response scalars (role, token type, token and HH:mm).
-const probes = ['ROLE_ADMIN', 'Bearer', 'r'.repeat(43), '09:00', 'text', 1, true, [], {}];
+const probes = [
+  'ROLE_ADMIN',
+  'PENDING',
+  'Bearer',
+  'r'.repeat(43),
+  '09:00',
+  'text',
+  1,
+  true,
+  [],
+  {},
+];
 const acceptedKinds = (schema: FieldSchema) =>
   new Set(
     probes

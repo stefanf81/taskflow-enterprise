@@ -1,9 +1,8 @@
-import { refine, regex, string } from "zod/mini";
+import { nullish, pipe, refine, regex, string, transform } from "zod/mini";
 
 /*
- * Date and time formats shared by the appointment and shop schemas. Internal: not re-exported from
- * the package index. A module of their own so the shop schemas, which the web landing page needs at
- * boot, do not pull the appointment schemas into its initial bundle (BENCHMARKS.md §76).
+ * Shared field formats. Keep these separate so the shop schemas, which the web landing page needs
+ * at boot, do not pull in appointment or catalog schemas.
  */
 
 function isValidCalendarDate(dateStr: string): boolean {
@@ -25,3 +24,6 @@ export const dateSchema = string().check(
 export const timeSchema = string().check(
   regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Booking time must be in 24h HH:mm format"),
 );
+
+/** A string field the backend omits when null/empty (NON_NULL Jackson inclusion), read as "". */
+export const omittedAsEmptyString = () => pipe(nullish(string()), transform((value) => value ?? ""));
