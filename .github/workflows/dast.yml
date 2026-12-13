@@ -253,6 +253,13 @@ jobs:
           # ("http://localhost:8080") never matches, and the scan then runs unauthenticated
           # without any error; the report step below checks that it did not.
           ZAP_AUTH_HEADER_SITE: localhost
+          # ZAP's proxy/API port. Without -P, zap-*-scan.py picks a free port from the
+          # ephemeral range and ZAP binds it seconds later (after the add-on updates). With
+          # --network host, an outbound connection from the backend, the services or those
+          # downloads can take it meanwhile: ZAP exits with "Address already in use" and the
+          # script waits -T minutes for it (run 49117586608). A fixed port below the Linux
+          # ephemeral range (32768-60999) is never handed out to an outbound connection.
+          ZAP_PORT: "8090"
         run: |
           set -euo pipefail
 
@@ -273,6 +280,7 @@ jobs:
               -f openapi \
               -O http://localhost:8080 \
               -c .zap/api-rules.tsv \
+              -P "$ZAP_PORT" \
               -J zap-api-report.json \
               -w zap-api-report.md \
               -r zap-api-report.html \
@@ -456,6 +464,9 @@ jobs:
 
       - name: Run OWASP ZAP frontend scan as a guest
         id: zap
+        env:
+          # Fixed, outside the ephemeral range; see dast-api.
+          ZAP_PORT: "8090"
         run: |
           set -euo pipefail
 
@@ -477,6 +488,7 @@ jobs:
             zap-full-scan.py \
               -t http://localhost:4200 \
               -c .zap/web-rules.tsv \
+              -P "$ZAP_PORT" \
               -J zap-web-report.json \
               -w zap-web-report.md \
               -r zap-web-report.html \
