@@ -59,7 +59,8 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§26. Angular Per-Chunk Bundle Budget](#-26-angular-per-chunk-bundle-budget)
   - [§28. Angular Client-Side Browser Benchmarks (Puppeteer)](#-28-angular-client-side-browser-benchmarks-puppeteer)
   - [§45. Mobile QueryClient & API Timeout Tuning (P1-4)](#-45-mobile-queryclient--api-timeout-tuning-p1-4)
-  - [§49. Tightened Core Web Vitals Budgets & Lookbook Performance (P2)](#-49-tightened-core-web-vitals-budgets--lookbook-performance-p2)
+   - [§49. Tightened Core Web Vitals Budgets & Lookbook Performance (P2)](#-49-tightened-core-web-vitals-budgets--lookbook-performance-p2)
+   - [§91. Less Work on a Cold Mobile Landing](#-91-less-work-on-a-cold-mobile-landing-2026-12-13)
 - **🐳 Containers, Observability & CI/CD**
   - [§7. Observability Overhead (OTel Sampling)](#-7-observability-overhead)
   - [§8. Logging Architecture (AsyncAppender)](#-8-logging-architecture)
@@ -3531,3 +3532,37 @@ The first version gave `AdminDashboard` the sheet as its component style (`ViewE
 **Cost:** one more index entry per APPROVED row. Bookings are created PENDING, so it is written on approval. Inserting 20,000 APPROVED rows in one transaction took 5.1–5.6 s with it and 4.3–4.9 s without (the table already maintains 14 indexes and the overlap constraint), about 0.04 ms a row.
 
 **Limits:** 7× fewer pages matters most when the table is not in memory; with everything cached the gain is ~25%. Index-only scans depend on the visibility map, so a table autovacuum has not caught up with fetches some heap pages again. Totals still grow with history; per-day counters would end that but need a write path of their own.
+
+## ⚡ 91. Less Work on a Cold Mobile Landing (2026-12-13)
+
+**Method:** production frontend served by the local Compose stack. Eight fresh Chromium contexts per build, at 390 × 844, 4× CPU slowdown, 150 ms latency and 1.6 Mbit/s download. Count completed traffic in the first four seconds without interaction. The wizard is ready when its Next button is enabled; then measure from clicking Next to the first visible named stylist. Four runs per build go straight to Next; the other four select a treatment before continuing.
+
+| | Before | After |
+| :--- | ---: | ---: |
+| API requests before interaction | 4 | 3 |
+| Total bytes transferred in the first four seconds | 272.7 kB | 270.2 kB |
+| Initial JS + CSS, raw | 445.9 kB | 444.8 kB |
+| Median LCP | 475 ms | 491 ms |
+| Median wizard ready | 2,631 ms | 2,702 ms |
+| Median Next to named stylist, direct | 41 ms | 43 ms |
+
+Ratings now load once when the stylist step or the shop cards open. The receipt prefetch moves from idle to the contact step, while the visitor fills in details. Moving the omitted-string helper out of `catalog.ts` also keeps catalog validators out of `main.js`; published schema exports are unchanged.
+
+**Alternating rerun:** eight fresh contexts per build with the same mobile settings and backend, reversing the build order after each pair. The wizard-ready median was 2,649.5 → 2,668.5 ms, with a median paired difference of +22 ms; the initial +71 ms difference did not reproduce at that magnitude. Median LCP was 491.5 → 469.5 ms, direct Next-to-stylist was 42.5 → 45 ms, and first-four-second transfer was again 272,698 → 270,183 bytes.
+
+**Rejected:** deferring the roster too saved a second API request, but the median direct Next-to-stylist time rose to 295 ms. The roster therefore still loads with the wizard.
+
+## 📅 92. One Read for the Owner Calendar (2026-12-13)
+
+**Method:** production frontend and backend configuration in an isolated local Compose stack, with the same 150,434-row synthetic appointments table before and after. The typical week (October 5–11) has 42 visible bookings out of 78; the busy week (October 12–18) has 196 out of 356. For each build, four fresh Chromium contexts per week switched to the target week from an already-open calendar (75 ms latency, 10 Mbit/s down, 5 Mbit/s up). Ready time runs from the date change to the expected number of booking chips in the grid. The bytes are browser Resource Timing totals for appointment reads only. SQL is appointment SELECT execution time from `pg_stat_statements` over ten warm range loads per week, excluding network, authentication and JSON serialization.
+
+| Per range load | Typical before | Typical after | Busy before | Busy after |
+| :--- | ---: | ---: | ---: | ---: |
+| Calendar API requests | 1 | 1 | 4 | 1 |
+| Decoded JSON bytes | 30,372 | 10,697 | 138,502 | 49,915 |
+| Transferred bytes, including headers | 3,232 | 830 | 14,091 | 2,202 |
+| Appointment SQL statements | 1 | 1 | 7 | 1 |
+| Mean appointment SQL execution | 0.065 ms | 0.031 ms | 0.406 ms | 0.086 ms |
+| Median calendar ready | 88 ms | 107 ms | 193.5 ms | 108 ms |
+
+The web calendar now uses the admin-only `GET /api/v1/appointments/calendar` for an inclusive range of one to seven days. It selects only pending and approved bookings, with the fields the grid and booking panel use. Both builds rendered the same booking counts. The busy week transferred 84% fewer bytes and was ready 85.5 ms sooner at the median; the typical week also transferred less but had a 19 ms higher median in this four-run sample. The database time was below half a millisecond throughout; removing the serial page-discovery round trip is the main reason to keep the endpoint. The existing paginated appointments endpoint and its contract remain available to mobile and the admin list.
