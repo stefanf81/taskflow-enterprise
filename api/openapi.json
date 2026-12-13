@@ -341,6 +341,55 @@
         ],
         "type": "object"
       },
+      "CalendarAppointmentResponse": {
+        "properties": {
+          "barberName": {
+            "type": "string"
+          },
+          "bookingDate": {
+            "format": "date",
+            "type": "string"
+          },
+          "bookingTime": {
+            "type": "string"
+          },
+          "customerEmail": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "serviceType": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "barberName",
+          "bookingDate",
+          "bookingTime",
+          "customerEmail",
+          "customerName",
+          "customerPhone",
+          "id",
+          "serviceType",
+          "status"
+        ],
+        "type": "object"
+      },
       "CalendarExportRequest": {
         "properties": {
           "email": {
@@ -1411,6 +1460,63 @@
           }
         },
         "summary": "Approve or Deny an appointment status (Owner Admin Access)",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/calendar": {
+      "get": {
+        "description": "Returns pending and approved bookings for an inclusive range of up to seven days.",
+        "operationId": "getCalendarAppointments",
+        "parameters": [
+          {
+            "description": "First calendar date (YYYY-MM-DD, inclusive)",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last calendar date (YYYY-MM-DD, inclusive)",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarAppointmentResponse"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Calendar bookings in date, time and ID order"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or out-of-range calendar dates"
+          }
+        },
+        "summary": "List bookings that hold a slot on the owner's calendar",
         "tags": [
           "Barber Appointment Management System"
         ]

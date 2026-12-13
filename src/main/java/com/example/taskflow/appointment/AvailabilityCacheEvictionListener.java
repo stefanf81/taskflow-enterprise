@@ -38,16 +38,9 @@ class AvailabilityCacheEvictionListener {
         try {
             if (event.affectsAllBarbers()) {
                 statsService.clearAllBusySlotsCache();
-                statsService.clearStatsCache();
-                return;
+            } else {
+                statsService.clearAvailabilityCache(event.barberName(), event.startDate(), event.endDate());
             }
-
-            if (event.startDate() == null || event.endDate() == null) {
-                return;
-            }
-            // Clamped to the booking window, and a long range clears the whole cache (see there).
-            statsService.clearAvailabilityCache(event.barberName(), event.startDate(), event.endDate());
-            statsService.clearStatsCache();
         } catch (RuntimeException ex) {
             logger.error(
                     "Availability cache eviction failed for barber {} [{}..{}]: {}",
@@ -56,6 +49,15 @@ class AvailabilityCacheEvictionListener {
                     event.endDate(),
                     LogSanitizer.safeMessage(ex),
                     ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onStatsChanged(AppointmentStatsChangedEvent event) {
+        try {
+            statsService.clearStatsCache();
+        } catch (RuntimeException ex) {
+            logger.warn("Appointment stats eviction failed: {}", LogSanitizer.safeMessage(ex));
         }
     }
 }

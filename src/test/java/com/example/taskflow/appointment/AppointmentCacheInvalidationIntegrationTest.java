@@ -140,17 +140,32 @@ class AppointmentCacheInvalidationIntegrationTest {
 
     @Test
     void booking_evictsConcreteAndAggregateAndStats() {
+        primeAvailability();
+        statsService.getStatsCached();
+        Cache stats = cacheManager.getCache(AppointmentStatsService.STATS_CACHE);
+        String key = AppointmentStatsService.statsKey(LocalDate.now(clock));
+        assertNotNull(stats.get(key));
+
+        bookingService.createAppointment(bookingRequest("10:00"), null);
+
+        assertAvailabilityEvicted();
+        assertNull(stats.get(key));
+    }
+
+    @Test
+    void approvingPendingBooking_evictsStatsButKeepsAvailability() {
         var created = bookingService.createAppointment(bookingRequest("10:00"), null);
         primeAvailability();
         statsService.getStatsCached();
-        assertNotNull(cacheManager.getCache(AppointmentStatsService.STATS_CACHE).get(LocalDate.now(clock)));
+        Cache stats = cacheManager.getCache(AppointmentStatsService.STATS_CACHE);
+        String key = AppointmentStatsService.statsKey(LocalDate.now(clock));
+        assertNotNull(stats.get(key));
 
         lifecycleService.updateAppointmentStatus(created.appointment().id(), new AppointmentUpdateRequest("APPROVED"));
 
-        assertAvailabilityEvicted();
-        assertNull(
-                cacheManager.getCache(AppointmentStatsService.STATS_CACHE).get(LocalDate.now(clock)),
-                "appointmentStats entry must be evicted after a mutation");
+        assertNull(stats.get(key));
+        assertNotNull(busySlotsCache.get(BARBER + "-" + DATE));
+        assertNotNull(busySlotsCache.get(AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + DATE));
     }
 
     @Test

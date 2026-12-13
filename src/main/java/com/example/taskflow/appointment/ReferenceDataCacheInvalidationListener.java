@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -21,7 +22,9 @@ class ReferenceDataCacheInvalidationListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onRosterChanged(BarberRosterChangedEvent event) {
-        invalidate("barbers", "publicBarbers", AppointmentCacheConfig.OPENING_HOURS_CACHE);
+        evictRosterEntry(AppointmentCacheConfig.BARBERS_CACHE);
+        evictRosterEntry(AppointmentCacheConfig.PUBLIC_BARBERS_CACHE);
+        evictRosterEntry(AppointmentCacheConfig.OPENING_HOURS_CACHE);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -29,23 +32,25 @@ class ReferenceDataCacheInvalidationListener {
         if (event.availabilityChanged()) {
             // Include durations temporarily absent from the active catalog. Otherwise an old key
             // can survive a booking change and become visible again when that duration returns.
-            invalidate(AppointmentStatsService.BUSY_SLOTS_CACHE);
-        }
-    }
-
-    private void invalidate(String... names) {
-        for (String name : names) {
             try {
-                Cache cache = caches.getCache(name);
+                Cache cache = caches.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE);
                 if (cache != null) {
                     cache.invalidate();
                 }
             } catch (RuntimeException e) {
-                log.warn(
-                        "{} cache invalidation failed; entries expire with their TTL: {}",
-                        name,
-                        LogSanitizer.safeMessage(e));
+                log.warn("Busy slots cache invalidation failed: {}", LogSanitizer.safeMessage(e));
             }
+        }
+    }
+
+    private void evictRosterEntry(String name) {
+        try {
+            Cache cache = caches.getCache(name);
+            if (cache != null) {
+                cache.evictIfPresent(SimpleKey.EMPTY);
+            }
+        } catch (RuntimeException e) {
+            log.warn("{} cache eviction failed: {}", name, LogSanitizer.safeMessage(e));
         }
     }
 }

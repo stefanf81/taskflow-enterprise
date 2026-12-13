@@ -91,13 +91,16 @@ class BarberScheduleService {
             appointment.setStatus(AppointmentStatus.CANCELLED);
         }
         appointments.flush();
+        events.publishEvent(new BarberRosterChangedEvent());
+        events.publishEvent(AvailabilityChangedEvent.allBarbers());
+        if (!conflicts.isEmpty()) {
+            changes.statsChanged();
+        }
         for (Appointment appointment : conflicts) {
             changes.cancelled(appointment, AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE);
             changes.adminEvent(
                     com.example.taskflow.appointment.stream.AppointmentAdminEvent.Type.UPDATED, appointment.getId());
         }
-        events.publishEvent(new BarberRosterChangedEvent());
-        events.publishEvent(AvailabilityChangedEvent.allBarbers());
         return response(schedules.findByBarberIdOrderByDayOfWeek(barberId));
     }
 

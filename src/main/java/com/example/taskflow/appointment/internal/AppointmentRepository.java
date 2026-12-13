@@ -1,6 +1,8 @@
 package com.example.taskflow.appointment.internal;
 
+import com.example.taskflow.appointment.AppointmentStats;
 import com.example.taskflow.appointment.AppointmentStatus;
+import com.example.taskflow.appointment.CalendarAppointmentResponse;
 import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.domain.Page;
@@ -22,6 +24,19 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
      */
     @Query("SELECT a FROM Appointment a")
     Slice<Appointment> findPageWithoutCount(Pageable pageable);
+
+    @Query("""
+        SELECT new com.example.taskflow.appointment.CalendarAppointmentResponse(
+            a.id, a.customerName, a.customerEmail, a.customerPhone, a.barberName,
+            a.bookingDate, a.bookingTime, a.serviceType, a.status)
+        FROM Appointment a
+        WHERE a.bookingDate BETWEEN :from AND :to
+          AND a.status IN (com.example.taskflow.appointment.AppointmentStatus.PENDING,
+                           com.example.taskflow.appointment.AppointmentStatus.APPROVED)
+        ORDER BY a.bookingDate, a.bookingTime, a.id
+    """)
+    List<CalendarAppointmentResponse> findCalendarAppointments(
+            @Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /**
      * One page of a status, without a count query. The caller pairs it with {@link #countByStatus}
@@ -95,30 +110,31 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     java.util.Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
 
     /**
-     * PENDING/APPROVED appointments of one barber on one date. The availability queries do not
-     * fetch {@code a.service}: since V35 the overlap checks read {@code bookingEndTime}, so the
-     * join only added work to every busy-slots and booking request.
+     * PENDING/APPROVED intervals of one barber on one date. Overlap checks use the end time
+     * stored at booking, without loading appointment entities or touching the service.
      */
     @Query("""
-        SELECT a FROM Appointment a
+        SELECT new com.example.taskflow.appointment.internal.BookingInterval(
+            a.id, a.barberName, a.bookingTime, a.bookingEndTime) FROM Appointment a
         WHERE a.barberName = :barberName
           AND a.bookingDate = :bookingDate
           AND a.status IN (com.example.taskflow.appointment.AppointmentStatus.PENDING,
                            com.example.taskflow.appointment.AppointmentStatus.APPROVED)
         ORDER BY a.bookingTime
     """)
-    List<Appointment> findActiveForBarberOnDate(
+    List<BookingInterval> findActiveForBarberOnDate(
             @Param("barberName") String barberName, @Param("bookingDate") LocalDate bookingDate);
 
     /** PENDING/APPROVED appointments of every barber on one date (used by "No Preference"). */
     @Query("""
-        SELECT a FROM Appointment a
+        SELECT new com.example.taskflow.appointment.internal.BookingInterval(
+            a.id, a.barberName, a.bookingTime, a.bookingEndTime) FROM Appointment a
         WHERE a.bookingDate = :bookingDate
           AND a.status IN (com.example.taskflow.appointment.AppointmentStatus.PENDING,
                            com.example.taskflow.appointment.AppointmentStatus.APPROVED)
         ORDER BY a.bookingTime
     """)
-    List<Appointment> findActiveOnDate(@Param("bookingDate") LocalDate bookingDate);
+    List<BookingInterval> findActiveOnDate(@Param("bookingDate") LocalDate bookingDate);
 
     /** PENDING/APPROVED appointments of one barber within an inclusive date range. */
     @Query("""
@@ -142,12 +158,14 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
      * index. {@code total} excludes cancelled bookings (a cancelled booking used to be deleted and
      * never counted). An empty table gives zeros.
      */
-    default com.example.taskflow.appointment.AppointmentStats getAppointmentStats(LocalDate today) {
+    default AppointmentStatsSnapshot getAppointmentStats(LocalDate today) {
         long pending = 0;
         long approved = 0;
         long denied = 0;
         long overdue = 0;
+        long rowCount = 0;
         for (StatusCount row : countPerStatus(today)) {
+            rowCount += row.count();
             switch (row.status()) {
                 case PENDING -> {
                     pending = row.count();
@@ -158,8 +176,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
                 case CANCELLED -> {}
             }
         }
-        return new com.example.taskflow.appointment.AppointmentStats(
+        AppointmentStats stats = new AppointmentStats(
                 pending + approved + denied, pending, approved, denied, overdue, 0, approvedRevenue());
+        return new AppointmentStatsSnapshot(stats, rowCount);
     }
 
     /** Rows per status, and how many of them are dated before {@code today}. */

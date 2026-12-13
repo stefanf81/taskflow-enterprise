@@ -83,7 +83,8 @@ class NoPreferenceQueryCountIntegrationTest {
 
         // the first free barber in id order is still the one chosen
         Barber firstFree = barberRepository.findAllByOrderByIdAsc().get(0);
-        appointmentRepository.deleteAll(appointmentRepository.findActiveForBarberOnDate(firstFree.getName(), MONDAY));
+        appointmentRepository.deleteAll(
+                appointmentRepository.findActiveForBarberInRange(firstFree.getName(), MONDAY, MONDAY));
         entityManager.flush();
         assertEquals(
                 firstFree.getId(),

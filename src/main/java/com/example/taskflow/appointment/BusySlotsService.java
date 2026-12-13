@@ -5,6 +5,7 @@ import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
+import com.example.taskflow.appointment.internal.BookingInterval;
 import com.example.taskflow.core.LogSanitizer;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -59,7 +60,7 @@ public class BusySlotsService {
      * @param schedule the barber's working window on that weekday, or {@code null} when not scheduled
      * @param active   the barber's PENDING/APPROVED appointments on that date
      */
-    record BarberDay(Barber barber, boolean onTimeOff, BarberSchedule schedule, List<Appointment> active) {}
+    record BarberDay(Barber barber, boolean onTimeOff, BarberSchedule schedule, List<BookingInterval> active) {}
 
     private final BarberRepository barberRepository;
     private final BarberScheduleRepository barberScheduleRepository;
@@ -161,11 +162,11 @@ public class BusySlotsService {
                     + schedule.getEndTime() + "). Please choose an earlier time.");
         }
 
-        for (Appointment other : day.active()) {
-            if (excludeAppointmentId != null && excludeAppointmentId.equals(other.getId())) {
+        for (BookingInterval other : day.active()) {
+            if (excludeAppointmentId != null && excludeAppointmentId.equals(other.id())) {
                 continue;
             }
-            if (startMinuteOf(other) < endMinute && startMinute < endMinuteOf(other)) {
+            if (startMinuteOf(other.bookingTime()) < endMinute && startMinute < minuteOf(other.bookingEndTime())) {
                 return Optional.of("The selected slot is already booked or unavailable.");
             }
         }
@@ -235,7 +236,7 @@ public class BusySlotsService {
 
     /** Booked length of an appointment in minutes: its stored interval {@code [start, end)}. */
     public static int durationOf(Appointment appointment) {
-        return endMinuteOf(appointment) - startMinuteOf(appointment);
+        return minuteOf(appointment.getBookingEndTime()) - startMinuteOf(appointment.getBookingTime());
     }
 
     /**
@@ -323,7 +324,7 @@ public class BusySlotsService {
                         .stream()
                         .collect(Collectors.toMap(s -> s.getBarber().getId(), Function.identity()));
 
-        Map<String, List<Appointment>> activeByBarber;
+        Map<String, List<BookingInterval>> activeByBarber;
         if (schedules.isEmpty()) {
             activeByBarber = Map.of();
         } else if (singleNamedBarber) {
@@ -331,7 +332,7 @@ public class BusySlotsService {
             activeByBarber = Map.of(name, appointmentRepository.findActiveForBarberOnDate(name, date));
         } else {
             activeByBarber = appointmentRepository.findActiveOnDate(date).stream()
-                    .collect(Collectors.groupingBy(Appointment::getBarberName));
+                    .collect(Collectors.groupingBy(BookingInterval::barberName));
         }
 
         return barbers.stream()
@@ -357,8 +358,8 @@ public class BusySlotsService {
             return true;
         }
         int minute = minuteOf(slot);
-        for (Appointment other : day.active()) {
-            if (startMinuteOf(other) <= minute && minute < endMinuteOf(other)) {
+        for (BookingInterval other : day.active()) {
+            if (startMinuteOf(other.bookingTime()) <= minute && minute < minuteOf(other.bookingEndTime())) {
                 return true;
             }
         }
@@ -369,13 +370,8 @@ public class BusySlotsService {
         return time.toSecondOfDay() / 60;
     }
 
-    private static int startMinuteOf(Appointment appointment) {
-        return minuteOf(LocalTime.parse(appointment.getBookingTime()));
-    }
-
-    /** End of an appointment's interval: its stored end time (NOT NULL since V35). */
-    private static int endMinuteOf(Appointment appointment) {
-        return minuteOf(appointment.getBookingEndTime());
+    private static int startMinuteOf(String bookingTime) {
+        return minuteOf(LocalTime.parse(bookingTime));
     }
 
     private static LocalDate parseDate(String bookingDate) {

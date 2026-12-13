@@ -17,6 +17,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -102,6 +103,27 @@ class AppointmentController {
         // Customer names, e-mails and phones: no-store keeps them out of the browser and
         // device HTTP caches, where they would outlive the session.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
+    }
+
+    @GetMapping("/calendar")
+    @Operation(
+            summary = "List bookings that hold a slot on the owner's calendar",
+            description = "Returns pending and approved bookings for an inclusive range of up to seven days.")
+    @ApiResponse(responseCode = "200", description = "Calendar bookings in date, time and ID order")
+    @ApiResponse(responseCode = "400", description = "Missing, invalid or out-of-range calendar dates")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CalendarAppointmentResponse>> getCalendarAppointments(
+            @Parameter(description = "First calendar date (YYYY-MM-DD, inclusive)")
+                    @RequestParam
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate from,
+            @Parameter(description = "Last calendar date (YYYY-MM-DD, inclusive)")
+                    @RequestParam
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate to) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(queryService.getCalendarAppointments(from, to));
     }
 
     @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

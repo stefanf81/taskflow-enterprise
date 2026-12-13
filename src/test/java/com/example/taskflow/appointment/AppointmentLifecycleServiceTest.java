@@ -20,7 +20,7 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
         Appointment pending = appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00");
         when(appointmentRepository.findById(1L)).thenReturn(Optional.of(pending));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(pending));
+                .thenReturn(List.of(intervalOf(pending)));
 
         AppointmentResponse response =
                 lifecycleService.updateAppointmentStatus(1L, new AppointmentUpdateRequest("APPROVED"));
@@ -28,7 +28,8 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
         assertEquals("APPROVED", response.status());
         verify(appointmentRepository).save(pending);
         assertEquals(1, eventsOfType(AppointmentStatusChangedEvent.class).size());
-        assertEquals(1, eventsOfType(AvailabilityChangedEvent.class).size());
+        assertTrue(eventsOfType(AvailabilityChangedEvent.class).isEmpty());
+        assertEquals(1, eventsOfType(AppointmentStatsChangedEvent.class).size());
         assertEquals(
                 AppointmentAdminEvent.Type.UPDATED,
                 eventsOfType(AppointmentAdminEvent.class).get(0).type());
@@ -156,7 +157,7 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
         Appointment rebooked = appointment(2, AppointmentStatus.PENDING, TOMORROW, "10:00");
         when(appointmentRepository.findById(1L)).thenReturn(Optional.of(denied));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(rebooked));
+                .thenReturn(List.of(intervalOf(rebooked)));
 
         ConflictException ex = assertThrows(
                 ConflictException.class,

@@ -42,6 +42,10 @@ class AppointmentChangePublisher {
         eventPublisher.publishEvent(AvailabilityChangedEvent.single(saved.getBarberName(), saved.getBookingDate()));
     }
 
+    void statsChanged() {
+        eventPublisher.publishEvent(new AppointmentStatsChangedEvent());
+    }
+
     /**
      * The status-change event. The notification outbox entry is written by the (separate)
      * notification module's listener, so this module stays decoupled from it.

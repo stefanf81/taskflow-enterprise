@@ -1,5 +1,6 @@
 package com.example.taskflow.appointment;
 
+import static com.example.taskflow.appointment.AppointmentServiceTestSupport.intervalOf;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -9,6 +10,7 @@ import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
+import com.example.taskflow.appointment.internal.BookingInterval;
 import com.example.taskflow.catalog.ServiceItem;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -88,7 +90,11 @@ class BusySlotsServiceTest {
     }
 
     /** An active appointment with a service of the given length (null = legacy row without a service). */
-    private static Appointment appointment(long id, String barberName, String time, Integer durationMinutes) {
+    private static BookingInterval appointment(long id, String barberName, String time, Integer durationMinutes) {
+        return intervalOf(booking(id, barberName, time, durationMinutes));
+    }
+
+    private static Appointment booking(long id, String barberName, String time, Integer durationMinutes) {
         Appointment appointment = new Appointment("C", "c@test.com", "1", barberName, TEST_DATE, time, "Svc");
         appointment.setId(id);
         if (durationMinutes != null) {
@@ -533,10 +539,11 @@ class BusySlotsServiceTest {
     void findConflict_usesTheStoredEndTimeOfExistingAppointments() {
         Barber barber = barber(1L, "Alex");
         stubWorkingBarber(barber, schedule(9, 17));
-        Appointment existing = appointment(5, "Alex", "10:00", 30);
+        Appointment existing = booking(5, "Alex", "10:00", 30);
         // booked when the service still took 90 minutes: 10:00-11:30
         existing.setBookingEndTime(LocalTime.of(11, 30));
-        when(appointmentRepository.findActiveForBarberOnDate("Alex", TEST_DATE)).thenReturn(List.of(existing));
+        when(appointmentRepository.findActiveForBarberOnDate("Alex", TEST_DATE))
+                .thenReturn(List.of(intervalOf(existing)));
 
         assertTrue(busySlotsService
                 .findConflict(barber, TEST_DATE, LocalTime.of(11, 0), 30, null)

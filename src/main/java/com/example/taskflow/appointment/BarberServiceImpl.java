@@ -149,6 +149,16 @@ class BarberServiceImpl implements BarberService {
         }
         BarberTimeOff saved = timeOffRepository.save(request.toEntity(barber));
 
+        // Invalidate the busy-slots cache for every affected date after commit so
+        // a freshly-added time-off immediately blocks bookings instead of waiting
+        // up to 2 minutes for the cached entry to expire. The listener evicts both
+        // the concrete barber key and the "First Available" aggregate.
+        eventPublisher.publishEvent(
+                AvailabilityChangedEvent.range(barber.getName(), request.startDate(), request.endDate()));
+        if (!conflicts.isEmpty()) {
+            eventPublisher.publishEvent(new AppointmentStatsChangedEvent());
+        }
+
         cancelBookingsDuringTimeOff(conflicts);
         logger.info(
                 "Time off for barber id {} from {} to {} cancelled {} booking(s).",
@@ -156,14 +166,6 @@ class BarberServiceImpl implements BarberService {
                 request.startDate(),
                 request.endDate(),
                 conflicts.size());
-
-        // Invalidate the busy-slots cache for every affected date after commit so
-        // a freshly-added time-off immediately blocks bookings instead of waiting
-        // up to 2 minutes for the cached entry to expire. The listener evicts both
-        // the concrete barber key and the "First Available" aggregate.
-        eventPublisher.publishEvent(
-                AvailabilityChangedEvent.range(barber.getName(), request.startDate(), request.endDate()));
-
         return BarberTimeOffResponse.fromEntity(saved);
     }
 
@@ -189,14 +191,19 @@ class BarberServiceImpl implements BarberService {
     }
 
     private void cancelBookingsDuringTimeOff(List<Appointment> conflicts) {
+        if (conflicts.isEmpty()) {
+            return;
+        }
         for (Appointment appointment : conflicts) {
             appointment.setStatus(AppointmentStatus.CANCELLED);
-            Appointment saved = appointmentRepository.save(appointment);
-            appointmentRepository.flush();
+        }
+        // These rows are managed. Flush their updates together before notifying the outbox and review listeners.
+        appointmentRepository.flush();
+        for (Appointment appointment : conflicts) {
             eventPublisher.publishEvent(new AppointmentCancelledEvent(
-                    AppointmentDetails.of(saved), AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE));
-            eventPublisher.publishEvent(
-                    new AppointmentAdminEvent(AppointmentAdminEvent.Type.UPDATED, saved.getId(), Instant.now(clock)));
+                    AppointmentDetails.of(appointment), AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE));
+            eventPublisher.publishEvent(new AppointmentAdminEvent(
+                    AppointmentAdminEvent.Type.UPDATED, appointment.getId(), Instant.now(clock)));
         }
     }
 }

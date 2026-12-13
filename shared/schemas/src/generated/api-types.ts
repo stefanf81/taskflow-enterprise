@@ -96,6 +96,18 @@ export interface BarberTimeOffResponse {
   startDate: string;
 }
 
+export interface CalendarAppointmentResponse {
+  barberName: string;
+  bookingDate: string;
+  bookingTime: string;
+  customerEmail: string;
+  customerName: string;
+  customerPhone: string;
+  id: number;
+  serviceType: string;
+  status: "PENDING" | "APPROVED";
+}
+
 export interface CalendarExportRequest {
   email: string;
 }

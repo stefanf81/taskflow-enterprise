@@ -3,9 +3,9 @@ package com.example.taskflow.appointment;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -15,11 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.cache.RedisCacheWriter;
-import org.springframework.data.redis.serializer.SerializationException;
 
 class AppointmentCacheConfigTest {
-
-    private final AppointmentCacheConfig.StatsValueSerializer stats = new AppointmentCacheConfig.StatsValueSerializer();
 
     private static byte[] utf8(String json) {
         return json.getBytes(StandardCharsets.UTF_8);
@@ -27,30 +24,19 @@ class AppointmentCacheConfigTest {
 
     @Test
     void statsCacheHoldsTheStatsRecordAndTheTotalCountWithoutTypeIds() {
-        AppointmentStats value = new AppointmentStats(10, 4, 5, 1, 0, 0, 125.5);
+        var serialization = AppointmentCacheConfig.statsCache().getValueSerializationPair();
+        AppointmentStatsSnapshot value =
+                new AppointmentStatsSnapshot(new AppointmentStats(10, 4, 5, 1, 0, 0, 125.5), 682);
 
-        byte[] statsJson = stats.serialize(value);
-        byte[] countJson = stats.serialize(682L);
+        ByteBuffer stored = serialization.write(value);
 
-        assertFalse(new String(statsJson, StandardCharsets.UTF_8).contains("@class"));
-        assertEquals("682", new String(countJson, StandardCharsets.UTF_8));
-        assertEquals(value, stats.deserialize(statsJson));
-        assertEquals(682L, stats.deserialize(countJson));
-        assertThrows(SerializationException.class, () -> stats.serialize("not a stats value"));
+        assertFalse(StandardCharsets.UTF_8.decode(stored.duplicate()).toString().contains("@class"));
+        assertEquals(value, serialization.read(stored));
     }
 
     /** Exact values the former generic Jackson 2 serializer stored (captured from it). */
     @Test
     void formerGenericEntriesAreReadOrMissedNeverMisread() {
-        assertEquals(
-                new AppointmentStats(10, 4, 5, 1, 0, 50, 125.5),
-                stats.deserialize(
-                        utf8(
-                                "{\"@class\":\"com.example.taskflow.appointment.AppointmentStats\",\"total\":10,\"pending\":4,"
-                                        + "\"approved\":5,\"denied\":1,\"overdue\":0,\"progress\":50,\"approvedRevenue\":125.5}")));
-        assertNull(stats.deserialize(utf8("[\"java.lang.Long\",682]")));
-        assertNull(stats.deserialize(utf8("{\"@class\":\"java.net.URL\",\"total\":\"x\"}")));
-
         RedisCacheConfiguration busySlots = AppointmentCacheConfig.busySlotsCache();
         assertNull(busySlots
                 .getValueSerializationPair()

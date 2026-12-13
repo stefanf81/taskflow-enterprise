@@ -1,13 +1,13 @@
 package com.example.taskflow.appointment;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import java.math.BigDecimal;
@@ -17,6 +17,7 @@ import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
@@ -179,33 +180,36 @@ class AppointmentStatsServiceTest {
 
         service.clearStatsCache();
 
-        verify(statsCache).evictIfPresent(LocalDate.of(2026, 10, 12));
-        verify(statsCache).evictIfPresent(AppointmentStatsService.TOTAL_COUNT_KEY);
+        verify(statsCache).evictIfPresent(AppointmentStatsService.statsKey(LocalDate.of(2026, 10, 12)));
         verify(statsCache, never()).evict(any());
     }
 
     @Test
-    void totalCount_isReadThroughTheStatsCache() {
+    void countersAndRowCountAreReadThroughTheSameCacheEntry() {
+        AppointmentStatsSnapshot snapshot =
+                new AppointmentStatsSnapshot(new AppointmentStats(3L, 1L, 2L, 0L, 0L, 0, 50.0), 42L);
         when(cacheManager.getCache(AppointmentStatsService.STATS_CACHE)).thenReturn(statsCache);
-        when(statsCache.get(eq(AppointmentStatsService.TOTAL_COUNT_KEY), any(Callable.class)))
-                .thenReturn(42L);
+        when(statsCache.get(
+                        eq(AppointmentStatsService.statsKey(LocalDate.of(2026, 10, 12))),
+                        ArgumentMatchers.<Callable<AppointmentStatsSnapshot>>any()))
+                .thenReturn(snapshot);
 
-        assertEquals(42L, service.getTotalCountCached());
-        verify(appointmentRepository, never()).count();
+        assertSame(snapshot, service.getStatsCached());
+        verifyNoInteractions(appointmentRepository);
     }
 
     @Test
     void failingCacheStore_isBypassedInsteadOfFailingTheDashboard() {
         when(cacheManager.getCache(AppointmentStatsService.STATS_CACHE)).thenReturn(statsCache);
-        when(statsCache.get(any(), any(Callable.class)))
+        when(statsCache.get(any(), ArgumentMatchers.<Callable<AppointmentStatsSnapshot>>any()))
                 .thenThrow(new RedisConnectionFailureException("Redis command timed out"));
-        AppointmentStats stats = new AppointmentStats(3L, 1L, 2L, 0L, 0L, 0, 50.0);
+        AppointmentStatsSnapshot snapshot =
+                new AppointmentStatsSnapshot(new AppointmentStats(3L, 1L, 2L, 0L, 0L, 0, 50.0), 7L);
         when(appointmentRepository.getAppointmentStats(LocalDate.of(2026, 10, 12)))
-                .thenReturn(stats);
-        when(appointmentRepository.count()).thenReturn(7L);
+                .thenReturn(snapshot);
 
-        assertSame(stats, service.getStatsCached());
-        assertEquals(7L, service.getTotalCountCached());
+        assertSame(snapshot, service.getStatsCached());
+        verify(appointmentRepository, never()).count();
     }
 
     @Test
@@ -213,7 +217,8 @@ class AppointmentStatsServiceTest {
         when(cacheManager.getCache(AppointmentStatsService.STATS_CACHE)).thenReturn(statsCache);
         Cache.ValueRetrievalException failure = new Cache.ValueRetrievalException(
                 LocalDate.of(2026, 10, 12), () -> null, new IllegalStateException("db"));
-        when(statsCache.get(any(), any(Callable.class))).thenThrow(failure);
+        when(statsCache.get(any(), ArgumentMatchers.<Callable<AppointmentStatsSnapshot>>any()))
+                .thenThrow(failure);
 
         assertSame(failure, assertThrows(Cache.ValueRetrievalException.class, () -> service.getStatsCached()));
         verify(appointmentRepository, never()).getAppointmentStats(any());

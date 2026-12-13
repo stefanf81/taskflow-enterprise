@@ -872,6 +872,56 @@ class BookingRulesIntegrationTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void calendarReturnsOnlySlotHoldingBookingsInTheInclusiveRange() throws Exception {
+        LocalDate from = TODAY.minusDays(14);
+        LocalDate to = from.plusDays(6);
+        saveCalendarFixture("Past", from.minusDays(1), AppointmentStatus.APPROVED);
+        Appointment pending = saveCalendarFixture("Pending", from, AppointmentStatus.PENDING);
+        saveCalendarFixture("Denied", from, AppointmentStatus.DENIED);
+        saveCalendarFixture("Cancelled", to, AppointmentStatus.CANCELLED);
+        Appointment approved = saveCalendarFixture("Approved", to, AppointmentStatus.APPROVED);
+        saveCalendarFixture("Next", to.plusDays(1), AppointmentStatus.PENDING);
+
+        mockMvc.perform(get("/api/v1/appointments/calendar")
+                        .param("from", from.toString())
+                        .param("to", to.toString())
+                        .header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].id", is(pending.getId().intValue())))
+                .andExpect(jsonPath("$[0].status", is("PENDING")))
+                .andExpect(jsonPath("$[0].bookingTime", is("10:00")))
+                .andExpect(jsonPath("$[0].customerEmail", is("calendar@example.com")))
+                .andExpect(jsonPath("$[0].publicId").doesNotExist())
+                .andExpect(jsonPath("$[1].id", is(approved.getId().intValue())))
+                .andExpect(jsonPath("$[1].status", is("APPROVED")));
+    }
+
+    @Test
+    void calendarRequiresAValidRangeOfAtMostSevenDays() throws Exception {
+        for (String to : List.of("next Tuesday", "2030-05-12", "2030-05-20")) {
+            mockMvc.perform(get("/api/v1/appointments/calendar")
+                            .param("from", TODAY.toString())
+                            .param("to", to)
+                            .header("Authorization", adminToken))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get("/api/v1/appointments/calendar")
+                        .param("from", TODAY.toString())
+                        .header("Authorization", adminToken))
+                .andExpect(status().isBadRequest());
+    }
+
+    private Appointment saveCalendarFixture(String name, LocalDate date, AppointmentStatus status) {
+        // Historical rows can keep a barber name even with no current roster entry.
+        Appointment appointment =
+                new Appointment(name, "calendar@example.com", "555-0001", "Former Barber", date, "10:00", CUT);
+        appointment.setStatus(status);
+        return appointmentRepository.save(appointment);
+    }
+
     private void assertSearch(String term, int expected, Long expectedId) throws Exception {
         ResultActions result = mockMvc.perform(
                         get("/api/v1/appointments").param("search", term).header("Authorization", adminToken))

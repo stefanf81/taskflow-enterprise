@@ -129,11 +129,15 @@ class AppointmentReschedulingService {
         } catch (OptimisticLockingFailureException | PessimisticLockingFailureException ex) {
             throw new ConflictException("The appointment or slot changed concurrently. Please refresh and retry.");
         }
-        if (!previous.bookingDate().equals(item.getBookingDate())
-                || !previous.barberName().equals(item.getBarberName())) {
+        boolean dateChanged = !previous.bookingDate().equals(item.getBookingDate());
+        if (dateChanged) {
             events.publishEvent(AvailabilityChangedEvent.single(previous.barberName(), previous.bookingDate()));
         }
         changes.availabilityChanged(item);
+        // A time-only change to a pending booking leaves every dashboard counter unchanged.
+        if (dateChanged || previous.status() == AppointmentStatus.APPROVED) {
+            changes.statsChanged();
+        }
         events.publishEvent(new AppointmentRescheduledEvent(previous, AppointmentDetails.of(item), actor));
         changes.adminEvent(AppointmentAdminEvent.Type.UPDATED, item.getId());
         return AppointmentResponse.fromEntity(item);

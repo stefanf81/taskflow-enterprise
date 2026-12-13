@@ -308,6 +308,7 @@ class AppointmentBookingService {
 
             Appointment savedItem = appointmentRepository.save(item);
             changes.availabilityChanged(savedItem);
+            changes.statsChanged();
             changes.adminEvent(AppointmentAdminEvent.Type.CREATED, savedItem.getId());
 
             changes.tagSpan(

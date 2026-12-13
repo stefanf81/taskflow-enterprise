@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import com.example.taskflow.core.LogSanitizer;
@@ -32,8 +33,6 @@ class AppointmentStatsService {
 
     static final String BUSY_SLOTS_CACHE = "busySlots";
     static final String STATS_CACHE = "appointmentStats";
-    /** Key of the total row count in {@link #STATS_CACHE}, next to the per-date stats keys. */
-    static final String TOTAL_COUNT_KEY = "total-count";
     /** Most dates whose availability is evicted key by key; a longer range invalidates the cache. */
     static final int MAX_DATES_EVICTED_BY_KEY = 7;
 
@@ -58,25 +57,20 @@ class AppointmentStatsService {
         this.bookingProperties = bookingProperties;
     }
 
-    public AppointmentStats getStatsCached() {
+    public AppointmentStatsSnapshot getStatsCached() {
         LocalDate today = LocalDate.now(clock);
-        return cachedOrDirect(today, () -> appointmentRepository.getAppointmentStats(today));
+        return cachedOrDirect(statsKey(today), () -> appointmentRepository.getAppointmentStats(today));
     }
 
-    /**
-     * Number of appointment rows (every status), for the unfiltered admin listing. Counting the
-     * whole table on every dashboard request was nearly all of that request's database time; the
-     * count changes only with a booking, which evicts it together with the stats.
-     */
-    public long getTotalCountCached() {
-        return cachedOrDirect(TOTAL_COUNT_KEY, appointmentRepository::count);
+    static String statsKey(LocalDate date) {
+        // Keep the new value format away from per-date stats written by the previous version.
+        return "snapshot:" + date;
     }
 
     public void clearStatsCache() {
         Cache cache = cacheManager.getCache(STATS_CACHE);
         if (cache != null) {
-            cache.evictIfPresent(LocalDate.now(clock));
-            cache.evictIfPresent(TOTAL_COUNT_KEY);
+            cache.evictIfPresent(statsKey(LocalDate.now(clock)));
         }
     }
 

@@ -8,6 +8,7 @@ import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
+import com.example.taskflow.appointment.internal.BookingInterval;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItem;
 import io.micrometer.tracing.Tracer;
@@ -37,6 +38,14 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 @ExtendWith(MockitoExtension.class)
 abstract class AppointmentServiceTestSupport {
+
+    static BookingInterval intervalOf(Appointment appointment) {
+        return new BookingInterval(
+                appointment.getId(),
+                appointment.getBarberName(),
+                appointment.getBookingTime(),
+                appointment.getBookingEndTime());
+    }
 
     /** Monday 2026-10-12, 08:00 shop time (UTC). */
     static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-12T08:00:00Z"), ZoneOffset.UTC);

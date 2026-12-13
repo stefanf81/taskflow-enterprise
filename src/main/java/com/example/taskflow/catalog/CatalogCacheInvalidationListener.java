@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -20,44 +21,27 @@ class CatalogCacheInvalidationListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onCatalogChanged(CatalogChangedEvent event) {
-        try {
-            Cache cache = caches.getCache("services");
-            if (cache != null) {
-                // Lettuce's clear() can return before the keys are removed in Spring Data Redis 4.
-                cache.invalidate();
-            }
-        } catch (RuntimeException e) {
-            log.warn(
-                    "Catalog cache invalidation failed; entries expire with their TTL: {}",
-                    LogSanitizer.safeMessage(e));
-        }
+        evict(CatalogCacheConfig.SERVICES_CACHE);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onRetailProductsChanged(RetailProductsChangedEvent event) {
-        try {
-            Cache cache = caches.getCache(CatalogCacheConfig.PRODUCTS_CACHE);
-            if (cache != null) {
-                cache.invalidate();
-            }
-        } catch (RuntimeException e) {
-            log.warn(
-                    "Retail product cache invalidation failed; entries expire with their TTL: {}",
-                    LogSanitizer.safeMessage(e));
-        }
+        evict(CatalogCacheConfig.PRODUCTS_CACHE);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onAnnouncementChanged(AnnouncementChangedEvent event) {
+        evict(CatalogCacheConfig.ANNOUNCEMENT_CACHE);
+    }
+
+    private void evict(String name) {
         try {
-            Cache cache = caches.getCache(CatalogCacheConfig.ANNOUNCEMENT_CACHE);
+            Cache cache = caches.getCache(name);
             if (cache != null) {
-                cache.invalidate();
+                cache.evictIfPresent(SimpleKey.EMPTY);
             }
         } catch (RuntimeException e) {
-            log.warn(
-                    "Announcement cache invalidation failed; the entry expires with its TTL: {}",
-                    LogSanitizer.safeMessage(e));
+            log.warn("{} cache eviction failed: {}", name, LogSanitizer.safeMessage(e));
         }
     }
 }

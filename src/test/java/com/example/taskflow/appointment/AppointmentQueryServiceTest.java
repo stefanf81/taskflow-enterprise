@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.example.taskflow.appointment.internal.Appointment;
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,8 +25,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     void testGetAllAppointments_NoFilters() {
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
-        when(statsService.getTotalCountCached()).thenReturn(31L);
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(1L, 1L, 0L, 0L, 0L, 0, 0.0));
+        stubStats(new AppointmentStats(1L, 1L, 0L, 0L, 0L, 0, 0.0), 31);
 
         AppointmentDashboardResponse response = queryService.getAllAppointments(null, null, 0, 10);
 
@@ -33,6 +33,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         assertEquals(31, response.page().getTotalElements());
         assertEquals(4, response.page().getTotalPages());
         verify(appointmentRepository, never()).findAll(any(Pageable.class));
+        verify(appointmentRepository, never()).count();
         assertEquals("John Doe", response.page().getContent().get(0).customerName());
         assertEquals(1L, response.stats().total());
     }
@@ -40,7 +41,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testGetAllAppointments_BlankFiltersMeanNoFilter() {
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class))).thenReturn(new SliceImpl<>(List.of()));
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(4L, 2L, 1L, 1L, 0L, 0, 25.0));
+        stubStats(new AppointmentStats(4L, 2L, 1L, 1L, 0L, 0, 25.0), 4);
 
         AppointmentDashboardResponse response = queryService.getAllAppointments("", "  ", 0, 10);
 
@@ -53,7 +54,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     void testGetAllAppointments_SearchUsesASpecificationWithItsCount() {
         when(appointmentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0));
+        stubStats(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0), 0);
 
         queryService.getAllAppointments("PENDING", "John", 0, 10);
         queryService.getAllAppointments(null, "john@test.com", 0, 10);
@@ -70,7 +71,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         // The counters are stale (a dropped eviction, a Redis error: the caches fail open) and say
         // 12 pending where there are 34. The pager divides the TOTAL into pages, so a total that
         // does not match the rows the query returns hides rows behind a page count that is too low.
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(40L, 12L, 20L, 8L, 3L, 0, 0.0));
+        stubStats(new AppointmentStats(40L, 12L, 20L, 8L, 3L, 0, 0.0), 40);
         when(appointmentRepository.findByStatus(eq(AppointmentStatus.PENDING), any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(fullPageOfTen(), PageRequest.of(0, 10), true));
         when(appointmentRepository.countByStatus(AppointmentStatus.PENDING)).thenReturn(34L);
@@ -96,9 +97,8 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
 
     @Test
     void testGetAllAppointments_CancelledRowsAreCountedNotDerivedFromTheOtherCounters() {
-        // Cancelled rows used to be "every row minus the non-cancelled ones", from two separately
-        // cached values that could not be read as one consistent pair.
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(10L, 10L, 0L, 0L, 0L, 0, 0.0));
+        // The dashboard snapshot is stale: the filtered pager must get its own count.
+        stubStats(new AppointmentStats(10L, 10L, 0L, 0L, 0L, 0, 0.0), 21);
         when(appointmentRepository.findByStatus(eq(AppointmentStatus.CANCELLED), any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(fullPageOfTen(), PageRequest.of(0, 10), true));
         when(appointmentRepository.countByStatus(AppointmentStatus.CANCELLED)).thenReturn(12L);
@@ -106,13 +106,12 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         assertEquals(
                 12,
                 queryService.getAllAppointments("CANCELLED", null, 0, 10).page().getTotalElements());
-        verify(statsService, never()).getTotalCountCached();
     }
 
     @Test
     void testGetAllAppointments_AStatusPageThatSettlesItsOwnTotalRunsNoCountQuery() {
         // A first page the rows do not fill is the whole result: counting it again would be waste.
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(40L, 12L, 20L, 8L, 3L, 0, 0.0));
+        stubStats(new AppointmentStats(40L, 12L, 20L, 8L, 3L, 0, 0.0), 40);
         when(appointmentRepository.findByStatus(eq(AppointmentStatus.PENDING), any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(
                         List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00")),
@@ -128,7 +127,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testGetAllAppointments_NewestFirst() {
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class))).thenReturn(new SliceImpl<>(List.of()));
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0));
+        stubStats(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0), 0);
         org.mockito.ArgumentCaptor<Pageable> pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
 
         queryService.getAllAppointments(null, null, 2, 50);
@@ -147,7 +146,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     void testGetAllAppointments_DateRangeUsesTheSpecificationPathWithItsOwnCount() {
         when(appointmentRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(1L, 1L, 0L, 0L, 0L, 0, 0.0));
+        stubStats(new AppointmentStats(1L, 1L, 0L, 0L, 0L, 0, 0.0), 1);
 
         AppointmentDashboardResponse response =
                 queryService.getAllAppointments(null, null, TOMORROW, TOMORROW.plusDays(6), 0, 100);
@@ -186,8 +185,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     void testGetAllAppointments_SliceHasNextRaisesUnderstatedCachedTotal() {
         // The unfiltered view is the whole table, so it keeps the cached row count — with the
         // slice's own floor, so a stale count can never swallow the page that follows.
-        when(statsService.getStatsCached()).thenReturn(new AppointmentStats(10L, 10L, 0L, 0L, 0L, 0, 0.0));
-        when(statsService.getTotalCountCached()).thenReturn(10L);
+        stubStats(new AppointmentStats(10L, 10L, 0L, 0L, 0L, 0, 0.0), 10);
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(fullPageOfTen(), PageRequest.of(0, 10), true));
 
@@ -203,6 +201,10 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         return java.util.stream.IntStream.rangeClosed(1, 10)
                 .mapToObj(id -> appointment(id, AppointmentStatus.PENDING, TOMORROW, "10:00"))
                 .toList();
+    }
+
+    private void stubStats(AppointmentStats stats, long rowCount) {
+        when(statsService.getStatsCached()).thenReturn(new AppointmentStatsSnapshot(stats, rowCount));
     }
 
     @Test

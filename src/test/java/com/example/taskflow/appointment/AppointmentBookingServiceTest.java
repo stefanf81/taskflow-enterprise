@@ -110,8 +110,8 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
         Appointment existing = appointment(50, AppointmentStatus.APPROVED, TOMORROW, "10:00");
         existing.setService(new ServiceItem("Luxury", BigDecimal.TEN, 120, "combo", ""));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(existing));
-        when(appointmentRepository.findActiveOnDate(TOMORROW)).thenReturn(List.of(existing));
+                .thenReturn(List.of(intervalOf(existing)));
+        when(appointmentRepository.findActiveOnDate(TOMORROW)).thenReturn(List.of(intervalOf(existing)));
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -129,7 +129,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testCreateAppointment_SameStartAsExistingIsRejected() {
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(appointment(50, AppointmentStatus.PENDING, TOMORROW, "10:00")));
+                .thenReturn(List.of(intervalOf(appointment(50, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -140,7 +140,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testCreateAppointment_AdjacentToExistingIsAllowed() {
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(appointment(50, AppointmentStatus.PENDING, TOMORROW, "10:00")));
+                .thenReturn(List.of(intervalOf(appointment(50, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
 
         assertEquals(
                 "PENDING",
@@ -319,7 +319,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
         Appointment winner = appointment(42, AppointmentStatus.PENDING, TOMORROW, "10:00");
         when(appointmentRepository.findByIdempotencyKey("race-key")).thenReturn(null, winner);
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(winner));
+                .thenReturn(List.of(intervalOf(winner)));
 
         AppointmentCreationResult result =
                 bookingService.createAppointment(request("Alex the Barber", TOMORROW, "10:00"), "race-key");
@@ -333,7 +333,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testCreateAppointment_KeyedRequestSlotTakenByOtherBooking_Rejected() {
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(appointment(43, AppointmentStatus.PENDING, TOMORROW, "10:00")));
+                .thenReturn(List.of(intervalOf(appointment(43, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
         when(appointmentRepository.findByIdempotencyKey("fresh-key")).thenReturn(null);
 
         IllegalArgumentException ex = assertThrows(
@@ -420,7 +420,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testGetBusySlots_DelegatesAndPropagatesValidationErrors() {
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00")));
+                .thenReturn(List.of(intervalOf(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
         assertEquals(List.of("10:00"), bookingService.getBusySlots("Alex the Barber", TOMORROW.toString()));
 
         assertThrows(
@@ -437,7 +437,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
                         new ServiceItemResponse(1L, "Haircut", new BigDecimal("25.00"), 30, "hair", null),
                         new ServiceItemResponse(2L, "Luxury", BigDecimal.TEN, 120, "combo", null)));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
-                .thenReturn(List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "11:00")));
+                .thenReturn(List.of(intervalOf(appointment(1, AppointmentStatus.PENDING, TOMORROW, "11:00"))));
 
         assertEquals(List.of("11:00"), bookingService.getBusySlots("Alex the Barber", TOMORROW.toString(), "Haircut"));
         // 120 minutes from 10:00 run into the 11:00 booking, from 16:00 past the 17:00 closing time

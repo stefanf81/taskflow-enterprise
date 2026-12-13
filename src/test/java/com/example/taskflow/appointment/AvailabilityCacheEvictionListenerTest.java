@@ -22,12 +22,12 @@ class AvailabilityCacheEvictionListenerTest {
     private AvailabilityCacheEvictionListener listener;
 
     @Test
-    void singleDate_shouldEvictConcreteAndSentinelAndStats() {
+    void singleDate_shouldEvictAvailabilityOnly() {
         LocalDate date = LocalDate.of(2026, 5, 16);
         listener.onAvailabilityChanged(AvailabilityChangedEvent.single("Alex", date));
 
         verify(statsService).clearAvailabilityCache("Alex", date, date);
-        verify(statsService).clearStatsCache();
+        verify(statsService, never()).clearStatsCache();
         verify(statsService, never()).clearAllBusySlotsCache();
     }
 
@@ -39,16 +39,23 @@ class AvailabilityCacheEvictionListenerTest {
 
         verify(statsService).clearAvailabilityCache("Alex", LocalDate.of(2026, 5, 16), LocalDate.of(2026, 8, 18));
         verify(statsService, times(1)).clearAvailabilityCache(anyString(), any(LocalDate.class), any(LocalDate.class));
-        verify(statsService).clearStatsCache();
     }
 
     @Test
-    void allBarbers_shouldInvalidateWholeCacheAndStats() {
+    void allBarbers_shouldInvalidateWholeAvailabilityCacheOnly() {
         listener.onAvailabilityChanged(AvailabilityChangedEvent.allBarbers());
 
         verify(statsService).clearAllBusySlotsCache();
-        verify(statsService).clearStatsCache();
+        verify(statsService, never()).clearStatsCache();
         verify(statsService, never()).clearAvailabilityCache(anyString(), any(LocalDate.class), any(LocalDate.class));
+    }
+
+    @Test
+    void statsChanged_shouldEvictOnlyStats() {
+        listener.onStatsChanged(new AppointmentStatsChangedEvent());
+
+        verify(statsService).clearStatsCache();
+        verifyNoMoreInteractions(statsService);
     }
 
     @Test

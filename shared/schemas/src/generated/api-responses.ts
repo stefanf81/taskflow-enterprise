@@ -7,7 +7,7 @@
  *
  * DO NOT EDIT MANUALLY — run `npm run sync:api-types` to regenerate.
  */
-import { array, boolean, number, object, optional, string } from "zod/mini";
+import { array, boolean, number, object, optional, string, enum as zEnum } from "zod/mini";
 
 export const announcementResponseContract = object({
   active: boolean(),
@@ -85,6 +85,18 @@ export const barberTimeOffResponseContract = object({
   id: number(),
   reason: optional(string()),
   startDate: string(),
+});
+
+export const calendarAppointmentResponseContract = object({
+  barberName: string(),
+  bookingDate: string(),
+  bookingTime: string(),
+  customerEmail: string(),
+  customerName: string(),
+  customerPhone: string(),
+  id: number(),
+  serviceType: string(),
+  status: zEnum(["PENDING", "APPROVED"]),
 });
 
 export const calendarExportResponseContract = object({

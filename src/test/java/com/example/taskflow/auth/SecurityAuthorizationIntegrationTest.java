@@ -92,6 +92,7 @@ class SecurityAuthorizationIntegrationTest {
     @Test
     void anonymous_shouldBeUnauthorizedOnProtectedEndpoints() throws Exception {
         mockMvc.perform(get("/api/v1/appointments")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/appointments/calendar")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/appointments/events")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/barbers/admin")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/notifications")).andExpect(status().isUnauthorized());
@@ -134,6 +135,8 @@ class SecurityAuthorizationIntegrationTest {
     @Test
     void customer_shouldBeForbiddenOnAdminAppointmentEndpoints() throws Exception {
         mockMvc.perform(get("/api/v1/appointments").header("Authorization", customerToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/appointments/calendar").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/appointments/1").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
@@ -272,6 +275,8 @@ class SecurityAuthorizationIntegrationTest {
         // existence and size (Content-Length) of admin-only data.
         mockMvc.perform(head("/api/v1/appointments").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(head("/api/v1/appointments/calendar").header("Authorization", customerToken))
+                .andExpect(status().isForbidden());
         mockMvc.perform(head("/api/v1/appointments").param("search", "David").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(head("/api/v1/appointments/1").header("Authorization", customerToken))
@@ -295,6 +300,7 @@ class SecurityAuthorizationIntegrationTest {
     @Test
     void head_shouldRequireAuthenticationForAnonymous() throws Exception {
         mockMvc.perform(head("/api/v1/appointments")).andExpect(status().isUnauthorized());
+        mockMvc.perform(head("/api/v1/appointments/calendar")).andExpect(status().isUnauthorized());
         mockMvc.perform(head("/api/v1/barbers/admin")).andExpect(status().isUnauthorized());
         mockMvc.perform(head("/api/v1/barbers/1/schedule")).andExpect(status().isUnauthorized());
         mockMvc.perform(head("/api/v1/notifications")).andExpect(status().isUnauthorized());
@@ -308,6 +314,12 @@ class SecurityAuthorizationIntegrationTest {
 
     @Test
     void head_shouldWorkForAdminsAndOnPublicEndpoints() throws Exception {
+        mockMvc.perform(head("/api/v1/appointments/calendar")
+                        .param("from", "2030-05-13")
+                        .param("to", "2030-05-19")
+                        .header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", containsString("no-store")));
         mockMvc.perform(head("/api/v1/barbers/admin").header("Authorization", adminToken))
                 .andExpect(status().isOk());
         mockMvc.perform(head("/api/v1/notifications").header("Authorization", adminToken))

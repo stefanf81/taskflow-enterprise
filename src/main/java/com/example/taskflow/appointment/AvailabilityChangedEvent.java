@@ -6,8 +6,7 @@ import java.time.LocalDate;
  * Signals that barber availability changed and the {@code busySlots} cache must
  * be invalidated for the affected barber(s) and date range.
  *
- * <p>Published from every availability-mutating path (booking create/status
- * change/delete/public cancel, time-off, barber creation) and consumed by
+ * <p>Published only for changes that affect which slots can be booked, and consumed by
  * {@link AvailabilityCacheEvictionListener} after the transaction commits, so a
  * rolled-back mutation never clears committed cache state.
  *

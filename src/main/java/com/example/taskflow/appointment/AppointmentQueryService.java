@@ -2,10 +2,12 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.core.ResourceNotFoundException;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class AppointmentQueryService {
 
+    private static final int MAX_CALENDAR_DAYS = 7;
+
     private final AppointmentRepository appointmentRepository;
     private final AppointmentStatsService statsService;
     private final Clock clock;
@@ -45,7 +49,7 @@ class AppointmentQueryService {
 
     /**
      * The dashboard list, optionally limited to bookings from {@code from} to {@code to} (both
-     * inclusive, either may be omitted). The calendar view reads one day or week this way.
+     * inclusive, either may be omitted).
      */
     @Transactional(readOnly = true)
     public AppointmentDashboardResponse getAllAppointments(
@@ -65,7 +69,7 @@ class AppointmentQueryService {
         AppointmentStatus parsed =
                 overdue || statusFilter.isEmpty() ? null : AppointmentStatus.fromString(statusFilter);
         LocalDate today = LocalDate.now(clock);
-        AppointmentStats stats = statsService.getStatsCached();
+        AppointmentStatsSnapshot stats = statsService.getStatsCached();
 
         Page<Appointment> itemPage;
         // The derived repository queries above know no date range, so a range takes the
@@ -95,7 +99,7 @@ class AppointmentQueryService {
                 Slice<Appointment> slice = appointmentRepository.findPageWithoutCount(pageable);
                 List<Appointment> content = slice.getContent();
                 long minTotal = pageable.getOffset() + content.size() + (slice.hasNext() ? 1L : 0L);
-                itemPage = new PageImpl<>(content, pageable, Math.max(statsService.getTotalCountCached(), minTotal));
+                itemPage = new PageImpl<>(content, pageable, Math.max(stats.rowCount(), minTotal));
             }
         } else {
             List<Specification<Appointment>> filters = new ArrayList<>();
@@ -124,7 +128,16 @@ class AppointmentQueryService {
                     pageable);
         }
         Page<AppointmentResponse> responsePage = itemPage.map(AppointmentResponse::fromEntity);
-        return new AppointmentDashboardResponse(responsePage, stats);
+        return new AppointmentDashboardResponse(responsePage, stats.stats());
+    }
+
+    @Transactional(readOnly = true)
+    public List<CalendarAppointmentResponse> getCalendarAppointments(LocalDate from, LocalDate to) {
+        long daysBetween = ChronoUnit.DAYS.between(from, to);
+        if (daysBetween < 0 || daysBetween >= MAX_CALENDAR_DAYS) {
+            throw new IllegalArgumentException("The calendar range must contain between 1 and 7 days.");
+        }
+        return appointmentRepository.findCalendarAppointments(from, to);
     }
 
     /**

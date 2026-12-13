@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
 import com.example.taskflow.review.internal.ReviewRepository;
@@ -39,9 +40,10 @@ class AppointmentStatsQueryIntegrationTest {
 
     @Test
     void anEmptyTableGivesZeros() {
-        AppointmentStats stats = appointments.getAppointmentStats(TODAY);
+        AppointmentStatsSnapshot snapshot = appointments.getAppointmentStats(TODAY);
 
-        assertEquals(new AppointmentStats(0, 0, 0, 0, 0, 0, 0.0), stats);
+        assertEquals(new AppointmentStats(0, 0, 0, 0, 0, 0, 0.0), snapshot.stats());
+        assertEquals(0, snapshot.rowCount());
     }
 
     @Test
@@ -54,9 +56,11 @@ class AppointmentStatsQueryIntegrationTest {
         save(AppointmentStatus.DENIED, TODAY.minusDays(5), haircut, new BigDecimal("99.00"));
         save(AppointmentStatus.CANCELLED, TODAY.minusDays(5), haircut, new BigDecimal("99.00"));
 
-        AppointmentStats stats = appointments.getAppointmentStats(TODAY);
+        AppointmentStatsSnapshot snapshot = appointments.getAppointmentStats(TODAY);
+        AppointmentStats stats = snapshot.stats();
 
         assertEquals(5, stats.total(), "cancelled bookings are not counted");
+        assertEquals(6, snapshot.rowCount(), "pagination includes cancelled bookings");
         assertEquals(2, stats.pending());
         assertEquals(2, stats.approved());
         assertEquals(1, stats.denied());

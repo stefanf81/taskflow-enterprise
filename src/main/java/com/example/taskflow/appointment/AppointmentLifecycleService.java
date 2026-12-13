@@ -78,7 +78,10 @@ class AppointmentLifecycleService {
         } else {
             appointmentRepository.flush();
         }
-        changes.availabilityChanged(savedItem);
+        if (current.isActive() != target.isActive()) {
+            changes.availabilityChanged(savedItem);
+        }
+        changes.statsChanged();
 
         changes.tagSpan(
                 "appointment.id", String.valueOf(savedItem.getId()),
@@ -211,6 +214,7 @@ class AppointmentLifecycleService {
         appointmentRepository.flush();
         changes.cancelled(saved, cancelledBy);
         changes.availabilityChanged(saved);
+        changes.statsChanged();
         changes.adminEvent(AppointmentAdminEvent.Type.UPDATED, saved.getId());
 
         changes.tagSpan(

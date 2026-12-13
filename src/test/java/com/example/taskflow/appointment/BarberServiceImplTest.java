@@ -310,7 +310,6 @@ class BarberServiceImplTest {
         when(appointmentRepository.findActiveForBarberInRange(
                         "Alex the Barber", LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22)))
                 .thenReturn(List.of(pending, approved));
-        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BarberTimeOffRequest request =
                 new BarberTimeOffRequest(LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation", null);
@@ -323,12 +322,14 @@ class BarberServiceImplTest {
 
         assertEquals(AppointmentStatus.CANCELLED, pending.getStatusEnum());
         assertEquals(AppointmentStatus.CANCELLED, approved.getStatusEnum());
+        verify(appointmentRepository, times(1)).flush();
         List<AppointmentCancelledEvent> cancelled = eventsOfType(AppointmentCancelledEvent.class);
         assertEquals(2, cancelled.size());
         assertTrue(cancelled.stream()
                 .allMatch(e -> e.cancelledBy() == AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE));
         // caches are evicted for the whole range and the admin dashboards are refreshed
         assertEquals(1, eventsOfType(AvailabilityChangedEvent.class).size());
+        assertEquals(1, eventsOfType(AppointmentStatsChangedEvent.class).size());
         assertEquals(2, eventsOfType(AppointmentAdminEvent.class).size());
     }
 
@@ -349,7 +350,6 @@ class BarberServiceImplTest {
         when(appointmentRepository.findActiveForBarberInRange(
                         "Alex the Barber", LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 24)))
                 .thenReturn(List.of(earlierToday, laterToday));
-        when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
 
         BarberTimeOffRequest request =
                 new BarberTimeOffRequest(LocalDate.of(2026, 7, 13), LocalDate.of(2026, 7, 24), "Long leave", null);
