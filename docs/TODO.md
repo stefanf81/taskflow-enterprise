@@ -35,7 +35,7 @@ current code stays findable. Section numbers are the ones code comments and spec
 
 ### 1.5 Rate Limiter Fail-Closed Policy on Authentication Routes (Resolved differently)
 - **Resolved differently:** instead of failing closed (503), the limiter now falls back to a per-JVM in-memory counter with the same limits when Redis errors, and skips Redis for 5 s after a failure. Auth routes therefore stay throttled during an outage and a Redis outage no longer adds a timeout to every request. The compose Redis no longer evicts (`noeviction`), so `rate_limit:*` buckets cannot be dropped under memory pressure; a full Redis rejects the write and the fallback counter applies. The original finding follows for context.
-- **Location:** `src/main/java/com/example/taskflow/core/RateLimiterConfig.java:111-113`
+- **Location:** `src/main/java/com/example/taskflow/core/web/RateLimiterConfig.java`
 - **Problem:** `doFilterInternal` catches all Redis execution exceptions and logs a warning, failing open. Under Redis memory eviction (`volatile-lru`) or connection failure, rate limits (20 req/min) on `/api/v1/auth/` routes are bypassed.
 - **Remediation:** Fail closed (HTTP 503 + `Retry-After: 60`) specifically when `isAuthEndpoint` is true, while retaining fail-open behavior for general API routes.
 
@@ -47,7 +47,7 @@ current code stays findable. Section numbers are the ones code comments and spec
 
 ### 1.8 Account-Aware Authentication Throttling (Resolved)
 - **Resolved:** `LoginAttemptLimiter` counts failed logins per username + client IP (10 per 300 s by default, 429 + `Retry-After`, cleared by a successful login) on both `/auth/login` and `/auth/mobile/login`. With `app.state.store=redis` (prod) the counter is a Redis fixed window shared by all replicas (`login_failures:<sha256>`); during a Redis outage a per-JVM counter applies the same limit. The original finding follows for context.
-- **Location:** `src/main/java/com/example/taskflow/core/RateLimiterConfig.java:89-99`, `src/main/java/com/example/taskflow/auth/SecurityConfig.java:226-233`
+- **Location:** `src/main/java/com/example/taskflow/core/web/RateLimiterConfig.java`, `src/main/java/com/example/taskflow/auth/SecurityConfig.java`, `src/main/java/com/example/taskflow/auth/LoginAttemptLimiter.java`
 - **Problem:** The auth bucket keys solely on the client IP (`rate_limit:<ip>:auth`) and `CustomUserDetailsService` carries no per-account attempt state. A distributed attack (botnet / residential proxies / Tor) stays under the 20 req/min per-IP cap while guessing credentials without bound.
 - **Remediation:** Track failed attempts per account in Redis (e.g. a counter updated from `AuthenticationFailureBadCredentialsEvent`) and apply exponential backoff or a temporary throttle to that account. Do not use permanent lockout — it hands attackers a denial-of-service weapon. Retain the per-IP bucket for volumetric bursts.
 
@@ -56,8 +56,8 @@ current code stays findable. Section numbers are the ones code comments and spec
 ## 2. Data Layer & Application Robustness (P1 — High/Medium Priority)
 
 ### 2.1 NullPointerException on Empty Table in Stats Aggregate (Resolved)
-- **Resolved:** every `SUM` in `getAppointmentStats` is wrapped in `COALESCE`. The original finding follows for context.
-- **Location:** `src/main/java/com/example/taskflow/appointment/internal/AppointmentRepository.java:51-60`
+- **Resolved:** `getAppointmentStats` is now a default method on the repository that builds an `AppointmentStatsSnapshot` from the grouped `countPerStatus` query plus the V46 approved-revenue index, summing in Java with zero defaults, so an empty table gives zeros (§90). The original finding follows for context.
+- **Location:** `src/main/java/com/example/taskflow/appointment/internal/AppointmentRepository.java` (`getAppointmentStats`)
 - **Problem:** `getAppointmentStats` computes sums via `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` without `COALESCE`. On a fresh database with zero appointments, SQL returns `NULL` for these sums. Hibernate unboxes these into primitive `long` fields in the `AppointmentStats` record constructor, throwing `NullPointerException`.
 - **Remediation:** Wrap all aggregate `SUM(...)` terms with `COALESCE(SUM(...), 0)`:
   ```sql
