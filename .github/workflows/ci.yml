@@ -930,7 +930,7 @@ jobs:
           cache-node-modules: "true"
 
       - name: Build Production Bundle
-        run: npx ng build
+        run: npm run build:release
 
       # Nginx serves the bundle with `script-src 'self'` (frontend/nginx.conf).
       # Angular's inlineCritical optimization defers the full stylesheet behind

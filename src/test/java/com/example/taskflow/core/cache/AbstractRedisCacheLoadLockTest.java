@@ -10,6 +10,7 @@ import com.example.taskflow.core.RedisTestSupport;
 import com.example.taskflow.core.redis.RedisConnectionRecovery;
 import com.example.taskflow.core.redis.RedisTestAccess;
 import com.example.taskflow.core.web.RateLimiterTestAccess;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,10 +22,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache;
+import org.springframework.data.redis.cache.RedisCache;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
@@ -39,6 +42,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 abstract class AbstractRedisCacheLoadLockTest {
 
     private static final String CACHE = "services";
+    /** These tests cache plain strings; production caches register typed configurations the same way. */
+    private static final RedisCacheConfiguration STRING_VALUES =
+            CacheConfig.cache(Duration.ofMinutes(10), CacheConfig.typedValueSerializer(String.class));
 
     protected abstract String redisUrl();
 
@@ -68,13 +74,15 @@ abstract class AbstractRedisCacheLoadLockTest {
 
     /** One replica: the production cache configuration, wrapped exactly as CacheConfig does. */
     private Cache replica(LettuceConnectionFactory factory, Duration lease, Duration maxWait) {
-        return replica(factory, lease, maxWait, new CacheConfig().cacheConfiguration());
+        return replica(factory, lease, maxWait, STRING_VALUES);
     }
 
     private Cache replica(
             LettuceConnectionFactory factory, Duration lease, Duration maxWait, RedisCacheConfiguration configuration) {
-        RedisCacheManager manager =
-                RedisCacheManager.builder(factory).cacheDefaults(configuration).build();
+        RedisCacheManager manager = RedisCacheManager.builder(factory)
+                .cacheDefaults(configuration)
+                .enableStatistics()
+                .build();
         manager.afterPropertiesSet();
         StringRedisTemplate template = new StringRedisTemplate(factory);
         Object wrapped = CacheConfig.singleFlightPostProcessor(new RedisCacheLoadLock(() -> template, lease), maxWait)
@@ -89,7 +97,7 @@ abstract class AbstractRedisCacheLoadLockTest {
     @Test
     void clearingACacheWithTheScanWriterDeletesOnlyItsOwnKeys() throws InterruptedException {
         RedisCacheManager manager = RedisCacheManager.builder(CacheConfig.scanningCacheWriter(factoryA))
-                .cacheDefaults(new CacheConfig().cacheConfiguration())
+                .cacheDefaults(STRING_VALUES)
                 .build();
         manager.afterPropertiesSet();
         String cleared = "scan-cleared-" + UUID.randomUUID();
@@ -209,6 +217,53 @@ abstract class AbstractRedisCacheLoadLockTest {
         assertNotNull(ttl);
         assertTrue(ttl > 0 && ttl <= Duration.ofMinutes(10).toMillis(), "cached with the cache TTL: " + ttl);
         assertEquals("catalog", b.get(key, () -> "unused"), "served from Redis afterwards");
+    }
+
+    @Test
+    void aColdLoadReadsRedisTwiceAndAWarmHitOnce() {
+        Cache cache = replica(factoryA, Duration.ofSeconds(10), Duration.ofSeconds(5));
+        RedisCache redisCache = (RedisCache) CacheMetricsConfig.WrappedRedisCacheMeterBinderProvider.redisCache(cache);
+
+        assertEquals("catalog", cache.get(key, () -> "catalog"));
+        assertEquals(2, redisCache.getStatistics().getMisses(), "initial GET and read-through GET under the lease");
+
+        assertEquals("catalog", cache.get(key, () -> "unused"));
+        assertEquals(1, redisCache.getStatistics().getHits());
+        assertEquals(3, redisCache.getStatistics().getGets(), "three reads total");
+    }
+
+    @Test
+    void batchedEvictionsImmediatelyRemoveOnlyTheNamedKeysAndCountEveryTarget() {
+        Cache cache = replica(factoryA, Duration.ofSeconds(10), Duration.ofSeconds(5));
+        List<String> keys = IntStream.rangeClosed(0, RedisBackoffCacheManager.BackoffCache.EVICTION_BATCH_SIZE)
+                .mapToObj(index -> key + "-" + index)
+                .toList();
+        String first = CACHE + "::" + keys.getFirst();
+        String last = CACHE + "::" + keys.getLast();
+        String unrelated = "other-cache::" + keys.getFirst();
+
+        var registry = new SimpleMeterRegistry();
+        try {
+            var provider = new CacheMetricsConfig.WrappedRedisCacheMeterBinderProvider(true);
+            provider.getMeterBinder((SingleFlightCacheManager.SingleFlightCache) cache, List.of())
+                    .bindTo(registry);
+            redis.opsForValue().set(first, "old", Duration.ofMinutes(1));
+            redis.opsForValue().set(last, "old", Duration.ofMinutes(1));
+            redis.opsForValue().set(unrelated, "keep", Duration.ofMinutes(1));
+
+            CacheConfig.evictKeys(cache, keys);
+
+            assertFalse(Boolean.TRUE.equals(redis.hasKey(first)));
+            assertFalse(Boolean.TRUE.equals(redis.hasKey(last)), "the second batch has finished too");
+            assertEquals("keep", redis.opsForValue().get(unrelated));
+            var removals = registry.get("cache.removals").tag("cache", CACHE).functionCounter();
+            assertEquals(keys.size(), removals.count());
+            cache.evictIfPresent(key);
+            assertEquals(keys.size() + 1, removals.count(), "the same meter counts single-key evictions");
+        } finally {
+            registry.close();
+            redis.delete(List.of(first, last, unrelated));
+        }
     }
 
     /** A typed cache meets a value the former generic serializer wrote: reloaded and overwritten, never served as null. */

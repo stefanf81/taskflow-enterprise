@@ -215,6 +215,33 @@ test.describe('Content-Security-Policy (nginx image)', () => {
     expect(inlineRefusals).toEqual([]);
   });
 
+  test('only the guest shell prefetches the small booking entry with matching integrity', async ({
+    page,
+    request,
+  }) => {
+    const response = await page.goto('/');
+    const html = (await response?.text()) ?? '';
+    const hint = page.locator('link[rel="prefetch"]');
+    await expect(hint).toHaveCount(1);
+    await expect(hint).toHaveAttribute('crossorigin', 'anonymous');
+    const entry = (await hint.getAttribute('href')) ?? '';
+    expect(entry).toMatch(/^chunk-[\w-]+\.js$/);
+
+    const asset = await request.get(`/${entry}`);
+    expect(asset.ok()).toBe(true);
+    const bytes = await asset.body();
+    expect(bytes.length).toBeLessThanOrEqual(1024);
+    const hash = `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
+    await expect(hint).toHaveAttribute('integrity', hash);
+    const importMap: { integrity: Record<string, string> } = JSON.parse(
+      IMPORT_MAP_PATTERN.exec(html)?.[1] ?? '{}',
+    );
+    expect(importMap.integrity?.[`./${entry}`]).toBe(hash);
+
+    const shell = await request.get('/admin');
+    expect(await shell.text()).not.toContain(`rel="prefetch" href="${entry}"`);
+  });
+
   test('authorizes every inline script of the prerendered landing and the client shell', async ({
     page,
   }) => {

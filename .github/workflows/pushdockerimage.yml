@@ -206,7 +206,7 @@ jobs:
           cache-node-modules: "false"
 
       - name: Build Production Bundle
-        run: npx ng build
+        run: npm run build:release
 
       - name: Upload Frontend Bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

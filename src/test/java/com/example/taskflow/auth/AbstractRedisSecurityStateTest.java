@@ -297,6 +297,8 @@ abstract class AbstractRedisSecurityStateTest {
         List<String> args = new ArrayList<>(List.of(
                 "--server.port=0",
                 "--app.state.store=redis",
+                // Disabling cache-load leases must leave Redis-backed security state shared.
+                "--app.cache.single-flight.distributed-lease-enabled=false",
                 "--spring.cache.type=redis",
                 "--spring.data.redis.host=" + uri.getHost(),
                 "--spring.data.redis.port=" + uri.getPort(),

@@ -34,4 +34,12 @@ class HibernateCacheSettingsTest {
         assertEquals(
                 "false", String.valueOf(entityManagerFactory.getProperties().get("hibernate.cache.use_query_cache")));
     }
+
+    /** The admin search's Specification plans are cached (BENCHMARKS.md §96); Hibernate 7 leaves this off. */
+    @Test
+    void criteriaPlansAreCached() {
+        assertEquals(
+                "true",
+                String.valueOf(entityManagerFactory.getProperties().get("hibernate.criteria.plan_cache_enabled")));
+    }
 }

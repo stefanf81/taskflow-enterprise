@@ -212,15 +212,16 @@ dependencies {
 	// and list it in checkBomOverrides below.
 	// Jackson — explicit pins so dependency tooling sees the correct versions
 	// (BOM property overrides are not resolved consistently by all tooling).
-	//   - jackson-databind 2.x / jackson-core 2.x: fixes 8 CVEs (HIGH: async parser bypass,
-	//     MEDIUM: @JsonIgnore/@JsonView bypasses, PTV bypass, SSRF, etc.)
-	//   - jackson-annotations 2.x: MUST be >= 2.22 for JsonApplyView used by Jackson 3.x
-	//     backward-compat module. 2.22 also includes 2.22.1 CVE fixes.
+	//   - jackson-annotations 2.x: the annotation package Jackson 3 still uses. MUST be >= 2.22 for
+	//     JsonApplyView; 2.22 also includes the 2.22.1 CVE fixes.
 	//   - jackson-databind 3.x: fixes CVE-2026-59889 (@JsonView bypass for @JsonUnwrapped)
-	implementation libs.jackson2.databind
-	implementation libs.jackson2.core
+	// Jackson 2 databind/core are test-only: the generic Jackson 2 cache serializer was their last
+	// runtime user and nothing else in the boot JAR depends on them (BENCHMARKS.md §96). Tests still
+	// build JSON with Jackson 2's ObjectMapper.
 	implementation libs.jackson.annotations
 	implementation libs.jackson3.databind
+	testImplementation libs.jackson2.databind
+	testImplementation libs.jackson2.core
 	implementation libs.hibernate.core
 	// Hibernate 2nd-level cache with the Caffeine JCache region factory: test classpath only. L2 is
 	// off in every profile; HibernateL2CacheBenchmarkTest and HibernateCacheSettingsTest use them.

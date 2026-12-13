@@ -6,17 +6,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 import com.example.taskflow.core.redis.RedisBackoff;
+import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.cache.Cache;
 import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.cache.RedisCache;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 
 /** While the store fails, reads skip it for the back-off interval and loaders run directly. */
 class RedisBackoffCacheManagerTest {
@@ -56,6 +65,19 @@ class RedisBackoffCacheManagerTest {
         assertEquals("value-1", cache.get("k", loader));
         assertEquals("value-1", cache.get("k", loader));
         assertEquals(1, loads.get(), "the second read is a hit");
+    }
+
+    @Test
+    void aFailedWriteAfterAMissReturnsTheLoadedValueWithoutLoadingAgain() {
+        store.failReadThroughWrite.set(true);
+
+        assertEquals("value-1", cache.get("k", loader));
+        assertEquals(1, loads.get(), "the database result survives the failed cache write");
+        assertNull(store.lookupRaw("k"));
+
+        int callsAfterFailure = store.calls.get();
+        assertEquals("value-2", cache.get("k", loader));
+        assertEquals(callsAfterFailure, store.calls.get(), "no store calls while backing off");
     }
 
     @Test
@@ -128,6 +150,68 @@ class RedisBackoffCacheManagerTest {
     }
 
     @Test
+    void aFailedBatchStopsFurtherDeletesAndClearsTheCacheBeforeTheNextRedisRead() {
+        RedisCache redis = mock(RedisCache.class);
+        RedisCacheWriter writer = mock(RedisCacheWriter.class);
+        when(redis.getName()).thenReturn("things");
+        when(redis.getCacheConfiguration()).thenReturn(new CacheConfig().cacheConfiguration());
+        when(redis.getNativeCache()).thenReturn(writer);
+        when(writer.execute(any())).thenThrow(new RedisConnectionFailureException("Redis write timed out"));
+        Cache wrapped = new SingleFlightCacheManager(
+                        new RedisBackoffCacheManager(new SingleCacheManager(redis), backoff))
+                .getCache("things");
+        var keys = IntStream.rangeClosed(0, RedisBackoffCacheManager.BackoffCache.EVICTION_BATCH_SIZE)
+                .mapToObj(Integer::toString)
+                .toList();
+
+        assertDoesNotThrow(() -> CacheConfig.evictKeys(wrapped, keys));
+        verify(writer, times(1)).execute(any());
+        assertNull(wrapped.get("0"));
+        verify(redis, never()).get("0");
+
+        now.addAndGet(5_000);
+        wrapped.get("0");
+
+        var operations = inOrder(redis);
+        operations.verify(redis).invalidate();
+        operations.verify(redis).get("0");
+    }
+
+    @Test
+    void readsBypassARedisCacheWhileAnotherCallerClearsItAfterAnOutage() throws Exception {
+        RedisCache redis = mock(RedisCache.class);
+        Cache wrapped = new RedisBackoffCacheManager(new SingleCacheManager(redis), backoff).getCache("things");
+        var clearing = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        when(redis.invalidate()).thenAnswer(invocation -> {
+            clearing.countDown();
+            return finish.await(5, TimeUnit.SECONDS);
+        });
+        backoff.recordFailure(new RedisConnectionFailureException("Redis down"));
+        CacheConfig.evictKeys(wrapped, List.of("0", "1"));
+        backoff.recordSuccess(); // another cache sharing the back-off has already recovered
+
+        try (var requests = Executors.newSingleThreadExecutor()) {
+            var recovery = requests.submit(() -> wrapped.get("0"));
+            try {
+                assertTrue(clearing.await(5, TimeUnit.SECONDS));
+                assertNull(wrapped.get("0"), "concurrent reads bypass Redis while the clear is in flight");
+                assertFalse(wrapped.evictIfPresent("1"), "the skipped eviction must be cleared on the next read");
+            } finally {
+                finish.countDown();
+            }
+            assertNull(recovery.get(5, TimeUnit.SECONDS));
+        }
+        verify(redis, never()).get("0");
+
+        wrapped.get("0");
+
+        var operations = inOrder(redis);
+        operations.verify(redis, times(2)).invalidate();
+        operations.verify(redis).get("0");
+    }
+
+    @Test
     void aHealthyEvictionRemovesOnlyItsKey() {
         cache.put("k", "v");
         cache.put("other", "kept");
@@ -186,6 +270,7 @@ class RedisBackoffCacheManagerTest {
     /** A cache that fails like an unreachable Redis while {@link #down} is set. */
     private static final class FlakyCache extends ConcurrentMapCache {
         final AtomicBoolean down = new AtomicBoolean();
+        final AtomicBoolean failReadThroughWrite = new AtomicBoolean();
         final AtomicInteger calls = new AtomicInteger();
 
         FlakyCache(String name) {
@@ -210,9 +295,24 @@ class RedisBackoffCacheManagerTest {
         }
 
         @Override
+        @SuppressWarnings("unchecked")
         public <T> T get(Object key, Callable<T> valueLoader) {
             touch();
-            return super.get(key, valueLoader);
+            ValueWrapper hit = super.get(key);
+            if (hit != null) {
+                return (T) hit.get();
+            }
+            T value;
+            try {
+                value = valueLoader.call();
+            } catch (Exception e) {
+                throw new ValueRetrievalException(key, valueLoader, e);
+            }
+            if (failReadThroughWrite.get()) {
+                throw new RedisConnectionFailureException("Redis write timed out");
+            }
+            super.put(key, value);
+            return value;
         }
 
         @Override

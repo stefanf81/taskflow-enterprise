@@ -2,8 +2,8 @@ package com.example.taskflow.core.cache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.example.taskflow.appointment.BarberResponse;
 import com.example.taskflow.appointment.PublicBarberResponse;
@@ -12,16 +12,13 @@ import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.serializer.RedisSerializer;
 
 /**
  * Round-trips the cached DTOs through the typed serializers every feature cache uses
- * ({@link CacheConfig#listCache}) and through {@link CacheConfig#cacheValueSerializer()}, the generic
- * default of a cache without its own configuration, so the allow-list is tested where it lives.
+ * ({@link CacheConfig#listCache}), and checks that the defaults of an unregistered cache refuse values.
  */
 class CacheRedisSerializationTest {
 
@@ -61,86 +58,62 @@ class CacheRedisSerializationTest {
         assertEquals(List.of(), read(slots, write(slots, List.of())));
     }
 
-    /** Entries written by the former generic serializer are misses (reloaded and overwritten), not errors. */
+    /**
+     * Entries written by the former generic Jackson 2 serializer (type ids, kept here as literal JSON)
+     * are misses (reloaded and overwritten), not errors.
+     */
     @Test
     void entriesInTheFormerGenericFormatReadAsMisses() {
-        RedisSerializer<Object> former = CacheConfig.cacheValueSerializer();
         RedisCacheConfiguration services = CacheConfig.listCache(Duration.ofMinutes(10), ServiceItemResponse.class);
         RedisCacheConfiguration barbers = CacheConfig.listCache(Duration.ofMinutes(10), BarberResponse.class);
         RedisCacheConfiguration slots = CacheConfig.listCache(Duration.ofMinutes(2), String.class);
 
         assertNull(read(
                 services,
-                former.serialize(List.of(new ServiceItemResponse(1L, "Cut", BigDecimal.TEN, 30, "hair", "d")))));
+                bytes("[\"java.util.ImmutableCollections$List12\",[{\"@class\":"
+                        + "\"com.example.taskflow.catalog.ServiceItemResponse\",\"id\":1,\"name\":\"Cut\","
+                        + "\"price\":[\"java.math.BigDecimal\",10],\"durationMinutes\":30}]]")));
         assertNull(read(
                 barbers,
-                former.serialize(new ArrayList<>(List.of(new BarberResponse(1L, "A", "a@example.com", "555"))))));
-        assertNull(read(slots, former.serialize(List.of("09:00", "10:00"))));
-        assertNull(read(slots, former.serialize(List.of())));
-        assertNull(read(slots, "not json".getBytes(StandardCharsets.UTF_8)));
+                bytes("[\"java.util.ArrayList\",[{\"@class\":"
+                        + "\"com.example.taskflow.appointment.BarberResponse\",\"id\":1,\"name\":\"A\"}]]")));
+        assertNull(read(slots, bytes("[\"java.util.ImmutableCollections$List12\",[\"09:00\",\"10:00\"]]")));
+        assertNull(read(slots, bytes("[\"java.util.ImmutableCollections$ListN\",[]]")));
+        assertNull(read(slots, bytes("not json")));
     }
 
     /** A type id in the stored JSON cannot make the typed reader instantiate another class. */
     @Test
     void storedTypeIdsCannotSelectTheClass() {
         RedisCacheConfiguration services = CacheConfig.listCache(Duration.ofMinutes(10), ServiceItemResponse.class);
-        Object back = read(services, "[[\"java.util.HashMap\",{}]]".getBytes(StandardCharsets.UTF_8));
+        Object back = read(services, bytes("[[\"java.util.HashMap\",{}]]"));
         assertNull(back);
     }
 
     @Test
-    void barberResponseList_roundTrip() {
-        RedisSerializer<Object> s = CacheConfig.cacheValueSerializer();
-        List<BarberResponse> original = List.of(
+    void typedListsOfEveryCachedDtoRoundTrip() {
+        RedisCacheConfiguration barbers = CacheConfig.listCache(Duration.ofMinutes(10), BarberResponse.class);
+        RedisCacheConfiguration publicBarbers =
+                CacheConfig.listCache(Duration.ofMinutes(10), PublicBarberResponse.class);
+        List<BarberResponse> staff = List.of(
                 new BarberResponse(1L, "Barber A", "a@example.com", "555-1"),
                 new BarberResponse(2L, "Barber B", "b@example.com", "555-2"));
-        byte[] bytes = s.serialize(original);
-        assertNotNull(bytes);
-        Object deserialized = s.deserialize(bytes);
-        assertNotNull(deserialized);
-        @SuppressWarnings("unchecked")
-        List<BarberResponse> list = (List<BarberResponse>) deserialized;
-        assertEquals(2, list.size());
-        assertEquals("Barber A", list.get(0).name());
+        List<PublicBarberResponse> roster = List.of(new PublicBarberResponse(1L, "Barber A"));
+
+        assertEquals(staff, read(barbers, write(barbers, staff)));
+        assertEquals(roster, read(publicBarbers, write(publicBarbers, roster)));
+        assertEquals(List.of(), read(barbers, write(barbers, List.of())));
     }
 
+    /** The defaults refuse values: an unregistered cache fails loudly instead of choosing a format. */
     @Test
-    void publicBarberResponseList_roundTrip() {
-        RedisSerializer<Object> s = CacheConfig.cacheValueSerializer();
-        List<PublicBarberResponse> original = List.of(new PublicBarberResponse(1L, "Barber A"));
-        byte[] bytes = s.serialize(original);
-        assertNotNull(bytes);
-        Object deserialized = s.deserialize(bytes);
-        assertNotNull(deserialized);
-        @SuppressWarnings("unchecked")
-        List<PublicBarberResponse> list = (List<PublicBarberResponse>) deserialized;
-        assertEquals(1, list.size());
-        assertEquals("Barber A", list.get(0).name());
+    void theDefaultConfigurationRefusesToSerialize() {
+        RedisCacheConfiguration defaults = new CacheConfig().cacheConfiguration();
+        assertThrows(IllegalStateException.class, () -> write(defaults, List.of("09:00")));
+        assertThrows(IllegalStateException.class, () -> read(defaults, bytes("[]")));
     }
 
-    @Test
-    void serviceItemResponseList_roundTrip() {
-        RedisSerializer<Object> s = CacheConfig.cacheValueSerializer();
-        List<ServiceItemResponse> original =
-                List.of(new ServiceItemResponse(1L, "Cut", BigDecimal.valueOf(25.00), 30, "hair", "desc"));
-        byte[] bytes = s.serialize(original);
-        assertNotNull(bytes);
-        Object deserialized = s.deserialize(bytes);
-        assertNotNull(deserialized);
-        @SuppressWarnings("unchecked")
-        List<ServiceItemResponse> list = (List<ServiceItemResponse>) deserialized;
-        assertEquals(1, list.size());
-        assertEquals("Cut", list.get(0).name());
-        assertEquals(0, BigDecimal.valueOf(25.00).compareTo(list.get(0).price()));
-    }
-
-    @Test
-    void emptyList_roundTrip() {
-        RedisSerializer<Object> s = CacheConfig.cacheValueSerializer();
-        List<BarberResponse> original = List.of();
-        byte[] bytes = s.serialize(original);
-        assertNotNull(bytes);
-        Object deserialized = s.deserialize(bytes);
-        assertNotNull(deserialized);
+    private static byte[] bytes(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
     }
 }

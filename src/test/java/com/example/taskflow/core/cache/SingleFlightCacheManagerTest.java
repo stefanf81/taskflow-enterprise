@@ -458,6 +458,23 @@ class SingleFlightCacheManagerTest {
         assertEquals(java.time.Duration.ofMillis(2500), lock.getLease());
     }
 
+    @Test
+    void disablingTheLeaseKeepsLocalSingleFlightAndBackoffOnTheRedisCacheManager() {
+        var environment = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("app.state.store", "redis")
+                .withProperty("app.cache.single-flight.distributed-lease-enabled", "false");
+        BeanPostProcessor processor =
+                CacheConfig.singleFlightCacheManagerPostProcessor(environment, neverResolvedTemplate());
+        RedisCacheManager redis =
+                RedisCacheManager.builder(mock(RedisConnectionFactory.class)).build();
+
+        SingleFlightCacheManager wrapped = assertInstanceOf(
+                SingleFlightCacheManager.class, processor.postProcessAfterInitialization(redis, "cacheManager"));
+        assertEquals(null, wrapped.getDistributedLock());
+        RedisBackoffCacheManager backoff = assertInstanceOf(RedisBackoffCacheManager.class, wrapped.getDelegate());
+        assertSame(redis, backoff.getDelegate());
+    }
+
     /** Fails the test if the template is resolved: creating the post-processor must stay offline. */
     @SuppressWarnings("unchecked")
     private static org.springframework.beans.factory.ObjectProvider<

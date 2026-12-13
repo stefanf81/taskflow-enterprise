@@ -94,6 +94,10 @@ The dev server bundles `@taskflow/schemas` with the app instead of prebundling i
 Vite's dependency optimizer could not resolve their extensionless imports, which
 crashed `ng serve` on the first page load.
 
+For a production nginx image, build the assets with `npm run build:release` in `frontend/`
+before running Docker. This is the command used by `start-docker.sh` and CI; it adds the
+guest landing page's booking-wizard prefetch hint using the generated chunk name.
+
 Install the browser required for frontend E2E tests once per machine:
 
 ```bash

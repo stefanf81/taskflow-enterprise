@@ -2,15 +2,21 @@ package com.example.taskflow.core.cache;
 
 import com.example.taskflow.core.redis.RedisBackoff;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.support.AbstractValueAdaptingCache;
+import org.springframework.data.redis.cache.RedisCache;
+import org.springframework.data.redis.util.ByteUtils;
 
 /**
  * Keeps reads off a failing Redis. After a cache command fails, reads skip Redis for the
@@ -58,12 +64,18 @@ final class RedisBackoffCacheManager implements CacheManager {
 
     static final class BackoffCache implements Cache {
 
+        static final int EVICTION_BATCH_SIZE = 256;
+
         private final Cache delegate;
         private final RedisBackoff backoff;
         /** Every Redis cache here disables null values, so a null from get(key, loader) means unreadable. */
         private final boolean nullValuesNotCached;
-        /** An eviction was skipped or failed: the whole cache is cleared before Redis is used again. */
-        private final AtomicBoolean missedEviction = new AtomicBoolean();
+        /** A skipped or failed eviction makes the cache unusable until that generation is cleared. */
+        private final AtomicLong missedEvictions = new AtomicLong();
+
+        private volatile long clearedEvictions;
+        private final ReentrantLock recoveryLock = new ReentrantLock();
+        private final LongAdder batchEvictions = new LongAdder();
 
         BackoffCache(Cache delegate, RedisBackoff backoff) {
             this.delegate = delegate;
@@ -124,28 +136,48 @@ final class RedisBackoffCacheManager implements CacheManager {
             if (!redisUsable()) {
                 return load(key, valueLoader);
             }
+            LoadAttempt<T> attempt = new LoadAttempt<>(valueLoader);
             T value;
             try {
-                value = delegate.get(key, valueLoader);
+                value = delegate.get(key, attempt);
                 backoff.recordSuccess();
             } catch (ValueRetrievalException e) {
                 throw e; // the loader failed, not the store
             } catch (RuntimeException e) {
                 backoff.recordFailure(e);
-                return load(key, valueLoader);
+                // The read-through write can fail after the database already returned a value.
+                return attempt.completed ? attempt.value : load(key, valueLoader);
             }
-            if (value == null && nullValuesNotCached) {
-                // Only a stored value the serializer could not read (an older format) comes back
-                // as null: the Redis writer returns the existing bytes without calling the loader,
-                // so load it here and overwrite the entry instead of serving null until it expires.
-                // The overwrite goes through put(): a failed write is a store failure, it must not
-                // run the loader a second time.
-                value = load(key, valueLoader);
-                if (value != null) {
-                    put(key, value);
-                }
+            if (value != null || !nullValuesNotCached) {
+                return value;
+            }
+            if (attempt.completed) {
+                return attempt.value;
+            }
+            // The writer found bytes (such as an older format) the serializer could not read.
+            // Reload and overwrite them; put() records a failed overwrite without reloading.
+            value = load(key, valueLoader);
+            if (value != null) {
+                put(key, value);
             }
             return value;
+        }
+
+        private static final class LoadAttempt<T> implements Callable<T> {
+            private final Callable<T> loader;
+            private T value;
+            private boolean completed;
+
+            LoadAttempt(Callable<T> loader) {
+                this.loader = loader;
+            }
+
+            @Override
+            public T call() throws Exception {
+                value = loader.call();
+                completed = true;
+                return value;
+            }
         }
 
         private static <T> T load(Object key, Callable<T> valueLoader) {
@@ -192,6 +224,37 @@ final class RedisBackoffCacheManager implements CacheManager {
             return evicting(() -> delegate.evictIfPresent(key));
         }
 
+        void evictKeys(List<String> keys) {
+            if (!(delegate instanceof RedisCache redis)) {
+                keys.forEach(this::evictIfPresent);
+                return;
+            }
+            for (int first = 0; first < keys.size(); first += EVICTION_BATCH_SIZE) {
+                List<String> batch = keys.subList(first, Math.min(first + EVICTION_BATCH_SIZE, keys.size()));
+                if (!evicting(() -> evictBatch(redis, batch))) {
+                    return; // the failed or skipped batch marked the whole cache for recovery
+                }
+            }
+        }
+
+        private boolean evictBatch(RedisCache redis, List<String> keys) {
+            var configuration = redis.getCacheConfiguration();
+            String prefix = configuration.usePrefix() ? configuration.getKeyPrefixFor(getName()) : "";
+            var serializer = configuration.getKeySerializationPair();
+            byte[][] serialized = keys.stream()
+                    .map(key -> ByteUtils.getBytes(serializer.write(prefix + key)))
+                    .toArray(byte[][]::new);
+            redis.getNativeCache()
+                    .execute(connection -> connection.keyCommands().del(serialized));
+            // The writer's evictIfPresent counts every targeted key, including keys already absent.
+            batchEvictions.add(keys.size());
+            return true;
+        }
+
+        long getBatchEvictions() {
+            return batchEvictions.sum();
+        }
+
         @Override
         public void clear() {
             evicting(() -> {
@@ -209,9 +272,9 @@ final class RedisBackoffCacheManager implements CacheManager {
          * Runs an eviction unless Redis is being skipped; a skipped or failed one marks the cache so
          * it is cleared as a whole before Redis serves it again. Returns false when nothing was done.
          */
-        private boolean evicting(java.util.function.BooleanSupplier eviction) {
+        private boolean evicting(BooleanSupplier eviction) {
             if (!redisUsable()) {
-                missedEviction.set(true);
+                missedEvictions.incrementAndGet();
                 return false;
             }
             try {
@@ -219,7 +282,7 @@ final class RedisBackoffCacheManager implements CacheManager {
                 backoff.recordSuccess();
                 return result;
             } catch (RuntimeException e) {
-                missedEviction.set(true);
+                missedEvictions.incrementAndGet();
                 backoff.recordFailure(e);
                 return false;
             }
@@ -227,24 +290,33 @@ final class RedisBackoffCacheManager implements CacheManager {
 
         /**
          * Whether this call may use Redis now ({@link RedisBackoff#allowRequest()}). If an eviction was
-         * missed meanwhile, the cache is cleared first. The mark is taken before clearing, so an
-         * eviction skipped while the clear runs marks the cache again rather than being lost.
+         * missed meanwhile, bypass the cache until one caller has cleared it. Keep evictions skipped
+         * during the clear pending: they may have arrived after the scan passed their keys.
          */
         private boolean redisUsable() {
             if (!backoff.allowRequest()) {
                 return false;
             }
-            if (missedEviction.getAndSet(false)) {
-                try {
-                    delegate.invalidate();
-                    backoff.recordSuccess();
-                } catch (RuntimeException e) {
-                    missedEviction.set(true);
-                    backoff.recordFailure(e);
-                    return false;
-                }
+            if (missedEvictions.get() == clearedEvictions) {
+                return true;
             }
-            return true;
+            if (!recoveryLock.tryLock()) {
+                return false;
+            }
+            try {
+                long missed = missedEvictions.get();
+                if (missed != clearedEvictions) {
+                    delegate.invalidate();
+                    clearedEvictions = missed;
+                    backoff.recordSuccess();
+                }
+                return missedEvictions.get() == clearedEvictions;
+            } catch (RuntimeException e) {
+                backoff.recordFailure(e);
+                return false;
+            } finally {
+                recoveryLock.unlock();
+            }
         }
     }
 }

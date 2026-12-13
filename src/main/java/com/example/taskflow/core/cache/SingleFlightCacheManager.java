@@ -23,8 +23,9 @@ import org.springframework.cache.CacheManager;
  * serialises loads inside this JVM and, optionally, takes a per-key Redis lease on misses only.
  *
  * <p><b>How.</b> A hit is served without any coordination. On a miss the first caller for a
- * (cache, key) becomes the <em>flight</em>: it re-checks the cache and runs the loader through the
- * delegate. Callers that miss while a flight is under way wait for its outcome instead of loading:
+ * (cache, key) becomes the <em>flight</em>: it uses the delegate's read-through operation to
+ * re-check the cache and run the loader on a miss. Callers that miss while a flight is under way wait
+ * for its outcome instead of loading:
  * its value, or, if it failed, one more flight. A caller whose second flight fails too gets that
  * failure. A waiter used to take the flight's lock after it failed and load again itself, one
  * after another: while the database was down every load waited out the pool's connection timeout,
@@ -182,13 +183,9 @@ class SingleFlightCacheManager implements CacheManager {
         private <T> T fly(Object key, Callable<T> valueLoader, Flight flight) {
             T value;
             try {
-                // Re-check: the previous flight may have stored the value since this caller missed.
-                ValueWrapper stored = delegate.get(key);
-                value = stored != null
-                        ? cast(stored.get())
-                        : distributedLock == null
-                                ? delegate.get(key, valueLoader)
-                                : loadUnderDistributedLock(key, valueLoader);
+                value = distributedLock == null
+                        ? delegate.get(key, valueLoader)
+                        : loadUnderDistributedLock(key, valueLoader);
             } catch (RuntimeException | Error e) {
                 flights.remove(key, flight);
                 flight.outcome.completeExceptionally(e);
@@ -231,13 +228,8 @@ class SingleFlightCacheManager implements CacheManager {
                 }
                 if (token != null) {
                     try {
-                        // A previous lease holder may have written the value just before we got in.
-                        ValueWrapper stored = delegate.get(key);
-                        if (stored != null) {
-                            @SuppressWarnings("unchecked")
-                            T value = (T) stored.get();
-                            return value;
-                        }
+                        // The delegate checks for a value published since our initial miss and
+                        // writes synchronously on a miss, before the lease is released.
                         return delegate.get(key, valueLoader);
                     } finally {
                         distributedLock.release(name, key, token);

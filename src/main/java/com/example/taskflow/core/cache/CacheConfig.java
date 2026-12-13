@@ -3,10 +3,6 @@ package com.example.taskflow.core.cache;
 import com.example.taskflow.core.SharedStateStore;
 import com.example.taskflow.core.redis.RedisBackoff;
 import com.example.taskflow.core.redis.RedisConnectionRecovery;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import java.time.Duration;
 import java.util.List;
 import org.slf4j.Logger;
@@ -15,6 +11,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.cache.autoconfigure.RedisCacheManagerBuilderCustomizer;
+import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,10 +19,10 @@ import org.springframework.core.env.Environment;
 import org.springframework.data.redis.cache.BatchStrategies;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheManager.RedisCacheManagerBuilder;
 import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.JacksonJsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.RedisSerializer;
@@ -45,13 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
  * cannot be read (e.g. still in the old format right after a deploy) is a miss, see
  * {@link #typedValueSerializer(JavaType)}.
  *
- * <p>The generic serializer below remains only as the default of a cache that has no
- * configuration of its own; no feature cache uses it. <b>Dependency note:</b> its
- * {@code activateDefaultTyping} and {@code BasicPolymorphicTypeValidator} are deprecated in
- * Jackson 2.x; the explicit allow-list keeps its deserialization surface to the listed types.
+ * <p>There is no generic fallback: a cache name without its own configuration is not created on
+ * demand, and the defaults refuse to serialize ({@link #UNCONFIGURED_VALUE_SERIALIZER}).
  */
 @Configuration
-@SuppressWarnings({"deprecation", "removal"})
 public class CacheConfig {
 
     private static final Logger log = LoggerFactory.getLogger(CacheConfig.class);
@@ -83,6 +77,17 @@ public class CacheConfig {
         return typedValueSerializer(CACHE_MAPPER.constructType(type));
     }
 
+    /** Removes known string keys before returning, without scanning or evicting unrelated entries. */
+    public static void evictKeys(Cache cache, List<String> keys) {
+        Cache target =
+                cache instanceof SingleFlightCacheManager.SingleFlightCache flight ? flight.getDelegate() : cache;
+        if (target instanceof RedisBackoffCacheManager.BackoffCache backoff) {
+            backoff.evictKeys(keys);
+        } else {
+            keys.forEach(cache::evictIfPresent);
+        }
+    }
+
     /**
      * Typed serializer whose unreadable values read as {@code null}: a miss for {@code get(key)}, and
      * {@link RedisBackoffCacheManager} loads and overwrites such an entry on {@code get(key, loader)}
@@ -111,80 +116,35 @@ public class CacheConfig {
     }
 
     /**
-     * P4: Explicit allow-list for Jackson default typing instead of the unsafe
-     * LaissezFaireSubTypeValidator. Only the concrete types we actually cache are
-     * permitted to be reconstructed from Redis, eliminating the polymorphic
-     * deserialization (gadget-vector) attack surface.
-     *
-     * We use allowIfSubType (not allowIfBaseType) because GenericJackson2JsonRedisSerializer
-     * always uses {@code Object} as the declared base type, so the base-type check would never
-     * match. The concrete runtime type is what gets stored in the {@code @class} JSON property
-     * and what the validator needs to approve.
-     *
-     * DefaultTyping is set to EVERYTHING (not NON_FINAL) because JDK 21+
-     * {@code List.of()} returns {@code ImmutableCollections$ListN} — a
-     * <b>final</b> inner class. NON_FINAL skips final types, so no {@code @class}
-     * is written and Jackson cannot resolve the type on deserialization (it
-     * falls into a code path that misinterprets the first array element as a
-     * type ID, surfacing an InvalidTypeIdException).
-     *
-     * The allowed types cover every concrete type that appears in a cached
-     * value.  All are JDK standard-library types or our own domain record with
-     * no known deserialization gadgets, keeping this configuration secure.
+     * Value serializer of the cache defaults. Every production cache registers its own typed
+     * configuration, and caches are not created on demand, so this is reached only if a cache name
+     * is added to the defaults without a configuration of its own. Failing then is safer than a
+     * serializer that lets stored data choose the class.
      */
-    private static final PolymorphicTypeValidator CACHE_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
-            .allowIfSubType("com.example.taskflow.appointment.AppointmentStats")
-            .allowIfSubType("com.example.taskflow.appointment.BarberResponse")
-            .allowIfSubType("com.example.taskflow.appointment.PublicBarberResponse")
-            .allowIfSubType("com.example.taskflow.catalog.ServiceItemResponse")
-            .allowIfSubType("java.util.ArrayList")
-            // List types from JDK 21+ List.of() and other collection
-            // factories. ImmutableCollections inner classes are
-            // package-private so Class.isAssignableFrom may fail;
-            // enumerating them explicitly guarantees matching.
-            .allowIfSubType("java.util.ImmutableCollections$ListN")
-            .allowIfSubType("java.util.ImmutableCollections$List12")
-            .allowIfSubType("java.util.Collections$EmptyList")
-            .allowIfSubType("java.util.Collections$SingletonList")
-            .allowIfSubType("java.util.Arrays$ArrayList")
-            // Value types that appear as elements of cached collections
-            .allowIfSubType("java.lang.String")
-            .allowIfSubType("java.lang.Long")
-            .allowIfSubType("java.lang.Double")
-            .allowIfSubType("java.lang.Integer")
-            .allowIfSubType("java.math.BigDecimal")
-            .build();
+    static final RedisSerializer<Object> UNCONFIGURED_VALUE_SERIALIZER = new RedisSerializer<>() {
+        @Override
+        public byte[] serialize(Object value) {
+            throw unconfigured();
+        }
 
-    private static ObjectMapper redisObjectMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        // EVERYTHING (not NON_FINAL): JDK 21+ List.of() returns final inner
-        // classes that NON_FINAL skips, leaving bare JSON arrays in Redis
-        // that Jackson cannot deserialize. EVERYTHING ensures @class is
-        // always written; the explicit allow-list (PolymorphicTypeValidator)
-        // still gates what types can be reconstructed.
-        mapper.activateDefaultTyping(
-                CACHE_TYPE_VALIDATOR, ObjectMapper.DefaultTyping.EVERYTHING, JsonTypeInfo.As.PROPERTY);
-        return mapper;
-    }
+        @Override
+        public Object deserialize(byte[] bytes) {
+            throw unconfigured();
+        }
 
-    private static final RedisSerializer<Object> CACHE_VALUE_SERIALIZER =
-            new GenericJackson2JsonRedisSerializer(redisObjectMapper());
-
-    /**
-     * The generic default value serializer (thread-safe). Package-private so
-     * {@code CacheRedisSerializationTest} exercises it instead of a duplicated copy that could drift
-     * from the allow-list.
-     */
-    static RedisSerializer<Object> cacheValueSerializer() {
-        return CACHE_VALUE_SERIALIZER;
-    }
+        private IllegalStateException unconfigured() {
+            return new IllegalStateException("This Redis cache has no typed value configuration; register one "
+                    + "with a RedisCacheManagerBuilderCustomizer (CacheConfig.listCache/cache)");
+        }
+    };
 
     /**
      * BKG-7: wraps the Redis cache manager (only) in a {@link SingleFlightCacheManager}. Spring Data
      * Redis' default non-locking writer ignores {@code @Cacheable(sync = true)}, so without this a
      * cold or just-evicted key is loaded once per concurrent request. The decorator serialises loads
-     * per (cache, key) inside this JVM, and with {@code app.state.store=redis} also across replicas
-     * through a per-key Redis lease ({@link RedisCacheLoadLock}, taken on misses only; lease
+     * per (cache, key) inside this JVM, and with {@code app.state.store=redis} and
+     * {@code app.cache.single-flight.distributed-lease-enabled=true} also across replicas through a
+     * per-key Redis lease ({@link RedisCacheLoadLock}, taken on misses only; lease
      * {@code app.cache.single-flight.lock-lease-ms}, default 10 s; a caller that lost the lease waits
      * at most {@code app.cache.single-flight.max-wait-ms}, default 5 s, before loading itself). Any
      * Redis error on the lease falls back to the per-JVM behaviour. Beneath it,
@@ -203,8 +163,8 @@ public class CacheConfig {
             Environment environment,
             ObjectProvider<StringRedisTemplate> redisTemplate,
             ObjectProvider<RedisConnectionRecovery> connectionRecovery) {
-        boolean sharedLease = SharedStateStore.isRedis(environment);
         SingleFlightProperties singleFlight = SingleFlightProperties.bind(environment);
+        boolean sharedLease = singleFlight.distributedLeaseEnabled() && SharedStateStore.isRedis(environment);
         Duration lease = singleFlight.lockLease();
         Duration maxWait = singleFlight.maxWait();
         return new BeanPostProcessor() {
@@ -272,11 +232,17 @@ public class CacheConfig {
     }
 
     /**
-     * Default for a cache without a configuration of its own (each feature module registers its
-     * caches with a {@code RedisCacheManagerBuilderCustomizer}): generic, allow-listed serializer.
+     * Defaults for a cache without a configuration of its own. Each feature module registers its
+     * caches with a {@code RedisCacheManagerBuilderCustomizer}; any other name is refused.
      */
     @Bean
     public RedisCacheConfiguration cacheConfiguration() {
-        return cache(Duration.ofMinutes(10), cacheValueSerializer());
+        return cache(Duration.ofMinutes(10), UNCONFIGURED_VALUE_SERIALIZER);
+    }
+
+    /** {@code @Cacheable} on an unregistered name fails at its first use instead of using the defaults. */
+    @Bean
+    public RedisCacheManagerBuilderCustomizer registeredCachesOnly() {
+        return RedisCacheManagerBuilder::disableCreateOnMissingCache;
     }
 }

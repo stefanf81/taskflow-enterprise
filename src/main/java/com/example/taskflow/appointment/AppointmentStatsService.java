@@ -5,9 +5,11 @@ import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import com.example.taskflow.core.LogSanitizer;
+import com.example.taskflow.core.cache.CacheConfig;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.slf4j.Logger;
@@ -24,8 +26,8 @@ import org.springframework.stereotype.Service;
  * not deferred. The production Redis cache uses Boot's default non-locking
  * {@code RedisCacheWriter}, whose {@code evict}/{@code clear} operations are
  * asynchronous with a reactive-capable connection factory (Lettuce). This class
- * therefore uses {@link Cache#evictIfPresent(Object)} (a blocking {@code DEL})
- * and {@link Cache#invalidate()} (a blocking scan+delete) rather than
+ * therefore uses blocking deletes for specific keys and {@link Cache#invalidate()}
+ * (a blocking scan+delete) rather than
  * {@code evict}/{@code clear} (unawaited {@code UNLINK}).
  */
 @Service
@@ -33,7 +35,7 @@ class AppointmentStatsService {
 
     static final String BUSY_SLOTS_CACHE = "busySlots";
     static final String STATS_CACHE = "appointmentStats";
-    /** Most dates whose availability is evicted key by key; a longer range invalidates the cache. */
+    /** Most dates whose keys are evicted selectively; a longer range invalidates the cache. */
     static final int MAX_DATES_EVICTED_BY_KEY = 7;
 
     private static final Logger log = LoggerFactory.getLogger(AppointmentStatsService.class);
@@ -109,8 +111,8 @@ class AppointmentStatsService {
      * answered without the cache ({@code AppointmentBookingService#busyOutsideBookingWindow}), so
      * the range is clamped to today .. today + {@code max-advance-days} first. More than
      * {@link #MAX_DATES_EVICTED_BY_KEY} remaining dates (a long time off) clear the whole cache
-     * with one scan instead: key by key, 90 days cost up to 450 sequential Redis round trips
-     * before the admin's request could answer. The catalog's durations are read once per call.
+     * with one scan instead. Shorter ranges delete the affected keys in batches, with the
+     * catalog's durations read once per call.
      */
     public void clearAvailabilityCache(String barberName, LocalDate firstDate, LocalDate lastDate) {
         Cache cache = cacheManager.getCache(BUSY_SLOTS_CACHE);
@@ -129,16 +131,18 @@ class AppointmentStatsService {
             return;
         }
         List<Integer> longDurations = longServiceDurations();
+        List<String> keys = new ArrayList<>();
         for (LocalDate date = first; !date.isAfter(last); date = date.plusDays(1)) {
-            evictAvailability(cache, barberName + "-" + date, longDurations);
-            evictAvailability(cache, AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + date, longDurations);
+            addAvailabilityKeys(keys, barberName + "-" + date, longDurations);
+            addAvailabilityKeys(keys, AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + date, longDurations);
         }
+        CacheConfig.evictKeys(cache, keys);
     }
 
-    private static void evictAvailability(Cache cache, String key, List<Integer> longDurations) {
-        cache.evictIfPresent(key);
+    private static void addAvailabilityKeys(List<String> keys, String key, List<Integer> longDurations) {
+        keys.add(key);
         for (int minutes : longDurations) {
-            cache.evictIfPresent(key + "-" + minutes);
+            keys.add(key + "-" + minutes);
         }
     }
 

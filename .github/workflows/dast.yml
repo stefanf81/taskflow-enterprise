@@ -420,7 +420,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          npm --workspace frontend exec -- ng build
+          npm --workspace frontend run build:release
           docker build --tag taskflow-dast-frontend frontend
 
       - *pull-zap-image

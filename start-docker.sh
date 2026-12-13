@@ -64,7 +64,7 @@ if [ ! -f "$INSTALL_STAMP" ] || [ "$(cat "$INSTALL_STAMP")" != "$LOCK_HASH" ]; t
 else
     echo "   node_modules was installed from this package-lock.json; skipping npm ci (delete node_modules to force it)."
 fi
-npm --prefix frontend run build
+npm --prefix frontend run build:release
 
 echo "📦 Building images..."
 docker compose build

@@ -180,6 +180,20 @@ class HttpCacheHeadersIntegrationTest {
     }
 
     @Test
+    void retiredCatalogIsPrivatelyRevalidated() throws Exception {
+        String path = "/api/v1/catalog/retired";
+        String etag = mockMvc.perform(get(path).with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache, private"))
+                .andReturn()
+                .getResponse()
+                .getHeader(HttpHeaders.ETAG);
+        assertNotNull(etag);
+        mockMvc.perform(get(path).with(user("admin").roles("ADMIN")).header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified());
+    }
+
+    @Test
     void shopInfoDerivesItsHoursFromTheSchedulesAndStatesTheBookingWindow() throws Exception {
         // Schedules are written straight to the repository here, which (unlike createBarber) does
         // not evict the cached hours another test in this context may have loaded.

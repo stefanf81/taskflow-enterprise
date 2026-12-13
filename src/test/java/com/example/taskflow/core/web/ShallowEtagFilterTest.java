@@ -13,8 +13,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
- * The ETag filter hashes successful, storable GET bodies but must leave event streams and actuator
- * responses unbuffered.
+ * The ETag filter buffers only revalidating GETs, and only successful, storable responses get a tag.
  */
 class ShallowEtagFilterTest {
 
@@ -41,7 +40,7 @@ class ShallowEtagFilterTest {
 
     @Test
     void eventStreamPathIsNotBuffered() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", EtagFilterConfig.EVENT_STREAM_PATH);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/appointments/events");
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -51,7 +50,7 @@ class ShallowEtagFilterTest {
         assertNull(response.getHeader("ETag"));
 
         MockHttpServletRequest encoded = new MockHttpServletRequest("GET", "/api/v1/appointments/%65vents");
-        encoded.setServletPath(EtagFilterConfig.EVENT_STREAM_PATH);
+        encoded.setServletPath("/api/v1/appointments/events");
         MockHttpServletResponse encodedResponse = new MockHttpServletResponse();
         MockFilterChain encodedChain = new MockFilterChain();
 
@@ -63,7 +62,7 @@ class ShallowEtagFilterTest {
 
     @Test
     void eventStreamAcceptHeaderIsNotBuffered() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/anything");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/catalog");
         request.addHeader("Accept", "text/event-stream");
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
@@ -102,20 +101,13 @@ class ShallowEtagFilterTest {
     }
 
     @Test
-    void apiPathsThatMerelyContainActuatorAreStillHashed() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/actuator/x");
-        request.setServletPath("/api/v1/actuator/x");
+    void catalogEntriesAreMatchedUsingTheDecodedServletPath() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/app/api/v1/catalog/%70roducts");
+        request.setContextPath("/app");
+        request.setServletPath("/api/v1/catalog/products");
         MockHttpServletResponse response = new MockHttpServletResponse();
-        MockFilterChain chain = new MockFilterChain(new jakarta.servlet.http.HttpServlet() {
-            @Override
-            protected void doGet(
-                    jakarta.servlet.http.HttpServletRequest req, jakarta.servlet.http.HttpServletResponse res)
-                    throws java.io.IOException {
-                res.getWriter().write("[]");
-            }
-        });
 
-        filter.doFilter(request, response, chain);
+        filter.doFilter(request, response, servlet(200, "no-cache, public"));
 
         assertNotNull(response.getHeader("ETag"));
     }
@@ -136,8 +128,8 @@ class ShallowEtagFilterTest {
     }
 
     @Test
-    void noStoreResponsesGetNoEtag() throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/appointments");
+    void noStoreResponsesOnRevalidatingRoutesGetNoEtag() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/catalog");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         filter.doFilter(request, response, servlet(200, "no-store"));
@@ -163,12 +155,31 @@ class ShallowEtagFilterTest {
     }
 
     @Test
-    void nonGetRequestsGetNoEtag() throws Exception {
+    void nonRevalidatingReadsAreNotBuffered() throws Exception {
+        for (String path : new String[] {
+            "/api/v1/auth/me", "/api/v1/appointments", "/api/v1/appointments/calendar", "/api/v1/customer/appointments"
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = servlet(200, "no-store");
+
+            filter.doFilter(new MockHttpServletRequest("GET", path), response, chain);
+
+            assertSame(response, chain.getResponse(), path);
+            assertNull(response.getHeader("ETag"), path);
+            assertEquals("[]", response.getContentAsString(), path);
+        }
+    }
+
+    @Test
+    void mutationsAreNotBufferedEvenOnRevalidatingRoutes() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = servlet(200, null);
 
-        filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/appointments"), response, servlet(200, null));
+        filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/catalog"), response, chain);
 
+        assertSame(response, chain.getResponse());
         assertNull(response.getHeader("ETag"));
+        assertEquals("[]", response.getContentAsString());
     }
 
     private static MockFilterChain servlet(int status, String cacheControl) {

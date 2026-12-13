@@ -104,7 +104,7 @@ Runs alongside `docker-backend` and `e2e` once `package` has uploaded the JAR.
 - **No Angular Build Cache:**
   `frontend/.angular/cache` is not cached between runs. The former `actions/cache` step was keyed by the lockfile hash alone, so an exact hit never saved again and the entry stayed frozen at the first build of each lockfile. Measured warm against cold on 2026-11-30: `ng build` 7.0–7.4 s either way, `ng test` 0.4–0.8 s faster warm, about what the restore step cost.
 - **Bypassing Redundant Prettier Runs:**
-  Rather than calling `npm run test` and `npm run build`, we call `npx ng test` and `npx ng build` directly. This prevents triggering the NPM pre-lifecycle hooks (`pretest`, `prebuild`) which otherwise run formatting checks multiple redundant times.
+  Unit tests call `npx ng test` directly. Production bundles use `npm run build:release` to add the guest-only booking prefetch hint from Angular's build statistics before the image is packaged.
 - **Conditional Testing:** Unit tests and coverage outputs run automatically by default on every Pull Request, and can be bypassed on manual triggers if `run_tests` is disabled.
 - **Direct Coverage Artifacts:** We upload the test coverage reports directly using `actions/upload-artifact@v7` with a 14-day retention period, rather than manually compressing them into `.tar.gz` files.
 

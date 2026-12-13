@@ -47,6 +47,9 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§39. Reference Data Caching — Barbers & Services (P0-2)](#-39-reference-data-caching--barbers--services-p0-2)
   - [§40. Lua-Atomic Rate Limiter (P0-3)](#-40-lua-atomic-rate-limiter-p0-3)
   - [§44. HTTP Cache-Control Headers — API Responses (P1-3)](#-44-http-cache-control-headers--api-responses-p1-3)
+  - [§94. Batched Availability Eviction](#-94-batched-availability-eviction-2026-12-13)
+  - [§95. Cache-Load Leases on a Single Replica](#-95-cache-load-leases-on-a-single-replica-2026-12-13)
+  - [§96. Jackson 2 Off the Runtime Classpath, and a Hibernate Settings Audit](#-96-jackson-2-off-the-runtime-classpath-and-a-hibernate-settings-audit-2026-12-13)
 - **🌐 Network, Proxy & Compression**
   - [§11. Nginx Reverse Proxy (Connection Pooling)](#-11-nginx-reverse-proxy-connection-pooling)
   - [§14. Frontend-Backend Network Hyper-Optimization](#-14-frontend-backend-network-hyper-optimization)
@@ -61,6 +64,7 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§45. Mobile QueryClient & API Timeout Tuning (P1-4)](#-45-mobile-queryclient--api-timeout-tuning-p1-4)
    - [§49. Tightened Core Web Vitals Budgets & Lookbook Performance (P2)](#-49-tightened-core-web-vitals-budgets--lookbook-performance-p2)
    - [§91. Less Work on a Cold Mobile Landing](#-91-less-work-on-a-cold-mobile-landing-2026-12-13)
+   - [§93. Preloading the Booking Wizard](#-93-preloading-the-booking-wizard-2026-12-13)
 - **🐳 Containers, Observability & CI/CD**
   - [§7. Observability Overhead (OTel Sampling)](#-7-observability-overhead)
   - [§8. Logging Architecture (AsyncAppender)](#-8-logging-architecture)
@@ -3566,3 +3570,90 @@ Ratings now load once when the stylist step or the shop cards open. The receipt 
 | Median calendar ready | 88 ms | 107 ms | 193.5 ms | 108 ms |
 
 The web calendar now uses the admin-only `GET /api/v1/appointments/calendar` for an inclusive range of one to seven days. It selects only pending and approved bookings, with the fields the grid and booking panel use. Both builds rendered the same booking counts. The busy week transferred 84% fewer bytes and was ready 85.5 ms sooner at the median; the typical week also transferred less but had a 19 ms higher median in this four-run sample. The database time was below half a millisecond throughout; removing the serial page-discovery round trip is the main reason to keep the endpoint. The existing paginated appointments endpoint and its contract remain available to mobile and the admin list.
+
+## ⚡ 93. Preloading the Booking Wizard (2026-12-13)
+
+**Method:** one production build, served over local HTTP through a loopback proxy to the Compose stack. Only the guest HTML differed: Brotli-compressed copies of the prerendered shell, with hints generated from `browser-stats.json` and the existing import-map integrity values. The assets, APIs, CSP and executable bundles were the same. As in §91, fresh Chromium contexts used 390 × 844, 4× CPU slowdown, 150 ms latency and 1.6 Mbit/s down. The wizard was ready when Next became enabled; transfer was measured over the first four seconds, before any click.
+
+| Guest HTML, medians of 10 runs per variant, order reversed each round | FCP / LCP | Wizard ready | 4 s transfer |
+| :--- | ---: | ---: | ---: |
+| Current build | 486 ms | 2,695 ms | 269,919 B |
+| Preload wizard entry, wizard code and shared forms in `<head>` | 606 ms | 2,533 ms | 269,977 B |
+| Same three hints with `fetchpriority="low"` | 604 ms | 2,532 ms | 269,981 B |
+
+Both hint variants began downloading the large wizard and forms chunks around 190 ms, versus 1,655 ms in the control. That saved about 160 ms on wizard readiness but delayed first paint by about 120 ms. Each hinted module transferred once and the browser reported no CSP violations.
+
+| Follow-up, medians of 8 runs per variant, order reversed each round | FCP / LCP | Wizard ready | 4 s transfer |
+| :--- | ---: | ---: | ---: |
+| Current build | 486 ms | 2,687 ms | 269,919 B |
+| Preload just the 432-byte wizard entry in `<head>` | 522 ms | 2,515 ms | 269,995 B |
+| Preload just the wizard entry after the main script | 504 ms | 2,507 ms | 269,970 B |
+| Preload all three modules after the main script | 540 ms | 2,541 ms | 270,039 B |
+| Plain script preload for all three in `<head>`, low priority | 611 ms | 2,543 ms | 269,992 B |
+
+With just the entry hinted, Chromium fetched the entry early and left the larger chunks to the existing dynamic import. The best `modulepreload` placement saved 179 ms of wizard readiness (median paired difference) but still delayed first paint by 18 ms; the initial stylesheet finished at 433 ms versus 418 ms in the control. All variants made three API requests before interaction, and time from Next to the stylist cards was within 3 ms of the control at the median.
+
+| Small entry only, after the main script; medians of 6 runs per variant | FCP / LCP | Wizard ready | 4 s transfer |
+| :--- | ---: | ---: | ---: |
+| Current build | 522 ms | 2,694 ms | 269,919 B |
+| Plain low-priority script preload | 539 ms | 2,550 ms | 269,970 B |
+| Low-priority `modulepreload` | 538 ms | 2,561 ms | 269,951 B |
+| `rel="prefetch"` | 518 ms | 2,543 ms | 269,977 B |
+
+**Adopted:** prefetch just the small entry. The wizard was ready 146 ms sooner at the median paired difference (136–194 ms sooner across the six pairs). First paint was within the control's run-to-run spread. Chromium fetched the entry once over the network, then reused it from HTTP cache when Angular requested the dynamic import. `npm run build:release` derives the entry from Angular's build statistics and adds its existing integrity value to the guest shell only.
+
+On desktop (1440 × 900, no CPU slowdown, 40 ms latency, 10 Mbit/s down; six pairs), the wizard was ready 35 ms sooner at the median paired difference. The paired first-paint difference rounded to 0 ms.
+
+## ⚡ 94. Batched Availability Eviction (2026-12-13)
+
+**Method:** production-profile Spring Boot on Java 25 with disposable Compose PostgreSQL and Redis. Direct HTTP/1.1 on loopback, one request at a time; rate limiting, background jobs and trace export disabled for both builds. Four JVM runs in baseline–batched–batched–baseline order, each with 10 warmups and 30 timed requests per scenario. The availability keys were prefilled before each timed write. Booking used the seeded catalog, and the time-off run added three distinct durations over an hour (56 keys across seven dates). Redis `INFO commandstats` counted all `DEL` commands in each timed write, including the booking's separate stats invalidation. After every write, the affected keys were gone from Redis and an HTTP availability read reflected the committed change.
+
+| HTTP write, 60 requests per build | Redis `DEL` calls before → after | Median before → after | p95 before → after |
+| :--- | :--- | :--- | :--- |
+| Create booking | 3 → 2 | 14.5 → 13.3 ms | 21.1 → 15.6 ms |
+| Add seven days of time off | 56 → 1 | 16.9 → 5.7 ms | 19.2 → 6.5 ms |
+
+Both paired time-off runs improved p95 (19.3 and 18.8 ms before, 6.5 ms in both batched runs). The booking improvement was smaller and its baseline p95 varied across runs (17.1 and 22.2 ms).
+
+**Adopted:** ranges of up to seven bookable dates delete only the affected keys, synchronously, in batches of at most 256. Larger ranges still use a scan. The cache's Micrometer removal count still counts targeted keys individually, including absent keys. A failed or skipped batch marks the cache for clearing before it can serve values again.
+
+**Recovery check (§94):** pausing Redis commands timed out a cache read and put the cache into back-off. A booking made during back-off committed while the stale barber and aggregate keys remained in Redis. The availability API showed the booked slot during back-off, then cleared the stale keys and repopulated the barber's list on the first read after recovery. Regression tests also cover skipping the rest of a failed batch and bypassing Redis while a recovery scan is in flight.
+
+## ⚡ 95. Cache-Load Leases on a Single Replica (2026-12-13)
+
+**Method:** one production-profile JVM (Java 25, 4 CPUs, 512 MiB heap) with `app.state.store=redis`, disposable Compose PostgreSQL and Redis, rate limiting, schedulers and trace export off. `GET /api/v1/catalog` over persistent HTTP/1.1 connections. Before each cold request, the `services` entry was expired with `PEXPIRE 1`; a burst sent 16 requests released together by a barrier. Four JVM runs per network setting, lease on–off–off–on, each with warmups, then 120 warm reads, 120 isolated cold reads and 35 bursts. Redis `INFO commandstats` counted commands; `pg_stat_statements` counted catalog queries. The second setting routed Redis through a local proxy adding 1 ms to every reply.
+
+| Pooled over two runs per variant | Lease on | Lease off |
+| :--- | ---: | ---: |
+| Isolated cold miss, loopback: p50 / p95 / p99 | 7.2 / 9.6 / 10.4 ms | 6.0 / 9.4 / 10.1 ms |
+| Isolated cold miss, +1 ms Redis: p50 / p95 / p99 | 15.9 / 19.7 / 30.3 ms | 10.9 / 14.1 / 16.5 ms |
+| 16-request burst after expiry, loopback: p50 / p95 / p99 | 8.8 / 14.0 / 40.3 ms | 7.5 / 10.1 / 11.1 ms |
+| 16-request burst after expiry, +1 ms Redis: p50 / p95 / p99 | 14.9 / 17.6 / 24.5 ms | 11.3 / 15.5 / 24.9 ms |
+| Redis commands per isolated cold miss (GET / SET / EVALSHA) | 3 / 2 / 1 | 2 / 1 / 0 |
+| PostgreSQL catalog loads | 1 per expiry | 1 per expiry |
+
+The lease costs three Redis round trips per cold miss (the `SET NX`, the re-check `GET` under it and the release script), so its cost grows with Redis latency: about 1 ms on loopback, 5 ms with 1 ms per reply. In-JVM single flight alone still loaded the catalog exactly once per expiry in every burst. The loopback lease's p99 of 40 ms came from one run (its other run was 12.6 ms). Warm reads never take the lease; their differences (for example 3.2 vs 4.6 ms p50 with the delay) are run-to-run noise.
+
+**Adopted as an option, default unchanged:** `app.cache.single-flight.distributed-lease-enabled` (`APP_CACHE_SINGLE_FLIGHT_DISTRIBUTED_LEASE_ENABLED`, default `true`). Turning it off keeps per-JVM single flight, the Redis back-off and all Redis-backed security state; only cross-replica load coordination goes. Keep it on wherever two backends can run at once, including during a rolling update: there each replica would load a missing key once.
+
+## 🧹 96. Jackson 2 Off the Runtime Classpath, and a Hibernate Settings Audit (2026-12-13)
+
+**Jackson 2.** Every Redis cache already had a typed Jackson 3 configuration (§60); the generic Jackson 2 serializer with default typing and an allow-list was only the default for a cache without one, and no cache used it. `gradle dependencies --configuration runtimeClasspath` showed `com.fasterxml.jackson.core:jackson-databind` and `jackson-core` only as this project's own declarations: nothing else in the boot JAR depends on them (springdoc and Spring Boot use Jackson 3). Both are now `testImplementation` (the tests still build JSON with Jackson 2's `ObjectMapper`); `jackson-annotations` 2.x stays, since Jackson 3 uses that package. The cache defaults now refuse to serialize, and the Redis cache manager no longer creates caches on demand, so an unregistered cache name fails at its first use instead of falling back to a format chosen by stored data. Boot JAR: 87.8 → 85.5 MB. Entries still in the old format read as misses and are overwritten, as before (`CacheRedisSerializationTest`, now with literal JSON of the former format).
+
+**Hibernate settings, checked against the code:**
+
+| Setting | Finding | Decision |
+| :--- | :--- | :--- |
+| `order_inserts`, `reWriteBatchedInserts=true` | Every entity uses `IDENTITY` ids, so inserts are never batched (as the prod comment already says) | Kept: no runtime cost, useful if ids move to sequences |
+| `default_batch_fetch_size` (16 dev / 32 prod) | No collections; the lazy to-one associations are touched one entity at a time, and schedules use `JOIN FETCH`. No current path initialises several proxies | Kept as a safety net |
+| `query.plan_cache_max_size=4096` | Ample: the queries are named or Specification-built with a handful of shapes | Kept |
+| `criteria.plan_cache_enabled` (Hibernate 7 default `false`) | The admin search re-translates its Specification queries on every request; values are bound as parameters | **Enabled** |
+
+**Criteria plan cache, measured:** production-profile JVM (4 CPUs, 512 MiB heap) on disposable Compose PostgreSQL and Redis, 8 clients on persistent connections, `GET /api/v1/appointments` as admin with rotating search terms, statuses and date ranges (300 warm-up then 1,000 timed requests per client), runs alternated off–on–on–off–off–on. The tables held only the reference data, so the numbers are mostly translation and framework cost. The first run overlapped a Gradle test run and is excluded.
+
+| Variant | Requests/s | JVM CPU per request | p50 | p95 |
+| :--- | ---: | ---: | ---: | ---: |
+| Plan cache off (2 runs) | 1,909 / 1,752 | 2.29 / 2.43 ms | 3.96 / 4.27 ms | 6.26 / 7.17 ms |
+| Plan cache on (3 runs) | 1,950 / 1,931 / 2,080 | 2.16 / 2.09 / 2.06 ms | 3.84 / 3.63 / 3.64 ms | 6.32 / 7.21 / 5.79 ms |
+
+About 10% less CPU per admin search with the cache on, consistent in every run; p95 overlaps. `HibernateCacheSettingsTest` pins the setting, and the existing filter and search integration tests run with it.
