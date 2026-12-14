@@ -3424,7 +3424,7 @@ Do they make the current Java 25 image better without an upgrade?
    - Production runs a 2 GiB limit with `MaxRAMPercentage=50` (1 GiB heap), so expect roughly 1.4–1.5 GiB RSS there.
    - Check that against the limit and the off-heap headroom (direct memory, metaspace, code cache) before adopting.
 2. Optionally `-XX:+UseCompactObjectHeaders` in the Dockerfile's training `RUN`, both validation `RUN`s and the `CMD` together. Setting it only in `JAVA_TOOL_OPTIONS` silently disables the AOT cache (ADR-020 decision 4). This mostly saves allocation.
-3. Confirm on the production Ryzen 5 7430U (Zen 3) with the same harness before either change, including pause distribution, which these runs did not capture per request.
+3. Confirm on the production Ryzen 5 7430U (Zen 3) with the same harness before either change, including pause distribution, which these runs did not capture per request. Run brief: [deployment/java25-jvm-benchmark-handoff.md](deployment/java25-jvm-benchmark-handoff.md).
 
 ---
 
