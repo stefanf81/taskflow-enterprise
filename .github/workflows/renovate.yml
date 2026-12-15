@@ -59,7 +59,7 @@ env:
   # /^(?:RENOVATE_\w+|LOG_LEVEL|GITHUB_COM_TOKEN|NODE_OPTIONS|...)$/ into the
   # container, so that name would reach Renovate as an unknown config option.
   # renovate-image: tracked by the dedicated regex manager in .github/renovate.json
-  RENOVATEBOT_VERSION: "45.36.1@sha256:2665a0a10f96dd99fb2e2c9d42de3176d30b1eb9c230c5009c5d0dd0a858eadb"
+  RENOVATEBOT_VERSION: "45.37.0@sha256:f9d5b33e15e2fe900d2a1d10bb4d88e969e6c83a00c49157d5795bb2419f32a4"
   # Persists both the repository cache (extract results) and the file-based
   # package/HTTP cache beside it, so datasource lookups revalidate with ETags
   # instead of refetching from an empty cache on every ephemeral runner.

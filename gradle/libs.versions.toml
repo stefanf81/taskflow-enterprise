@@ -49,7 +49,7 @@ jacoco = "0.8.16"
 # Dependency-Check and dependency-analysis plugins bring in older, flagged releases.
 classpath-jsoup = "1.24.1"
 classpath-guava = "33.8.0-jre"
-classpath-org-json = "20260814"
+classpath-org-json = "20261213"
 
 [libraries]
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
