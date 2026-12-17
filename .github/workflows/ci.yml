@@ -55,7 +55,7 @@ env:
 
   # Keep in sync with renovate.yml's RENOVATEBOT_VERSION.
   # renovate-image: tracked by the dedicated regex manager in .github/renovate.json
-  RENOVATEBOT_VERSION: "45.37.0@sha256:f9d5b33e15e2fe900d2a1d10bb4d88e969e6c83a00c49157d5795bb2419f32a4"
+  RENOVATEBOT_VERSION: "45.40.3@sha256:843ce7601189e9cc7a5091d2cad7a03611fcbca34fc869a1cdb4b8733011337a"
 
 defaults:
   run:
@@ -1010,7 +1010,7 @@ jobs:
     # pinned PostgreSQL and Redis images, so Renovate updates one place.
     services:
       postgres:
-        image: &postgres-image postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+        image: &postgres-image postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 
         env:
           POSTGRES_DB: taskflow

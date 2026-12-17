@@ -73,7 +73,7 @@ Security overrides live in the root `package.json` `overrides` and are pinned ex
 an override is added; check `npm ls <package> --all` afterwards, since a nested copy can stay on the
 old version.
 
-### Backend (Spring Boot 4.2.0)
+### Backend (Spring Boot 4.2.1)
 
 ```bash
 ./gradlew test           # Unit and Spring-context tests on PostgreSQL (needs Docker)
