@@ -50,6 +50,13 @@ env:
   REGISTRY: ghcr.io
   IMAGE_TAG: ${{ github.sha }}
 
+  # Single source of truth for "do tests run on this event?", read by the
+  # build, test and report steps of `backend` and `frontend`. Every event runs
+  # them (pushes trigger only on main) except a dispatch with run_tests=false.
+  # Not `inputs.run_tests != false`: other events have no inputs, and null
+  # compares equal to false.
+  RUN_TESTS: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+
   # renovate: datasource=github-releases depName=aquasecurity/trivy
   TRIVY_VERSION: v0.77.0
 
@@ -427,11 +434,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
 
-    # Single source of truth for "do tests run on this event?" so the build,
-    # test, and report steps cannot drift apart.
-    env:
-      RUN_TESTS: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.run_tests == true) }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -808,9 +810,6 @@ jobs:
 
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-
-    env:
-      RUN_TESTS: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.run_tests == true) }}
 
     defaults:
       run:

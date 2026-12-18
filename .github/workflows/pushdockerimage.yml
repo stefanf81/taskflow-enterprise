@@ -14,8 +14,9 @@ name: TaskFlow Push Docker Images
 #      (:<tag>-scan) with provenance and SBOM attestations enabled, release
 #      labels (version, revision, created) and an index-level description.
 #   3. In a job with read-only package access, scans the exact pushed digest
-#      with Trivy (hard gate, exit-code: 1; see the scan step for which
-#      findings fail it) and keeps the report in Trivy's cosign-vuln format.
+#      with Trivy once (hard gate, exit-code: 1; see the scan step for which
+#      findings fail it) and converts that report to Trivy's cosign-vuln
+#      format and to SARIF.
 #   4. In a separate job that holds the signing token and runs no build or
 #      scan step: takes the digest from the build job, requires the scan job
 #      to report that same digest, signs it with cosign (keyless: the
@@ -503,12 +504,19 @@ jobs:
       #
       # Which findings fail it: a HIGH or CRITICAL vulnerability that has a fix
       # (`ignore-unfixed`), or a HIGH/CRITICAL secret, as in ci.yml.
-      # trivy-action drops `severity` for SARIF output unless
-      # `limit-severities-for-sarif: true`, so both are set; the report step
-      # below uses the same severities.
+      #
+      # One scan: the gate writes Trivy's JSON report with those filters
+      # applied, and `trivy convert` turns that same report into the
+      # cosign-vuln report `promote` attests and into SARIF. A second
+      # `trivy image` run only scanned the same digest again; for the same
+      # findings `convert` writes the same report apart from its timestamps
+      # (checked with Trivy 0.77.0). JSON output keeps `severity` (trivy-action
+      # drops it for SARIF unless `limit-severities-for-sarif: true`), and
+      # `list-all-pkgs` keeps every package in the attested report, as the
+      # former direct cosign-vuln scan did.
       #
       # No Trivy cache (`cache: false`): both databases are downloaded here,
-      # into the workspace, and the report step below reuses them.
+      # into the workspace.
       ##########################################################
 
       - name: Install Trivy
@@ -529,33 +537,27 @@ jobs:
           scan-type: image
           cache: false
 
-          format: sarif
-          output: trivy-results.sarif
+          format: json
+          output: trivy-results.json
+          list-all-pkgs: true
           severity: HIGH,CRITICAL
-          limit-severities-for-sarif: true
           ignore-unfixed: true
           exit-code: 1
 
-      # The report `promote` attests: the same scan with the same filters, from
-      # the databases the gate just downloaded, in Trivy's cosign-vuln format
-      # (https://cosign.sigstore.dev/attestation/vuln/v1). Only after a pass.
+      # The report `promote` attests, in Trivy's cosign-vuln format
+      # (https://cosign.sigstore.dev/attestation/vuln/v1): the gate's own
+      # report, converted. Only after a pass; `--exit-code 1` fails closed if
+      # the report still lists a finding.
       - name: Write Scan Report
         if: ${{ !inputs.skip_scan }}
-        env:
-          IMAGE_REF: ${{ steps.image.outputs.image }}@${{ steps.image.outputs.digest }}
         run: |
           set -euo pipefail
-          trivy image \
-            --cache-dir "$GITHUB_WORKSPACE/.cache/trivy" \
-            --skip-db-update \
-            --skip-java-db-update \
-            --ignore-unfixed \
+          trivy convert \
             --severity HIGH,CRITICAL \
-            --pkg-types os,library \
             --exit-code 1 \
             --format cosign-vuln \
             --output "$RUNNER_TEMP/scan-report.json" \
-            "$IMAGE_REF"
+            trivy-results.json
 
       - name: Upload Scan Report
         if: ${{ !inputs.skip_scan }}
@@ -578,6 +580,13 @@ jobs:
           COMPONENT: ${{ matrix.component }}
           DIGEST: ${{ steps.image.outputs.digest }}
         run: echo "${COMPONENT}_digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      # After `Record Scanned Digest`, so a conversion error can never hold back
+      # a passed image; also after a failed gate, so its findings reach Code
+      # Scanning.
+      - name: Convert Scan Results to SARIF
+        if: ${{ !cancelled() && hashFiles('trivy-results.json') != '' }}
+        run: trivy convert --severity HIGH,CRITICAL --format sarif --output trivy-results.sarif trivy-results.json
 
       - name: Upload SARIF
         if: ${{ !cancelled() && hashFiles('trivy-results.sarif') != '' }}

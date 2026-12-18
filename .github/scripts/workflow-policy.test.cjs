@@ -393,21 +393,78 @@ test('a Trivy step that writes SARIF sets no severity filter it would drop', () 
       if (!/^\s*(- )?uses: aquasecurity\/trivy-action@/.test(line)) return;
       const block = stepBlock(lines, i);
       const has = (regex) => block.some((l) => regex.test(l));
-      if (!has(/^\s*format:\s*sarif\s*$/)) return;
       const where = `${rel(file)}:${i + 1}`;
-      sarifSteps.push(where);
+      const sarif = has(/^\s*format:\s*sarif\s*$/);
       if (has(/^\s*exit-code:\s*1\s*$/)) {
+        // Every image gate, SARIF or not (the publish gate writes JSON, which keeps severity).
         gates.push(where);
         assert.ok(has(/^\s*severity:\s*HIGH,CRITICAL\s*$/), `${where}: the image gate filters on HIGH,CRITICAL`);
-        assert.ok(has(/^\s*limit-severities-for-sarif:\s*true\s*$/), `${where}: set limit-severities-for-sarif: true`);
+        assert.ok(has(/^\s*ignore-unfixed:\s*true\s*$/), `${where}: the image gate ignores unfixed vulnerabilities`);
+        if (sarif) {
+          assert.ok(has(/^\s*limit-severities-for-sarif:\s*true\s*$/), `${where}: set limit-severities-for-sarif: true`);
+        }
       }
+      if (!sarif) return;
+      sarifSteps.push(where);
       if (has(/^\s*limit-severities-for-sarif:\s*true\s*$/)) return;
       assert.ok(!has(/^\s*severity:/), `${where}: severity does not apply to SARIF output; remove it or set limit-severities-for-sarif: true`);
     });
   }
-  // The three image gates and the two report-only filesystem scans.
-  assert.ok(sarifSteps.length >= 5, `expected the Trivy SARIF steps: ${sarifSteps}`);
+  // The two CI image gates and the two report-only filesystem scans write SARIF directly.
+  assert.ok(sarifSteps.length >= 4, `expected the Trivy SARIF steps: ${sarifSteps}`);
   assert.equal(gates.length, 3, `expected the three image gates: ${gates}`);
+});
+
+test('the publish scan job scans once and converts that report', () => {
+  // A second `trivy image` run only scanned the same digest again: for the same findings
+  // `trivy convert` writes the same cosign-vuln report apart from its timestamps. convert
+  // cannot apply --ignore-unfixed, so the filters must sit on the gate that writes the JSON.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  const scan = jobBlock(workflow, 'scan');
+  const steps = scan.slice(scan.indexOf('    steps:') + 1);
+  const starts = steps.flatMap((line, i) => (/^ {6}- /.test(line) ? [i] : []));
+  const blocks = starts.map((start, n) => steps.slice(start, starts[n + 1] ?? steps.length).join('\n'));
+  const names = blocks.map((block) => (block.match(/^ {6}- name: (.+)$/m) ?? [])[1]);
+  const body = (name) => {
+    assert.notEqual(names.indexOf(name), -1, `scan needs the step ${name}`);
+    return blocks[names.indexOf(name)];
+  };
+
+  const code = scan.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  assert.doesNotMatch(code, /trivy (image|fs|rootfs)\b/, 'one scan: the trivy-action gate');
+  const gate = body('Scan Docker Image');
+  for (const input of [/format: json$/m, /output: trivy-results\.json$/m, /list-all-pkgs: true$/m,
+    /severity: HIGH,CRITICAL$/m, /ignore-unfixed: true$/m, /exit-code: 1$/m]) {
+    assert.match(gate, input);
+  }
+  const report = body('Write Scan Report');
+  assert.match(report, /trivy convert \\/);
+  for (const flag of ['--severity HIGH,CRITICAL', '--exit-code 1', '--format cosign-vuln',
+    '--output "$RUNNER_TEMP/scan-report.json"', 'trivy-results.json']) {
+    assert.ok(report.includes(flag), `Write Scan Report: ${flag}`);
+  }
+  // SARIF comes after the digest is recorded (a conversion error never holds back a passed
+  // image) and also after a failed gate (its findings reach Code Scanning).
+  const sarif = body('Convert Scan Results to SARIF');
+  assert.match(sarif, /if: \$\{\{ !cancelled\(\) && hashFiles\('trivy-results\.json'\) != '' \}\}/);
+  assert.match(sarif, /trivy convert --severity HIGH,CRITICAL --format sarif --output trivy-results\.sarif trivy-results\.json/);
+  assert.ok(names.indexOf('Record Scanned Digest') < names.indexOf('Convert Scan Results to SARIF'));
+  assert.ok(names.indexOf('Convert Scan Results to SARIF') < names.indexOf('Upload SARIF'));
+});
+
+test('the node_modules cache survives Node patch releases', () => {
+  // `node-version: 26` resolves to each new patch release; keyed on the full version, every
+  // release emptied the cache. Native add-ons depend on the ABI, which the key keeps.
+  const action = fs.readFileSync(path.join(root, 'actions', 'npm-ci', 'action.yml'), 'utf8');
+  assert.doesNotMatch(action, /\$\(node --version\)/);
+  assert.match(action, /process\.versions\.modules/);
+});
+
+test('ci.yml decides once whether tests run', () => {
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const definitions = [...ci.matchAll(/^( *)RUN_TESTS:/gm)].map((match) => match[1].length);
+  assert.deepEqual(definitions, [2], 'one workflow-level RUN_TESTS');
+  assert.match(ci, /^ {2}RUN_TESTS: \$\{\{ github\.event_name != 'workflow_dispatch' \|\| inputs\.run_tests \}\}$/m);
 });
 
 test('the publish workflow reads and writes no Actions cache', () => {
@@ -498,6 +555,10 @@ test('the dependency audit writes its issue from main, once a week', () => {
   assert.match(condition, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
   assert.match(workflow, /^\s+RENOVATE_EVENT: \$\{\{ github\.event\.workflow_run\.event \}\}$/m);
   assert.match(workflow, /if \[\[ "\$\{RENOVATE_EVENT\}" != "schedule" \]\]; then/);
+  // The search index lags: a lookup right after the issue was created missed it and opened a
+  // duplicate. The issues API lists what exists.
+  assert.doesNotMatch(workflow, /search\.issuesAndPullRequests/);
+  assert.doesNotMatch(workflow, /check-latest:\s*true/, 'resolve Node like CI does');
 });
 
 test('Renovate never skips the release-age soak for releases without a timestamp', () => {
