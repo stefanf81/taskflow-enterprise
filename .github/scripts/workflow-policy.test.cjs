@@ -681,6 +681,43 @@ test('actions that can shape the attested scan report or hold a publish token ne
   }
 });
 
+test('pinned images sit inside their Renovate version bounds', () => {
+  // An `allowedVersions` bound that the pinned tag has left stops every update of that image:
+  // frontend/Dockerfile moved to alpine:3.25.1 while the rule still allowed 3.24.x only, so no
+  // 3.25 patch release (security fixes included) would have been offered.
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const repo = path.resolve(root, '..');
+  const files = [
+    'Dockerfile', path.join('frontend', 'Dockerfile'), 'docker-compose.yml',
+    ...workflows.map((file) => path.relative(repo, file)),
+    ...actions.map((file) => path.relative(repo, file)),
+  ];
+  const deployment = path.join(repo, 'docs', 'deployment');
+  if (fs.existsSync(deployment)) {
+    for (const name of fs.readdirSync(deployment).filter((n) => /\.ya?ml$/.test(n))) files.push(path.join('docs', 'deployment', name));
+  }
+  const texts = files.filter((file) => fs.existsSync(path.join(repo, file)))
+    .map((file) => [file, fs.readFileSync(path.join(repo, file), 'utf8')]);
+
+  const checked = [];
+  for (const rule of config.packageRules) {
+    if (!rule.allowedVersions || !(rule.matchDatasources ?? []).includes('docker')) continue;
+    const bound = new RegExp(rule.allowedVersions.replace(/^\/|\/$/g, ''));
+    for (const name of rule.matchPackageNames ?? []) {
+      const ref = new RegExp(`(?<![\\w./-])${escapeRegExp(name)}:([\\w.-]+)@sha256:`, 'g');
+      const tags = texts.flatMap(([file, text]) => [...text.matchAll(ref)].map((m) => [file, m[1]]));
+      assert.notDeepEqual(tags, [], `no pinned ${name} image found for its allowedVersions rule`);
+      for (const [file, tag] of tags) {
+        assert.match(tag, bound, `${file}: ${name}:${tag} is outside renovate.json's allowedVersions ${rule.allowedVersions}`);
+        checked.push(`${name}:${tag}`);
+      }
+    }
+  }
+  for (const image of ['alpine', 'eclipse-temurin', 'postgres']) {
+    assert.ok(checked.some((ref) => ref.startsWith(`${image}:`)), `expected a checked ${image} pin: ${checked}`);
+  }
+});
+
 test('required CI contexts include the applicable security and lint checks', () => {
   const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
   assert.match(ci, /^  secret-scan:\n[\s\S]*?^    if: github\.event_name == 'pull_request'\n[\s\S]*?^    uses: \.\/\.github\/workflows\/gitleaks\.yml$/m);

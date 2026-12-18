@@ -188,10 +188,10 @@
       "allowedVersions": "/^25-/"
     },
     {
-      "description": "Keep Alpine runtime images on the 3.24 release line",
+      "description": "Keep Alpine runtime images on the 3.25 release line (frontend/Dockerfile ALPINE_IMAGE); move this bound together with that pin, or Renovate stops offering its patch releases (workflow-policy.test.cjs checks they agree)",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["alpine"],
-      "allowedVersions": "/^3\\.24\\./"
+      "allowedVersions": "/^3\\.25\\./"
     },
     {
       "description": "Keep PostgreSQL container images on version 19: a new major cannot start on the previous major's data directory, so a major is a planned change. Raise this bound and every pin together once the PostgreSQL suite passes on the new major, then upgrade production (homelab/TF) with its dump-and-restore procedure (docs/agents/gotchas.md)",
