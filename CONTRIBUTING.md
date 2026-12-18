@@ -71,7 +71,18 @@ merge it; regenerate it. Its tests: `npm run test:dependency-tree`.
 Security overrides live in the root `package.json` `overrides` and are pinned exactly (Renovate's
 `rangeStrategy: pin`). npm does not re-resolve a lockfile entry that still satisfies its range when
 an override is added; check `npm ls <package> --all` afterwards, since a nested copy can stay on the
-old version.
+old version. Re-resolve the overridden packages with `npm update <package>...`: deleting their
+lockfile entries and running `npm install` leaves them missing.
+
+Two overrides are not security fixes: `rolldown` and `rolldown-plugin-dts`. `@angular/build` 22.3.x
+pins `rolldown-plugin-dts` 0.30.x, which depends on the deprecated `dts-resolver` (an
+`npm warn deprecated` line on every fresh install); 0.31.0 dropped it, but needs `rolldown` ^1.5.0,
+while Angular pins `rolldown` 1.3.1, so both move. `rolldown-plugin-dts` runs only in Angular's
+library builder, which this application never uses, but `rolldown` also runs in production builds:
+Angular's chunk optimizer post-processes the lazy chunks with it (three or more lazy chunks;
+`NG_BUILD_OPTIMIZE_CHUNKS`). Compared with 1.3.1, the release bundle came out with 59 of 63 files
+identical apart from chunk names and the rest differing only in equivalent minifier output (2026-12-18).
+Remove both overrides once an `@angular/build` release pins `rolldown-plugin-dts` 0.31 or later.
 
 ### Backend (Spring Boot 4.2.1)
 
