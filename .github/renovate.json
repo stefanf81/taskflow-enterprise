@@ -188,10 +188,10 @@
       "allowedVersions": "/^25-/"
     },
     {
-      "description": "Keep Alpine runtime images on the 3.24 release line",
+      "description": "Keep Alpine runtime images on the 3.25 release line (frontend/Dockerfile ALPINE_IMAGE); move this bound together with that pin, or Renovate stops offering its patch releases (workflow-policy.test.cjs checks they agree)",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["alpine"],
-      "allowedVersions": "/^3\\.24\\./"
+      "allowedVersions": "/^3\\.25\\./"
     },
     {
       "description": "Keep PostgreSQL container images on version 19: a new major cannot start on the previous major's data directory, so a major is a planned change. Raise this bound and every pin together once the PostgreSQL suite passes on the new major, then upgrade production (homelab/TF) with its dump-and-restore procedure (docs/agents/gotchas.md)",
@@ -349,10 +349,12 @@
       "automerge": false
     },
     {
-      "description": "Actions that publish, sign or attest the release images, hand the scan report to the signing job, or run Renovate (pushdockerimage.yml push/scan/promote: packages: write, id-token: write, attestations: write; renovate.yml: RENOVATE_TOKEN). No check of the update pull request runs their new version with those credentials, so review every update, patches included. Their own group keeps them out of the automerged batches (one non-automerge member would hold that whole branch back). Must stay below the first rule (automerge) and below 'Group GitHub Actions updates'; add an action here when it starts to run in such a job.",
+      "description": "Actions that publish, sign or attest the release images, shape or hand over the scan report the signing job attests, or run Renovate (pushdockerimage.yml push/scan/promote: packages: write, id-token: write, attestations: write; renovate.yml: RENOVATE_TOKEN). actions/checkout receives the push job's package write token through its default `token` input; aquasecurity/trivy-action runs in the scan job before `Write Scan Report`, so through $GITHUB_PATH or the database cache it could change the report promote signs. No check of the update pull request runs their new version with those credentials, so review every update, patches included. Their own group keeps them out of the automerged batches (one non-automerge member would hold that whole branch back). Must stay below the first rule (automerge) and below 'Group GitHub Actions updates'; add an action here when it starts to run in such a job.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": [
         "renovatebot/github-action",
+        "actions/checkout",
+        "aquasecurity/trivy-action",
         "sigstore/cosign-installer",
         "actions/attest",
         "actions/upload-artifact",

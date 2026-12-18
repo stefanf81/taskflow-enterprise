@@ -71,6 +71,32 @@ test('job conditions use !cancelled(), never always()', () => {
   assert.deepEqual(offenders, []);
 });
 
+test('step conditions use always() only for teardown', () => {
+  // always() keeps a step running after the run was cancelled (a superseded push), which holds
+  // the cancellation up. Uploads, SARIF and cache steps that must also run after a failure use
+  // !cancelled(); always() is for steps that stop what the job started (docs/agents/ci.md).
+  const offenders = [];
+  for (const file of [...workflows, ...actions]) {
+    const isWorkflow = workflows.includes(file);
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (line.trimStart().startsWith('#') || !line.includes('always()')) return;
+      let start = i;
+      for (; start >= 0; start -= 1) {
+        const current = lines[start];
+        if (/^\s*- /.test(current) && (!isWorkflow || indent(current) >= 6)) break;
+        // A job-level condition: the job-level test above covers it.
+        if (isWorkflow && current.trim() !== '' && indent(current) <= 4) return;
+      }
+      if (start < 0) return;
+      const block = stepBlock(lines, start + 1 < lines.length ? start + 1 : start);
+      const name = block.map((l) => l.match(/^\s*(?:- )?name:\s*(.+)$/)).find(Boolean)?.[1] ?? '';
+      if (!/^(Stop|Teardown)\b/.test(name)) offenders.push(`${rel(file)}:${i + 1} (${name || 'unnamed step'})`);
+    });
+  }
+  assert.deepEqual(offenders, [], 'use ${{ !cancelled() }}; always() only in Stop/Teardown steps');
+});
+
 test('scanner and load-test images are pinned to a tag and index digest', () => {
   // A Docker Hub tag can be pushed again: without the digest, what the load test runs changes
   // without a pull request.
@@ -367,21 +393,78 @@ test('a Trivy step that writes SARIF sets no severity filter it would drop', () 
       if (!/^\s*(- )?uses: aquasecurity\/trivy-action@/.test(line)) return;
       const block = stepBlock(lines, i);
       const has = (regex) => block.some((l) => regex.test(l));
-      if (!has(/^\s*format:\s*sarif\s*$/)) return;
       const where = `${rel(file)}:${i + 1}`;
-      sarifSteps.push(where);
+      const sarif = has(/^\s*format:\s*sarif\s*$/);
       if (has(/^\s*exit-code:\s*1\s*$/)) {
+        // Every image gate, SARIF or not (the publish gate writes JSON, which keeps severity).
         gates.push(where);
         assert.ok(has(/^\s*severity:\s*HIGH,CRITICAL\s*$/), `${where}: the image gate filters on HIGH,CRITICAL`);
-        assert.ok(has(/^\s*limit-severities-for-sarif:\s*true\s*$/), `${where}: set limit-severities-for-sarif: true`);
+        assert.ok(has(/^\s*ignore-unfixed:\s*true\s*$/), `${where}: the image gate ignores unfixed vulnerabilities`);
+        if (sarif) {
+          assert.ok(has(/^\s*limit-severities-for-sarif:\s*true\s*$/), `${where}: set limit-severities-for-sarif: true`);
+        }
       }
+      if (!sarif) return;
+      sarifSteps.push(where);
       if (has(/^\s*limit-severities-for-sarif:\s*true\s*$/)) return;
       assert.ok(!has(/^\s*severity:/), `${where}: severity does not apply to SARIF output; remove it or set limit-severities-for-sarif: true`);
     });
   }
-  // The three image gates and the two report-only filesystem scans.
-  assert.ok(sarifSteps.length >= 5, `expected the Trivy SARIF steps: ${sarifSteps}`);
+  // The two CI image gates and the two report-only filesystem scans write SARIF directly.
+  assert.ok(sarifSteps.length >= 4, `expected the Trivy SARIF steps: ${sarifSteps}`);
   assert.equal(gates.length, 3, `expected the three image gates: ${gates}`);
+});
+
+test('the publish scan job scans once and converts that report', () => {
+  // A second `trivy image` run only scanned the same digest again: for the same findings
+  // `trivy convert` writes the same cosign-vuln report apart from its timestamps. convert
+  // cannot apply --ignore-unfixed, so the filters must sit on the gate that writes the JSON.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  const scan = jobBlock(workflow, 'scan');
+  const steps = scan.slice(scan.indexOf('    steps:') + 1);
+  const starts = steps.flatMap((line, i) => (/^ {6}- /.test(line) ? [i] : []));
+  const blocks = starts.map((start, n) => steps.slice(start, starts[n + 1] ?? steps.length).join('\n'));
+  const names = blocks.map((block) => (block.match(/^ {6}- name: (.+)$/m) ?? [])[1]);
+  const body = (name) => {
+    assert.notEqual(names.indexOf(name), -1, `scan needs the step ${name}`);
+    return blocks[names.indexOf(name)];
+  };
+
+  const code = scan.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  assert.doesNotMatch(code, /trivy (image|fs|rootfs)\b/, 'one scan: the trivy-action gate');
+  const gate = body('Scan Docker Image');
+  for (const input of [/format: json$/m, /output: trivy-results\.json$/m, /list-all-pkgs: true$/m,
+    /severity: HIGH,CRITICAL$/m, /ignore-unfixed: true$/m, /exit-code: 1$/m]) {
+    assert.match(gate, input);
+  }
+  const report = body('Write Scan Report');
+  assert.match(report, /trivy convert \\/);
+  for (const flag of ['--severity HIGH,CRITICAL', '--exit-code 1', '--format cosign-vuln',
+    '--output "$RUNNER_TEMP/scan-report.json"', 'trivy-results.json']) {
+    assert.ok(report.includes(flag), `Write Scan Report: ${flag}`);
+  }
+  // SARIF comes after the digest is recorded (a conversion error never holds back a passed
+  // image) and also after a failed gate (its findings reach Code Scanning).
+  const sarif = body('Convert Scan Results to SARIF');
+  assert.match(sarif, /if: \$\{\{ !cancelled\(\) && hashFiles\('trivy-results\.json'\) != '' \}\}/);
+  assert.match(sarif, /trivy convert --severity HIGH,CRITICAL --format sarif --output trivy-results\.sarif trivy-results\.json/);
+  assert.ok(names.indexOf('Record Scanned Digest') < names.indexOf('Convert Scan Results to SARIF'));
+  assert.ok(names.indexOf('Convert Scan Results to SARIF') < names.indexOf('Upload SARIF'));
+});
+
+test('the node_modules cache survives Node patch releases', () => {
+  // `node-version: 26` resolves to each new patch release; keyed on the full version, every
+  // release emptied the cache. Native add-ons depend on the ABI, which the key keeps.
+  const action = fs.readFileSync(path.join(root, 'actions', 'npm-ci', 'action.yml'), 'utf8');
+  assert.doesNotMatch(action, /\$\(node --version\)/);
+  assert.match(action, /process\.versions\.modules/);
+});
+
+test('ci.yml decides once whether tests run', () => {
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const definitions = [...ci.matchAll(/^( *)RUN_TESTS:/gm)].map((match) => match[1].length);
+  assert.deepEqual(definitions, [2], 'one workflow-level RUN_TESTS');
+  assert.match(ci, /^ {2}RUN_TESTS: \$\{\{ github\.event_name != 'workflow_dispatch' \|\| inputs\.run_tests \}\}$/m);
 });
 
 test('the publish workflow reads and writes no Actions cache', () => {
@@ -472,6 +555,10 @@ test('the dependency audit writes its issue from main, once a week', () => {
   assert.match(condition, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
   assert.match(workflow, /^\s+RENOVATE_EVENT: \$\{\{ github\.event\.workflow_run\.event \}\}$/m);
   assert.match(workflow, /if \[\[ "\$\{RENOVATE_EVENT\}" != "schedule" \]\]; then/);
+  // The search index lags: a lookup right after the issue was created missed it and opened a
+  // duplicate. The issues API lists what exists.
+  assert.doesNotMatch(workflow, /search\.issuesAndPullRequests/);
+  assert.doesNotMatch(workflow, /check-latest:\s*true/, 'resolve Node like CI does');
 });
 
 test('Renovate never skips the release-age soak for releases without a timestamp', () => {
@@ -501,7 +588,13 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
     ['scripts/prepare-booking-time-migration.sh', ['backend']],
     ['scripts/check-openapi-contract.js', ['backend']],
     ['shared/schemas/src/generated/api-types.ts', ['backend', 'frontend']],
-    ['scripts/benchmark-glibc-tuning.sh', ['docker_backend']],
+    ['scripts/benchmark-glibc-tuning.sh', ['container_config']],
+    ['docs/BENCHMARKS.md', ['container_config']],
+    ['frontend/src/styles.css', ['frontend', 'container_config']],
+    ['.env.example', ['container_config']],
+    ['.github/workflows/pushdockerimage.yml', ['workflows', 'container_config']],
+    ['.github/workflows/ci.yml', ['docker_backend']],
+    ['docker-compose.yml', ['docker_backend']],
     ['scripts/test_zap_scan_health.py', ['workflows']],
     ['.github/renovate.json', ['workflows', 'renovate_validator']],
     ['gradle/wrapper/gradle-wrapper.properties', ['backend', 'gradle_wrapper']],
@@ -512,10 +605,131 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
   }
 
   for (const file of ['scripts/README.md', 'scripts/benchmark-jdk-runtime.sh', 'scripts/test_zap_scan_health.py']) {
-    for (const name of ['backend', 'frontend', 'docker_backend', 'docker_frontend', 'renovate_validator']) {
+    for (const name of ['backend', 'frontend', 'docker_backend', 'docker_frontend', 'renovate_validator', 'container_config']) {
       assert.ok(!matches(file, name), `${file} must not select ${name}`);
     }
   }
+
+  // Files only containerConfigTest reads must not build, scan and smoke-test the backend image.
+  for (const file of ['docs/BENCHMARKS.md', 'frontend/src/styles.css', 'frontend/nginx.conf', '.env.example',
+    'scripts/benchmark-cds-startup.sh', '.github/workflows/pushdockerimage.yml']) {
+    for (const name of ['backend', 'docker_backend']) {
+      assert.ok(!matches(file, name), `${file} must not select ${name}`);
+    }
+  }
+
+  // Every file containerConfigTest declares as an input runs the `backend` job, which runs that
+  // task: an edit to it would otherwise leave the guards unchecked until the nightly.
+  const gradle = fs.readFileSync(path.resolve(root, '..', 'build.gradle'), 'utf8');
+  const task = gradle.slice(gradle.indexOf('tasks.register("containerConfigTest"'));
+  const inputs = task.slice(task.indexOf('inputs.files('), task.indexOf('.withPropertyName("containerConfigFiles")'));
+  const declared = [...inputs.matchAll(/"([^"]+)"/g)].map(([, file]) => file);
+  assert.ok(declared.includes('docs/BENCHMARKS.md'), `containerConfigTest inputs not found: ${declared}`);
+  for (const file of declared) {
+    assert.ok(
+      ['backend', 'docker_backend', 'container_config'].some((name) => matches(file, name)),
+      `${file} (a containerConfigTest input) must select the backend job: add it to container_config`,
+    );
+  }
+
+  // `container_config` selects `backend` alone; the image job follows `build_backend_image`.
+  const backend = jobBlock(ci, 'backend').join('\n');
+  assert.match(backend, /needs\.changes\.outputs\.container_config == 'true'/);
+  for (const job of ['backend-integration', 'package', 'docker-backend']) {
+    assert.doesNotMatch(jobBlock(ci, job).join('\n'), /container_config/, `${job} must not run for container_config`);
+  }
+  assert.doesNotMatch(jobBlock(ci, 'changes').join('\n'), /CONTAINER_CONFIG/, 'build_backend_image ignores container_config');
+});
+
+test("a pull request does not run the untouched stack's lint and test jobs", () => {
+  // E2E needs only the artifacts (`package`, `frontend-bundle`), and the gates accept skipped
+  // jobs, so a backend-only pull request skips `frontend` and a frontend-only one skips the
+  // backend suites. The shared inputs (api/**, shared/**) are in both filters.
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const condition = (job) => {
+    const lines = jobBlock(ci, job);
+    const at = lines.findIndex((line) => /^ {4}if:/.test(line));
+    assert.notEqual(at, -1, `${job} has a condition`);
+    const body = [lines[at]];
+    for (let i = at + 1; i < lines.length && (lines[i].trim() === '' || indent(lines[i]) > 4); i += 1) body.push(lines[i]);
+    return body.join('\n');
+  };
+  assert.doesNotMatch(condition('frontend'), /outputs\.backend\b/);
+  for (const job of ['backend', 'backend-integration']) {
+    assert.doesNotMatch(condition(job), /outputs\.frontend\b/, job);
+  }
+  // The artifact jobs still build for the other stack's pull requests, for E2E.
+  assert.match(condition('package'), /outputs\.frontend == 'true' &&\s+github\.event_name == 'pull_request'/);
+  assert.match(condition('frontend-bundle'), /outputs\.backend == 'true' &&\s+github\.event_name == 'pull_request'/);
+});
+
+test('actions that can shape the attested scan report or hold a publish token need review', () => {
+  // trivy-action runs in `scan` before the report `promote` attests is written; checkout gets the
+  // `push` job's package write token. Neither may be automerged (docs/agents/ci.md).
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const rule = config.packageRules.find((r) => r.groupName === 'Privileged GitHub Actions');
+  assert.ok(rule, 'the Privileged GitHub Actions rule exists');
+  assert.equal(rule.automerge, false);
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  for (const job of ['push', 'scan', 'promote']) {
+    const used = [...jobBlock(workflow, job).join('\n').matchAll(/^\s*(?:- )?uses:\s*([\w.-]+\/[\w.-]+)[^@\s]*@/gm)]
+      .map(([, name]) => name);
+    for (const name of used) {
+      if (name === 'github/codeql-action') continue; // SARIF upload after the digest is recorded.
+      assert.ok(rule.matchPackageNames.includes(name), `${name} (pushdockerimage.yml ${job}) belongs in Privileged GitHub Actions`);
+    }
+  }
+});
+
+test('pinned images sit inside their Renovate version bounds', () => {
+  // An `allowedVersions` bound that the pinned tag has left stops every update of that image:
+  // frontend/Dockerfile moved to alpine:3.25.1 while the rule still allowed 3.24.x only, so no
+  // 3.25 patch release (security fixes included) would have been offered.
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const repo = path.resolve(root, '..');
+  const files = [
+    'Dockerfile', path.join('frontend', 'Dockerfile'), 'docker-compose.yml',
+    ...workflows.map((file) => path.relative(repo, file)),
+    ...actions.map((file) => path.relative(repo, file)),
+  ];
+  const deployment = path.join(repo, 'docs', 'deployment');
+  if (fs.existsSync(deployment)) {
+    for (const name of fs.readdirSync(deployment).filter((n) => /\.ya?ml$/.test(n))) files.push(path.join('docs', 'deployment', name));
+  }
+  const texts = files.filter((file) => fs.existsSync(path.join(repo, file)))
+    .map((file) => [file, fs.readFileSync(path.join(repo, file), 'utf8')]);
+
+  const checked = [];
+  for (const rule of config.packageRules) {
+    if (!rule.allowedVersions || !(rule.matchDatasources ?? []).includes('docker')) continue;
+    const bound = new RegExp(rule.allowedVersions.replace(/^\/|\/$/g, ''));
+    for (const name of rule.matchPackageNames ?? []) {
+      const ref = new RegExp(`(?<![\\w./-])${escapeRegExp(name)}:([\\w.-]+)@sha256:`, 'g');
+      const tags = texts.flatMap(([file, text]) => [...text.matchAll(ref)].map((m) => [file, m[1]]));
+      assert.notDeepEqual(tags, [], `no pinned ${name} image found for its allowedVersions rule`);
+      for (const [file, tag] of tags) {
+        assert.match(tag, bound, `${file}: ${name}:${tag} is outside renovate.json's allowedVersions ${rule.allowedVersions}`);
+        checked.push(`${name}:${tag}`);
+      }
+    }
+  }
+  for (const image of ['alpine', 'eclipse-temurin', 'postgres']) {
+    assert.ok(checked.some((ref) => ref.startsWith(`${image}:`)), `expected a checked ${image} pin: ${checked}`);
+  }
+});
+
+test("backend-integration restores only its own Gradle entry", () => {
+  // Without strict matching a PR's later pushes restored the `backend` job's PR-scoped entry
+  // (GitHub searches the PR scope first for every restore key): no testcontainersTest or
+  // spotbugsMain outputs, no SpotBugs plugins, so both tasks ran and findsecbugs came from Maven
+  // Central on every run (PR 314).
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const lines = jobBlock(ci, 'backend-integration');
+  const at = lines.findIndex((line) => /uses: gradle\/actions\/setup-gradle@/.test(line));
+  assert.notEqual(at, -1, 'backend-integration sets up Gradle');
+  const step = stepBlock(lines, at).join('\n');
+  assert.match(step, /^ {10}gradle-home-cache-strict-match: true$/m);
+  assert.match(step, /^ {10}cache-read-only: \$\{\{ github\.event_name != 'push' \}\}$/m);
 });
 
 test('required CI contexts include the applicable security and lint checks', () => {

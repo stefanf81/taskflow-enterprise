@@ -24,7 +24,8 @@ inputs:
     description: >-
       Opt-in. Restore the hoisted node_modules, <package-path>/node_modules and
       shared/schemas/node_modules from an exact-match cache keyed on OS,
-      architecture, Node and declared npm versions, install flags, the lockfile
+      architecture, Node major and native-module ABI, the declared npm version,
+      install flags, the lockfile
       and package.json files (npm 12 allowScripts and overrides live in the root
       one), the .npmrc and this action itself. On a hit, skip `npm ci`. On a miss, install as usual and save. There are no restore
       keys, so a partial or stale tree is never reused. This mode also owns the
@@ -52,7 +53,12 @@ runs:
       run: |
         set -euo pipefail
         declared="$(node -p "require('./frontend/package.json').packageManager || 'npm'")"
-        key="node-modules-v1-${RUNNER_OS}-${RUNNER_ARCH}-node$(node --version)-${declared}"
+        # Node major and native-module ABI, not the full version: a tree installed by
+        # 26.x serves every 26.y with the same ABI (native add-ons are built against
+        # it), and `node-version: 26` resolves to each new patch release, which with
+        # the full version emptied this cache every time Node 26 shipped one.
+        node_id="$(node -p "'node' + process.versions.node.split('.')[0] + '-abi' + process.versions.modules")"
+        key="node-modules-v2-${RUNNER_OS}-${RUNNER_ARCH}-${node_id}-${declared}"
         key+="-${PACKAGE_PATH//\//_}-shared${SHARED_SCHEMAS}-ignore${IGNORE_SCRIPTS}-${INPUTS_HASH}"
         echo "key=${key}" >> "$GITHUB_OUTPUT"
 
@@ -128,8 +134,11 @@ runs:
         if [[ "$IGNORE_SCRIPTS" == "true" ]]; then
           args+=(--ignore-scripts)
         fi
-        # Deprecation warnings are not filtered: since the mobile app moved out, the lockfile
-        # holds no deprecated package, so a `npm warn deprecated` line is new and worth seeing.
+        # Deprecation warnings are not filtered, so a new deprecated package shows up here
+        # (only on a node_modules cache miss, when this install runs). One is known and
+        # expected: dts-resolver@3.0.0, which @angular/build pulls in through
+        # rolldown-plugin-dts; it goes once Angular's build tooling drops it. Any other
+        # `npm warn deprecated` line is new and worth looking at.
         npm ci "${args[@]}"
 
     # `npm ci` installs the lockfile without checking that each package got a version inside its

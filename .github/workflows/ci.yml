@@ -50,6 +50,13 @@ env:
   REGISTRY: ghcr.io
   IMAGE_TAG: ${{ github.sha }}
 
+  # Single source of truth for "do tests run on this event?", read by the
+  # build, test and report steps of `backend` and `frontend`. Every event runs
+  # them (pushes trigger only on main) except a dispatch with run_tests=false.
+  # Not `inputs.run_tests != false`: other events have no inputs, and null
+  # compares equal to false.
+  RUN_TESTS: ${{ github.event_name != 'workflow_dispatch' || inputs.run_tests }}
+
   # renovate: datasource=github-releases depName=aquasecurity/trivy
   TRIVY_VERSION: v0.77.0
 
@@ -88,6 +95,7 @@ jobs:
 
       docker: ${{ steps.filter.outputs.docker }}
       docker_backend: ${{ steps.filter.outputs.docker_backend }}
+      container_config: ${{ steps.filter.outputs.container_config }}
       docker_frontend: ${{ steps.filter.outputs.docker_frontend }}
 
       build_backend_image: ${{ steps.components.outputs.backend }}
@@ -178,6 +186,10 @@ jobs:
               - frontend/nginx*.conf
               - frontend/docker-entrypoint.sh
 
+            # Inputs of the backend image build, its Trivy scan and smoke
+            # test. Selects the whole backend pipeline (package, integration,
+            # image). docker-compose.yml stays here: the PostgreSQL and Redis
+            # tests read their images from it.
             docker_backend:
               - Dockerfile*
               - docker-compose.yml
@@ -185,12 +197,20 @@ jobs:
               - .trivyignore
               - .github/actions/install-trivy/action.yml
               - .github/actions/upload-sarif/action.yml
-              # containerConfigTest reads it (REDIS_PASSWORD must stay listed).
-              - .env.example
-              # The backend job's containerConfigTest asserts how these
-              # workflows build the backend image (target prod, linux/amd64),
-              # so a workflow-only edit must run it too.
+              # The image build, scan and smoke test are defined here, so an
+              # edit to them must run them.
               - .github/workflows/ci.yml
+
+            # Files only containerConfigTest reads (its inputs.files in
+            # build.gradle, minus those the filters above already select).
+            # They select only the `backend` job, which runs that task: a
+            # BENCHMARKS.md or stylesheet edit need not build and scan the
+            # image.
+            container_config:
+              # REDIS_PASSWORD must stay listed.
+              - .env.example
+              # The guards assert how it builds the backend image (target
+              # prod, linux/amd64); ci.yml is in docker_backend above.
               - .github/workflows/pushdockerimage.yml
               - docs/BENCHMARKS.md
               - scripts/benchmark-cds-startup.sh
@@ -395,32 +415,24 @@ jobs:
     name: Backend build
     needs: changes
 
-    # A frontend-only change pulls the backend in only on pull requests, where
-    # E2E exercises the API and the `backend-gate` must report the required
-    # `Backend` context. On `main` pushes E2E is skipped and the backend image
-    # only builds when backend/Docker files change, so a frontend-only push
-    # need not run the ~3-minute Java suite.
+    # Only backend, Docker and container-config changes (and Renovate, the
+    # nightly and dispatches) run the Java suite. A frontend-only pull request
+    # needs just the JAR for E2E, which `package` builds; `backend-gate`
+    # accepts this job as skipped. `container_config` runs the
+    # containerConfigTest guards here without the rest of the backend pipeline.
     if: |
       needs.changes.outputs.renovate == 'true' ||
       needs.changes.outputs.backend == 'true' ||
       needs.changes.outputs.docker_backend == 'true' ||
+      needs.changes.outputs.container_config == 'true' ||
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (
-        needs.changes.outputs.frontend == 'true' &&
-        github.event_name == 'pull_request'
-      )
+      github.event_name == 'schedule'
 
     # Pinned to ubuntu-26.04 ahead of GitHub's `ubuntu-latest` migration
     # (Oct 19 - Nov 19, 2026). The former 24.04/26.04 trial matrix is collapsed
     # to a single blocking image.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
-
-    # Single source of truth for "do tests run on this event?" so the build,
-    # test, and report steps cannot drift apart.
-    env:
-      RUN_TESTS: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.run_tests == true) }}
 
     steps:
       - name: Checkout
@@ -493,7 +505,7 @@ jobs:
             --stacktrace
 
       - name: Upload Test Reports
-        if: always() && env.RUN_TESTS == 'true'
+        if: ${{ !cancelled() && env.RUN_TESTS == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-test-results
@@ -505,7 +517,8 @@ jobs:
 
   # PostgreSQL parity suite and static analysis, split from `backend` so they
   # run on their own runner in parallel with the unit suite. Gated like
-  # `backend`, and skipped whenever `backend` would not run tests.
+  # `backend` (without the container-config-only files, which neither task
+  # reads), and skipped whenever `backend` would not run tests.
   backend-integration:
     name: Backend integration
     needs: changes
@@ -516,11 +529,7 @@ jobs:
         needs.changes.outputs.backend == 'true' ||
         needs.changes.outputs.docker_backend == 'true' ||
         github.event_name == 'workflow_dispatch' ||
-        github.event_name == 'schedule' ||
-        (
-          needs.changes.outputs.frontend == 'true' &&
-          github.event_name == 'pull_request'
-        )
+        github.event_name == 'schedule'
       ) &&
       !(github.event_name == 'workflow_dispatch' && inputs.run_tests != true)
 
@@ -548,12 +557,22 @@ jobs:
       # longest job). The nightly and dispatches run with --no-build-cache and
       # stay read-only: cache cleanup would drop the unused build-cache
       # entries, and PRs would restore that entry without the outputs.
-      # Before an entry exists (or after eviction) the restore falls through
-      # to the newest Linux entry of any job.
+      #
+      # Strict match: restore only this job's entries. GitHub searches the PR's
+      # own cache scope first for every restore key, setup-gradle's last one
+      # matches any job, and `backend` writes PR-scoped entries, so from a PR's
+      # second push on this job restored `backend`'s entry instead of its own
+      # `main` one: no `testcontainersTest`/`spotbugsMain` outputs and no
+      # SpotBugs plugins in it, so both tasks ran (106-116 s against 28 s on
+      # the PR's first push, PR 314) and findsecbugs was downloaded from Maven
+      # Central on every run, which a 429 there failed. Without an entry of
+      # its own (before the first `main` push, or after eviction) the job
+      # starts from an empty Gradle User Home.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.event_name != 'push' }}
+          gradle-home-cache-strict-match: true
 
       # spotlessCheck is listed explicitly because CI never runs `check`.
       - name: Testcontainers, SpotBugs and Spotless
@@ -571,7 +590,7 @@ jobs:
             --stacktrace
 
       - name: Upload Test Reports
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-integration-results
@@ -622,9 +641,9 @@ jobs:
     name: Backend Package
     needs: changes
 
-    # Mirrors the `backend` job's gating: the JAR is only consumed by E2E
-    # (PR/schedule/dispatch) and the backend Docker image (backend/Docker
-    # changes), so a frontend-only push does not need to build it.
+    # The JAR is only consumed by E2E (PR/schedule/dispatch; on pull requests
+    # a frontend change needs it too) and the backend Docker image
+    # (backend/Docker changes), so a frontend-only push does not build it.
     if: |
       needs.changes.outputs.renovate == 'true' ||
       needs.changes.outputs.backend == 'true' ||
@@ -787,27 +806,20 @@ jobs:
     needs: changes
 
     # Formatting, lint, type checks and unit tests; the production bundle is
-    # built by `frontend-bundle`. A backend change pulls the frontend in only
-    # on pull requests, where E2E consumes the production bundle and the
-    # `frontend-gate` reports the required `Frontend` context. On `main` pushes E2E is skipped and the
-    # frontend image only builds when frontend files changed, so building the
-    # bundle for a backend-only push is wasted work (~48s per merge).
+    # built by `frontend-bundle`. Only frontend changes run them: a
+    # backend-only pull request needs just the bundle for E2E, which
+    # `frontend-bundle` builds, and `frontend-gate` accepts this job as
+    # skipped. The inputs both stacks share (api/**, shared/**) are in the
+    # `frontend` filter.
     if: |
       needs.changes.outputs.renovate == 'true' ||
       needs.changes.outputs.frontend == 'true' ||
       needs.changes.outputs.docker_frontend == 'true' ||
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (
-        needs.changes.outputs.backend == 'true' &&
-        github.event_name == 'pull_request'
-      )
+      github.event_name == 'schedule'
 
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-
-    env:
-      RUN_TESTS: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.run_tests == true) }}
 
     defaults:
       run:
@@ -871,7 +883,7 @@ jobs:
             --coverage
 
       - name: Upload Coverage
-        if: always() && env.RUN_TESTS == 'true'
+        if: ${{ !cancelled() && env.RUN_TESTS == 'true' }}
 
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 
@@ -886,7 +898,8 @@ jobs:
   # Prettier, ESLint and the unit tests in `frontend` (the bundle was the last
   # of its steps: `frontend` ended at 65-74 s of the run while `package` was
   # done at 40-59 s, and `e2e` needs both). The same split as `package` for the
-  # backend. Gated like `frontend`; `frontend-gate` asserts both.
+  # backend. Gated like `frontend`, and also by a backend change on pull
+  # requests, where E2E consumes the bundle; `frontend-gate` asserts both.
   frontend-bundle:
     name: Frontend bundle
 
@@ -1233,7 +1246,7 @@ jobs:
       ##########################################################
 
       - name: Upload Playwright Report
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
@@ -1361,7 +1374,7 @@ jobs:
       # layer. Exporting the cache cost ~40s per build (run
       # 36242878644) for almost no hits, plus ~7s of BuildKit
       # pre-pull/setup and ~5-9s of tarball load. pushdockerimage.yml
-      # keeps its own `backend-main` cache.
+      # uses no cache at all (`cache-mode: none`).
       ##########################################################
 
       - name: Build Image
@@ -1531,7 +1544,7 @@ jobs:
 
       - name: Key Trivy Java DB cache
         id: trivy-java-db-key
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           META: ${{ github.workspace }}/.cache/trivy/java-db/metadata.json
         run: |
@@ -1547,17 +1560,17 @@ jobs:
         # Best effort: a concurrent job may have saved the same download.
         continue-on-error: true
         if: >-
-          always() &&
+          ${{ !cancelled() &&
           github.event_name != 'pull_request' &&
           steps.trivy-java-db-key.outputs.key != '' &&
-          steps.trivy-java-db-key.outputs.key != steps.trivy-java-db-cache.outputs.cache-matched-key
+          steps.trivy-java-db-key.outputs.key != steps.trivy-java-db-cache.outputs.cache-matched-key }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.cache/trivy/java-db
           key: ${{ steps.trivy-java-db-key.outputs.key }}
 
       - name: Upload SARIF
-        if: always() && hashFiles('trivy-results.sarif') != ''
+        if: ${{ !cancelled() && hashFiles('trivy-results.sarif') != '' }}
         uses: ./.github/actions/upload-sarif
         with:
           path: trivy-results.sarif
@@ -1727,7 +1740,7 @@ jobs:
           exit-code: 1
 
       - name: Upload SARIF
-        if: always() && hashFiles('trivy-results.sarif') != ''
+        if: ${{ !cancelled() && hashFiles('trivy-results.sarif') != '' }}
         uses: ./.github/actions/upload-sarif
         with:
           path: trivy-results.sarif
