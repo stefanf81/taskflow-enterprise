@@ -107,6 +107,10 @@ async function expectNoBlockingViolations(
 
 test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
   test('key user journeys have no blocking violations', async ({ page }) => {
+    // Nine journeys with an axe scan each take ~25 s on a CI runner (24.6-25.5 s in PR 314's
+    // runs; the next-longest test takes 8 s), so a slower runner crossed the default 30 s and
+    // timed out in the last step. Triple the budget for this test alone.
+    test.slow(true, 'nine journeys with an axe scan each (~25 s on CI)');
     const requestsInFlight = trackRequests(page);
     await page.goto('/');
 
