@@ -718,6 +718,20 @@ test('pinned images sit inside their Renovate version bounds', () => {
   }
 });
 
+test("backend-integration restores only its own Gradle entry", () => {
+  // Without strict matching a PR's later pushes restored the `backend` job's PR-scoped entry
+  // (GitHub searches the PR scope first for every restore key): no testcontainersTest or
+  // spotbugsMain outputs, no SpotBugs plugins, so both tasks ran and findsecbugs came from Maven
+  // Central on every run (PR 314).
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const lines = jobBlock(ci, 'backend-integration');
+  const at = lines.findIndex((line) => /uses: gradle\/actions\/setup-gradle@/.test(line));
+  assert.notEqual(at, -1, 'backend-integration sets up Gradle');
+  const step = stepBlock(lines, at).join('\n');
+  assert.match(step, /^ {10}gradle-home-cache-strict-match: true$/m);
+  assert.match(step, /^ {10}cache-read-only: \$\{\{ github\.event_name != 'push' \}\}$/m);
+});
+
 test('required CI contexts include the applicable security and lint checks', () => {
   const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
   assert.match(ci, /^  secret-scan:\n[\s\S]*?^    if: github\.event_name == 'pull_request'\n[\s\S]*?^    uses: \.\/\.github\/workflows\/gitleaks\.yml$/m);

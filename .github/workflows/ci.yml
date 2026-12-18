@@ -557,12 +557,22 @@ jobs:
       # longest job). The nightly and dispatches run with --no-build-cache and
       # stay read-only: cache cleanup would drop the unused build-cache
       # entries, and PRs would restore that entry without the outputs.
-      # Before an entry exists (or after eviction) the restore falls through
-      # to the newest Linux entry of any job.
+      #
+      # Strict match: restore only this job's entries. GitHub searches the PR's
+      # own cache scope first for every restore key, setup-gradle's last one
+      # matches any job, and `backend` writes PR-scoped entries, so from a PR's
+      # second push on this job restored `backend`'s entry instead of its own
+      # `main` one: no `testcontainersTest`/`spotbugsMain` outputs and no
+      # SpotBugs plugins in it, so both tasks ran (106-116 s against 28 s on
+      # the PR's first push, PR 314) and findsecbugs was downloaded from Maven
+      # Central on every run, which a 429 there failed. Without an entry of
+      # its own (before the first `main` push, or after eviction) the job
+      # starts from an empty Gradle User Home.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: ${{ github.event_name != 'push' }}
+          gradle-home-cache-strict-match: true
 
       # spotlessCheck is listed explicitly because CI never runs `check`.
       - name: Testcontainers, SpotBugs and Spotless
