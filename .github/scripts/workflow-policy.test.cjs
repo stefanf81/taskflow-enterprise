@@ -71,6 +71,32 @@ test('job conditions use !cancelled(), never always()', () => {
   assert.deepEqual(offenders, []);
 });
 
+test('step conditions use always() only for teardown', () => {
+  // always() keeps a step running after the run was cancelled (a superseded push), which holds
+  // the cancellation up. Uploads, SARIF and cache steps that must also run after a failure use
+  // !cancelled(); always() is for steps that stop what the job started (docs/agents/ci.md).
+  const offenders = [];
+  for (const file of [...workflows, ...actions]) {
+    const isWorkflow = workflows.includes(file);
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (line.trimStart().startsWith('#') || !line.includes('always()')) return;
+      let start = i;
+      for (; start >= 0; start -= 1) {
+        const current = lines[start];
+        if (/^\s*- /.test(current) && (!isWorkflow || indent(current) >= 6)) break;
+        // A job-level condition: the job-level test above covers it.
+        if (isWorkflow && current.trim() !== '' && indent(current) <= 4) return;
+      }
+      if (start < 0) return;
+      const block = stepBlock(lines, start + 1 < lines.length ? start + 1 : start);
+      const name = block.map((l) => l.match(/^\s*(?:- )?name:\s*(.+)$/)).find(Boolean)?.[1] ?? '';
+      if (!/^(Stop|Teardown)\b/.test(name)) offenders.push(`${rel(file)}:${i + 1} (${name || 'unnamed step'})`);
+    });
+  }
+  assert.deepEqual(offenders, [], 'use ${{ !cancelled() }}; always() only in Stop/Teardown steps');
+});
+
 test('scanner and load-test images are pinned to a tag and index digest', () => {
   // A Docker Hub tag can be pushed again: without the digest, what the load test runs changes
   // without a pull request.
@@ -501,7 +527,13 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
     ['scripts/prepare-booking-time-migration.sh', ['backend']],
     ['scripts/check-openapi-contract.js', ['backend']],
     ['shared/schemas/src/generated/api-types.ts', ['backend', 'frontend']],
-    ['scripts/benchmark-glibc-tuning.sh', ['docker_backend']],
+    ['scripts/benchmark-glibc-tuning.sh', ['container_config']],
+    ['docs/BENCHMARKS.md', ['container_config']],
+    ['frontend/src/styles.css', ['frontend', 'container_config']],
+    ['.env.example', ['container_config']],
+    ['.github/workflows/pushdockerimage.yml', ['workflows', 'container_config']],
+    ['.github/workflows/ci.yml', ['docker_backend']],
+    ['docker-compose.yml', ['docker_backend']],
     ['scripts/test_zap_scan_health.py', ['workflows']],
     ['.github/renovate.json', ['workflows', 'renovate_validator']],
     ['gradle/wrapper/gradle-wrapper.properties', ['backend', 'gradle_wrapper']],
@@ -512,8 +544,78 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
   }
 
   for (const file of ['scripts/README.md', 'scripts/benchmark-jdk-runtime.sh', 'scripts/test_zap_scan_health.py']) {
-    for (const name of ['backend', 'frontend', 'docker_backend', 'docker_frontend', 'renovate_validator']) {
+    for (const name of ['backend', 'frontend', 'docker_backend', 'docker_frontend', 'renovate_validator', 'container_config']) {
       assert.ok(!matches(file, name), `${file} must not select ${name}`);
+    }
+  }
+
+  // Files only containerConfigTest reads must not build, scan and smoke-test the backend image.
+  for (const file of ['docs/BENCHMARKS.md', 'frontend/src/styles.css', 'frontend/nginx.conf', '.env.example',
+    'scripts/benchmark-cds-startup.sh', '.github/workflows/pushdockerimage.yml']) {
+    for (const name of ['backend', 'docker_backend']) {
+      assert.ok(!matches(file, name), `${file} must not select ${name}`);
+    }
+  }
+
+  // Every file containerConfigTest declares as an input runs the `backend` job, which runs that
+  // task: an edit to it would otherwise leave the guards unchecked until the nightly.
+  const gradle = fs.readFileSync(path.resolve(root, '..', 'build.gradle'), 'utf8');
+  const task = gradle.slice(gradle.indexOf('tasks.register("containerConfigTest"'));
+  const inputs = task.slice(task.indexOf('inputs.files('), task.indexOf('.withPropertyName("containerConfigFiles")'));
+  const declared = [...inputs.matchAll(/"([^"]+)"/g)].map(([, file]) => file);
+  assert.ok(declared.includes('docs/BENCHMARKS.md'), `containerConfigTest inputs not found: ${declared}`);
+  for (const file of declared) {
+    assert.ok(
+      ['backend', 'docker_backend', 'container_config'].some((name) => matches(file, name)),
+      `${file} (a containerConfigTest input) must select the backend job: add it to container_config`,
+    );
+  }
+
+  // `container_config` selects `backend` alone; the image job follows `build_backend_image`.
+  const backend = jobBlock(ci, 'backend').join('\n');
+  assert.match(backend, /needs\.changes\.outputs\.container_config == 'true'/);
+  for (const job of ['backend-integration', 'package', 'docker-backend']) {
+    assert.doesNotMatch(jobBlock(ci, job).join('\n'), /container_config/, `${job} must not run for container_config`);
+  }
+  assert.doesNotMatch(jobBlock(ci, 'changes').join('\n'), /CONTAINER_CONFIG/, 'build_backend_image ignores container_config');
+});
+
+test("a pull request does not run the untouched stack's lint and test jobs", () => {
+  // E2E needs only the artifacts (`package`, `frontend-bundle`), and the gates accept skipped
+  // jobs, so a backend-only pull request skips `frontend` and a frontend-only one skips the
+  // backend suites. The shared inputs (api/**, shared/**) are in both filters.
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const condition = (job) => {
+    const lines = jobBlock(ci, job);
+    const at = lines.findIndex((line) => /^ {4}if:/.test(line));
+    assert.notEqual(at, -1, `${job} has a condition`);
+    const body = [lines[at]];
+    for (let i = at + 1; i < lines.length && (lines[i].trim() === '' || indent(lines[i]) > 4); i += 1) body.push(lines[i]);
+    return body.join('\n');
+  };
+  assert.doesNotMatch(condition('frontend'), /outputs\.backend\b/);
+  for (const job of ['backend', 'backend-integration']) {
+    assert.doesNotMatch(condition(job), /outputs\.frontend\b/, job);
+  }
+  // The artifact jobs still build for the other stack's pull requests, for E2E.
+  assert.match(condition('package'), /outputs\.frontend == 'true' &&\s+github\.event_name == 'pull_request'/);
+  assert.match(condition('frontend-bundle'), /outputs\.backend == 'true' &&\s+github\.event_name == 'pull_request'/);
+});
+
+test('actions that can shape the attested scan report or hold a publish token need review', () => {
+  // trivy-action runs in `scan` before the report `promote` attests is written; checkout gets the
+  // `push` job's package write token. Neither may be automerged (docs/agents/ci.md).
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const rule = config.packageRules.find((r) => r.groupName === 'Privileged GitHub Actions');
+  assert.ok(rule, 'the Privileged GitHub Actions rule exists');
+  assert.equal(rule.automerge, false);
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  for (const job of ['push', 'scan', 'promote']) {
+    const used = [...jobBlock(workflow, job).join('\n').matchAll(/^\s*(?:- )?uses:\s*([\w.-]+\/[\w.-]+)[^@\s]*@/gm)]
+      .map(([, name]) => name);
+    for (const name of used) {
+      if (name === 'github/codeql-action') continue; // SARIF upload after the digest is recorded.
+      assert.ok(rule.matchPackageNames.includes(name), `${name} (pushdockerimage.yml ${job}) belongs in Privileged GitHub Actions`);
     }
   }
 });

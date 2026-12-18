@@ -161,7 +161,7 @@ jobs:
       ##########################################################
 
       - name: Upload SARIF
-        if: always() && hashFiles('results.sarif') != ''
+        if: ${{ !cancelled() && hashFiles('results.sarif') != '' }}
         # A fork PR's token is read-only. codeql-action treats fork PR
         # uploads as a supported path, but if GitHub rejects one, it must not
         # fail this required check: the scan step above is the gate.
