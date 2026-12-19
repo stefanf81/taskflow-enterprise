@@ -115,6 +115,12 @@ Mirror these in `homelab/TF/gitops/apps/taskflow/`:
 - **Backend `JAVA_TOOL_OPTIONS`: replace `-XX:+DisableExplicitGC` with `-XX:+ExplicitGCInvokesConcurrent`** (and drop `-XX:+ParallelRefProcEnabled`, already the G1 default). When direct buffers reach `-XX:MaxDirectMemorySize=256m`, the JDK calls `System.gc()` to free unreachable ones; disabled, the allocation fails with `OutOfMemoryError: Cannot reserve direct buffer memory` and `ExitOnOutOfMemoryError` restarts the pod.
 - **Production PostgreSQL: `log_parameter_max_length=0`** if `log_min_duration_statement` is set there. Otherwise a slow statement is logged with its bind parameters, which include the dashboard search's customer names, e-mails and phone numbers. Check with `SHOW log_parameter_max_length;`.
 
+## Upgrade Notes (2026-12-19, heap pre-touch removed)
+
+Mirror these in `homelab/TF/gitops/apps/taskflow/`:
+
+- **Backend `JAVA_TOOL_OPTIONS`: remove `-XX:+AlwaysPreTouch` and `-XX:InitialRAMPercentage=50.0`, add `-XX:G1PeriodicGCInterval=300000`.** This reverses the §65 note above. Pre-touching the full heap kept the production pod resident at ~1.15 GiB (local ~1.4 GiB) from start, against a measured heap peak of ~221 MiB; its only gain was fewer GC pauses while booting (54 → 33). The heap now starts at 1/64 of the limit and grows up to the unchanged `MaxRAMPercentage=50.0` ceiling; after 5 minutes without a GC, G1 runs a concurrent cycle and uncommits what a burst grew (JEP 346). With the pod back near its ~588Mi working set, the memory request can drop from 1536Mi to 1Gi; keep the 2Gi limit.
+
 ## Upgrade Notes (2026-11-12, BENCHMARKS.md §66)
 
 - **Production Redis: add `--save ""`** next to `--appendonly yes --appendfsync everysec` (Compose has both). The default RDB save points forked a background snapshot every few minutes under the rate-limiter's write load, redundant with the AOF; the AOF rewrite still compacts the file. Check with `redis-cli CONFIG GET save` (empty value = no snapshots).
