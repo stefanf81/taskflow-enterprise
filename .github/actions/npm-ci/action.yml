@@ -134,11 +134,11 @@ runs:
         if [[ "$IGNORE_SCRIPTS" == "true" ]]; then
           args+=(--ignore-scripts)
         fi
-        # Deprecation warnings are not filtered, so a new deprecated package shows up here
-        # (only on a node_modules cache miss, when this install runs). One is known and
-        # expected: dts-resolver@3.0.0, which @angular/build pulls in through
-        # rolldown-plugin-dts; it goes once Angular's build tooling drops it. Any other
-        # `npm warn deprecated` line is new and worth looking at.
+        # Deprecation warnings are not filtered: the lockfile holds no deprecated package, so a
+        # `npm warn deprecated` line (shown only on a node_modules cache miss, when this install
+        # runs) is new and worth looking at. The last one, dts-resolver@3.0.0 from
+        # @angular/build's rolldown-plugin-dts, went with the root package.json overrides of
+        # rolldown and rolldown-plugin-dts (CONTRIBUTING.md).
         npm ci "${args[@]}"
 
     # `npm ci` installs the lockfile without checking that each package got a version inside its
