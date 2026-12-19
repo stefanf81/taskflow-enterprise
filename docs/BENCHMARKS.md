@@ -3657,3 +3657,16 @@ The lease costs three Redis round trips per cold miss (the `SET NX`, the re-chec
 | Plan cache on (3 runs) | 1,950 / 1,931 / 2,080 | 2.16 / 2.09 / 2.06 ms | 3.84 / 3.63 / 3.64 ms | 6.32 / 7.21 / 5.79 ms |
 
 About 10% less CPU per admin search with the cache on, consistent in every run; p95 overlaps. `HibernateCacheSettingsTest` pins the setting, and the existing filter and search integration tests run with it.
+
+## 🔒 97. Compose Review: Parameter-Free Slow-Statement Log, Explicit GC, Process Limits and Unprivileged Datastores (2026-12-19)
+
+A review of `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` and the nginx configuration against current versions. Every image pin matched the newest upstream digest on Docker Hub, and the release supply chain (SLSA provenance, pinned SBOM generator, keyless cosign signature, Trivy gate) needed nothing. Four compose changes; none was load-tested here (no Docker daemon in the review environment).
+
+| Change | Why |
+| :--- | :--- |
+| `db`: `log_parameter_max_length=0` | `log_min_duration_statement=1000` logs a slow statement with its bind parameters (the default `-1` logs them in full). The owner dashboard's search binds customer names, e-mails and phone numbers, so a slow search wrote them into the PostgreSQL log. The statement text and duration are still logged. |
+| `backend`: `-XX:+ExplicitGCInvokesConcurrent` instead of `-XX:+DisableExplicitGC`; `-XX:+ParallelRefProcEnabled` dropped | When direct buffers reach `MaxDirectMemorySize` (256m), the JDK calls `System.gc()` so unreachable buffers are freed before it gives up. With explicit GC disabled that call did nothing, the allocation failed with `OutOfMemoryError: Cannot reserve direct buffer memory`, and `ExitOnOutOfMemoryError` stopped the JVM. Concurrent, the call starts a G1 concurrent cycle rather than a stop-the-world full GC. `-XX:+PrintFlagsFinal` shows `ParallelRefProcEnabled` already `true` with G1. |
+| Every service: `deploy.resources.limits.pids` (db 256, backend 1024, redis 64, jaeger 64, frontend 128) | None had a process limit, so a fork loop or thread leak in one container could exhaust the host's PIDs. Starting values: confirm with the PIDS column of `docker stats` under load. |
+| `db`, `redis`, `jaeger`: `cap_drop: [ALL]`, `no-new-privileges`; `db` and `redis` start as `postgres` / `redis`; `jaeger` read-only | The datastores ran with Docker's default capability set. Both official entrypoints only need root to chown the data directory and switch users (Redis 8's `setpriv` also needs `SETPCAP` to shrink the bounding set). The images create their data directories owned by those accounts and a new named volume copies that ownership, so starting as the account skips that phase and no capability is needed. Jaeger already runs unprivileged with in-memory storage. |
+
+Mirror the first two in the production PostgreSQL and `backend.yaml` (homelab/TF). `ContainerConfigGuardTest` pins all four.
