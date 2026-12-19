@@ -1,12 +1,16 @@
-node_modules/
+# Allow-list: the image needs only the built browser bundle and the files the Dockerfile
+# COPYs from the context (nginx configuration and the entrypoint). Sources, tests, reports
+# and any new directory stay out of the build context without being listed here.
+# dist/ is re-included level by level (the pattern this file used before), so only
+# dist/frontend/browser/ reaches the builder, not the server bundle next to it.
+*
+!dist/
 dist/*
 !dist/frontend/
 dist/frontend/*
 !dist/frontend/browser/
-.angular/
-coverage/
-playwright-report/
-test-results/
-.git
-.idea
-*.log
+!nginx-main.conf
+!nginx.conf
+!nginx-upstream-server.conf
+!nginx-real-ip.conf
+!docker-entrypoint.sh

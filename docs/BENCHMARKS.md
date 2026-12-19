@@ -3670,3 +3670,13 @@ A review of `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` and the ng
 | `db`, `redis`, `jaeger`: `cap_drop: [ALL]`, `no-new-privileges`; `db` and `redis` start as `postgres` / `redis`; `jaeger` read-only | The datastores ran with Docker's default capability set. Both official entrypoints only need root to chown the data directory and switch users (Redis 8's `setpriv` also needs `SETPCAP` to shrink the bounding set). The images create their data directories owned by those accounts and a new named volume copies that ownership, so starting as the account skips that phase and no capability is needed. Jaeger already runs unprivileged with in-memory storage. |
 
 Mirror the first two in the production PostgreSQL and `backend.yaml` (homelab/TF). `ContainerConfigGuardTest` pins all four.
+
+**Follow-up cleanups (same review):**
+
+| Change | Measured / checked |
+| :--- | :--- |
+| Both `.dockerignore` files are allow-lists (`*` first, then the files the Dockerfile copies) | Filtered with BuildKit's own context walker (`tonistiigi/fsutil`) on a copy of the repository with fake build output: backend context 23 files → 1 (the boot JAR; the old list also sent a stray `key.pem`), frontend 276 → 8 (`dist/frontend/browser/`, the four nginx files, the entrypoint). |
+| `frontend/Dockerfile`: `apk del --no-cache --purge apk-tools` after installing nginx | Run with `apk.static` 3.0.13 against the Alpine 3.25.1 rootfs: apk-tools, `libapk` and `ca-certificates-bundle` are removed, the package database stays (nginx and its libraries still listed, so Trivy and the SBOM see them), and the brotli modules remain. nginx makes no TLS connections, so it needs no CA bundle. |
+| `docker-compose.yml`: `name: taskflow` | Volumes and networks are `taskflow_*` wherever the repository is checked out. A local database created before the pin lives in `<checkout folder>_pgdata` and is no longer used (Flyway rebuilds the new one). |
+
+Not changed: the Redis password stays on the command line. Moving it to a Compose secret would not keep it out of `docker inspect`, because the backend still receives it through `env_file: .env`; that needs the backend to read its secrets from files first.

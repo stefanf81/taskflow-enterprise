@@ -775,6 +775,42 @@ class ContainerConfigGuardTest {
         }
     }
 
+    /**
+     * Both build contexts are allow-lists: they start by excluding everything, so a new directory or
+     * a stray local file (an .env variant, a key) never reaches the builder.
+     */
+    @Test
+    void docker_build_contexts_are_allow_lists() throws Exception {
+        for (String path : List.of(".dockerignore", "frontend/.dockerignore")) {
+            List<String> patterns = Files.readString(Path.of(path))
+                    .lines()
+                    .map(String::strip)
+                    .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                    .toList();
+            assertEquals("*", patterns.getFirst(), path + " must start by excluding everything");
+        }
+        assertTrue(
+                Files.readString(Path.of(".dockerignore")).lines().anyMatch(line -> line.equals("!build/libs/*.jar")),
+                "the backend context must re-include the boot JAR");
+    }
+
+    /** The frontend runtime installs nothing after its build, so it ships without a package manager. */
+    @Test
+    void frontend_runtime_ships_without_a_package_manager() throws Exception {
+        String d = Files.readString(Path.of("frontend/Dockerfile"));
+        assertTrue(
+                d.contains("&& apk del --no-cache --purge apk-tools"),
+                "the frontend runtime layer must remove apk-tools once nginx is installed");
+    }
+
+    /** Volume, network and container names must not depend on the checkout folder's name. */
+    @Test
+    void compose_project_name_is_pinned() throws Exception {
+        assertTrue(
+                Files.readString(Path.of("docker-compose.yml")).contains("\nname: taskflow\n"),
+                "docker-compose.yml must pin the project name");
+    }
+
     private static int indexOf(List<String> instructions, java.util.function.Predicate<String> match) {
         for (int i = 0; i < instructions.size(); i++) {
             if (match.test(instructions.get(i))) {
