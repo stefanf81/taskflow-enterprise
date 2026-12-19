@@ -108,6 +108,13 @@ Mirror these in `homelab/TF/gitops/apps/taskflow/`:
 - **Backend `JAVA_TOOL_OPTIONS`: add `-XX:InitialRAMPercentage=50.0`** next to `-XX:MaxRAMPercentage=50.0`. `-XX:+AlwaysPreTouch` touches only the initial heap, which ergonomics sets to 1/64 of the memory limit (40 MiB at 2560M), so the eager allocation ADR-002 intended never happened and G1 committed the rest during pauses under load. With the flag the pod is resident at about 1.4 GiB right after start (measured on JDK 25: boot 9.97 → 10.61 s, peak RSS 624 → 1418 MiB, GC pauses while booting 54 → 33); the 2560M limit already budgets for that heap. Production's 2Gi limit gives a 1 GiB heap, so its pod should sit at about 1.15 GiB, inside the existing 1536Mi request; no request change is needed there. Prepared in `stefanf81/homelab-TF` on branch `claude/jvm-initial-heap` (not merged: Flux deploys `main`).
 - **Flyway V42** replaces `idx_appointments_booking_date`, `idx_appointment_status` and `idx_appointment_barber_date` with one `(booking_date, booking_time, id)` index. It is built inside the migration transaction: writes to `appointments` wait for it during the rollout (86 ms at 180k rows). Before the rollout, confirm the two V1 indexes are unused in production too: `SELECT indexrelname, idx_scan FROM pg_stat_user_indexes WHERE relname = 'appointments';`
 
+## Upgrade Notes (2026-12-19, BENCHMARKS.md §97)
+
+Mirror these in `homelab/TF/gitops/apps/taskflow/`:
+
+- **Backend `JAVA_TOOL_OPTIONS`: replace `-XX:+DisableExplicitGC` with `-XX:+ExplicitGCInvokesConcurrent`** (and drop `-XX:+ParallelRefProcEnabled`, already the G1 default). When direct buffers reach `-XX:MaxDirectMemorySize=256m`, the JDK calls `System.gc()` to free unreachable ones; disabled, the allocation fails with `OutOfMemoryError: Cannot reserve direct buffer memory` and `ExitOnOutOfMemoryError` restarts the pod.
+- **Production PostgreSQL: `log_parameter_max_length=0`** if `log_min_duration_statement` is set there. Otherwise a slow statement is logged with its bind parameters, which include the dashboard search's customer names, e-mails and phone numbers. Check with `SHOW log_parameter_max_length;`.
+
 ## Upgrade Notes (2026-11-12, BENCHMARKS.md §66)
 
 - **Production Redis: add `--save ""`** next to `--appendonly yes --appendfsync everysec` (Compose has both). The default RDB save points forked a background snapshot every few minutes under the rate-limiter's write load, redundant with the AOF; the AOF rewrite still compacts the file. Check with `redis-cli CONFIG GET save` (empty value = no snapshots).

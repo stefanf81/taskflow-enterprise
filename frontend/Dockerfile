@@ -183,6 +183,12 @@ ARG APK_BUST=stable
 
 # Create a dedicated runtime identity before package installation.
 # A high UID avoids collisions with common Alpine system users.
+# The package manager is removed in the same layer once nginx is installed: nothing in the
+# running container installs packages, so apk-tools would only serve an intruder. Its
+# database stays, so Trivy and the release SBOM still list every installed package. A
+# rebuild (APK_BUST) starts again from the base image, which has apk. --purge also drops
+# libapk and ca-certificates-bundle (nothing else needs them: nginx proxies the backend over
+# plain HTTP); an upstream over TLS would need `apk add ca-certificates` before this line.
 RUN addgroup \
         --system \
         --gid "${NGINX_GID}" \
@@ -200,7 +206,8 @@ RUN addgroup \
     && apk upgrade --no-cache \
     && apk add --no-cache \
         nginx \
-        nginx-mod-http-brotli
+        nginx-mod-http-brotli \
+    && apk del --no-cache --purge apk-tools
 
 # Alpine's Brotli package installs:
 #

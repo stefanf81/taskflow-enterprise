@@ -15,7 +15,8 @@ import org.junit.jupiter.api.Test;
  * §56: the split nginx cache locations, the deployment-owned JVM diagnostics in
  * docker-compose.yml, the HEALTHCHECK that only the Dockerfile's {@code local} target carries,
  * the single-Dockerfile layout whose target platform is chosen by the builder, and the compose
- * proxy subnet, readiness gate, Redis eviction policy and loopback-only datastore ports.
+ * proxy subnet, readiness gate, Redis eviction policy and loopback-only datastore ports, and the
+ * per-service process limits, dropped capabilities and parameter-free slow-statement log.
  *
  * <p>The nginx and diagnostics assertions used to live in {@link P1AndP2BenchmarkTest}, which
  * is tagged {@code benchmark}; no workflow runs {@code benchmarkTest}, so they never executed
@@ -713,6 +714,101 @@ class ContainerConfigGuardTest {
                 Files.readString(Path.of("src/main/resources/application-prod.properties"))
                         .contains("spring.data.redis.password=${REDIS_PASSWORD}"),
                 "the prod profile must send the password, without a default");
+    }
+
+    /**
+     * A slow statement is logged with its bind parameters unless {@code log_parameter_max_length=0};
+     * the dashboard search binds customer names, e-mails and phone numbers.
+     */
+    @Test
+    void compose_database_logs_slow_statements_without_their_parameters() throws Exception {
+        String db = composeService(Files.readString(Path.of("docker-compose.yml")), "db");
+        assertTrue(db.contains("- \"log_min_duration_statement="), "the slow-statement log this guards is gone");
+        assertTrue(
+                db.contains("- \"log_parameter_max_length=0\""),
+                "PostgreSQL must not log bind parameters (customer data) with slow statements");
+    }
+
+    /**
+     * With {@code DisableExplicitGC}, the System.gc() the JDK issues when direct buffers reach
+     * MaxDirectMemorySize does nothing, and the allocation fails with an OutOfMemoryError.
+     */
+    @Test
+    void compose_backend_keeps_explicit_gc_for_direct_buffer_reclamation() throws Exception {
+        String options = composeService(Files.readString(Path.of("docker-compose.yml")), "backend")
+                .lines()
+                .map(String::strip)
+                .filter(line -> line.startsWith("- JAVA_TOOL_OPTIONS="))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("the backend must set JAVA_TOOL_OPTIONS"));
+        assertTrue(options.contains("-XX:MaxDirectMemorySize="), "the direct-memory cap this guards is gone");
+        assertFalse(
+                options.contains("DisableExplicitGC"),
+                "DisableExplicitGC stops the JDK reclaiming direct buffers at MaxDirectMemorySize");
+        assertTrue(
+                options.contains("-XX:+ExplicitGCInvokesConcurrent"),
+                "System.gc() must start a concurrent cycle, not a stop-the-world full GC");
+    }
+
+    /**
+     * Every service has a process limit, and none keeps a capability or can gain privileges: the
+     * datastores start as their images' own unprivileged accounts instead of a root entrypoint.
+     */
+    @Test
+    void compose_services_drop_every_capability_and_limit_their_processes() throws Exception {
+        String yml = Files.readString(Path.of("docker-compose.yml"));
+        for (String name : List.of("db", "backend", "redis", "jaeger", "frontend")) {
+            String service = composeService(yml, name);
+            assertTrue(
+                    Pattern.compile("\\n {10}pids: \\d+\\n").matcher(service).find(),
+                    name + " must set deploy.resources.limits.pids");
+            assertTrue(service.contains("    cap_drop:\n      - ALL\n"), name + " must drop every capability");
+            assertFalse(service.contains("cap_add:"), name + " must not add capabilities back");
+            assertTrue(
+                    service.contains("    security_opt:\n      - no-new-privileges:true\n"),
+                    name + " must set no-new-privileges");
+        }
+        assertTrue(composeService(yml, "db").contains("\n    user: postgres\n"), "db must start as postgres");
+        assertTrue(composeService(yml, "redis").contains("\n    user: redis\n"), "redis must start as redis");
+        for (String name : List.of("backend", "jaeger", "frontend")) {
+            assertTrue(composeService(yml, name).contains("\n    read_only: true\n"), name + " must be read-only");
+        }
+    }
+
+    /**
+     * Both build contexts are allow-lists: they start by excluding everything, so a new directory or
+     * a stray local file (an .env variant, a key) never reaches the builder.
+     */
+    @Test
+    void docker_build_contexts_are_allow_lists() throws Exception {
+        for (String path : List.of(".dockerignore", "frontend/.dockerignore")) {
+            List<String> patterns = Files.readString(Path.of(path))
+                    .lines()
+                    .map(String::strip)
+                    .filter(line -> !line.isEmpty() && !line.startsWith("#"))
+                    .toList();
+            assertEquals("*", patterns.getFirst(), path + " must start by excluding everything");
+        }
+        assertTrue(
+                Files.readString(Path.of(".dockerignore")).lines().anyMatch(line -> line.equals("!build/libs/*.jar")),
+                "the backend context must re-include the boot JAR");
+    }
+
+    /** The frontend runtime installs nothing after its build, so it ships without a package manager. */
+    @Test
+    void frontend_runtime_ships_without_a_package_manager() throws Exception {
+        String d = Files.readString(Path.of("frontend/Dockerfile"));
+        assertTrue(
+                d.contains("&& apk del --no-cache --purge apk-tools"),
+                "the frontend runtime layer must remove apk-tools once nginx is installed");
+    }
+
+    /** Volume, network and container names must not depend on the checkout folder's name. */
+    @Test
+    void compose_project_name_is_pinned() throws Exception {
+        assertTrue(
+                Files.readString(Path.of("docker-compose.yml")).contains("\nname: taskflow\n"),
+                "docker-compose.yml must pin the project name");
     }
 
     private static int indexOf(List<String> instructions, java.util.function.Predicate<String> match) {

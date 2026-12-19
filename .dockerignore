@@ -1,58 +1,9 @@
-.git
-.github
-.idea
-.DS_Store
-
-.env
-*.log
-
-.gradle
-out/
-node_modules/
-*.class
-*.jar
-# The backend Dockerfile consumes the pre-built Spring Boot executable JAR.
-# Keep only the boot artifact in the Docker build context.
+# Allow-list: the backend image needs only the pre-built Spring Boot executable JAR
+# (`./gradlew bootJar`; build.gradle disables the plain jar). Everything else stays out of
+# the build context, including any new top-level directory and stray local files such as
+# .env variants or keys, so nothing has to be added here when the repository grows.
+# `*` excludes `build/` as a whole; the exception below re-includes only the JAR files under
+# build/libs/ (BuildKit walks into an excluded directory when an exception can match inside
+# it). If the JAR is ever missing from the context, the Dockerfile's COPY fails the build.
+*
 !build/libs/*.jar
-*.war
-
-src/
-gradle/
-gradlew
-gradlew.bat
-build.gradle
-build.gradle.kts
-settings.gradle
-settings.gradle.kts
-gradle.properties
-
-# Exclude build subdirectories explicitly rather than using `build/*` because
-# Docker BuildKit does not reliably re-include directories excluded by a
-# parent wildcard pattern (observed with docker-container driver on Docker
-# 28.x).  `build/libs/` is never excluded so the pre-built JAR is always
-# included in the build context.
-build/classes/
-build/generated/
-build/reports/
-build/resources/
-build/tmp/
-build/test-results/
-# JaCoCo execution data (`test.exec`) and the versions plugin's report.
-build/jacoco/
-build/dependencyUpdates/
-
-frontend/
-docs/
-k6/
-scripts/
-jaeger/
-# The image needs only the boot JAR. `node_modules/` above matches the root only;
-# shared/ (the zod schemas, 6 MB with their node_modules) and the rest were sent to
-# the builder on every backend build.
-**/node_modules/
-shared/
-api/
-.claude/
-.opencode/
-.zap/
-*.md

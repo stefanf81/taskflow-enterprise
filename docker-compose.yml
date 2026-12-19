@@ -1,3 +1,8 @@
+# Fixed project name: volumes and networks are called taskflow_<name> wherever the repository
+# is checked out. Derived from the folder name, a second checkout (another clone or a git
+# worktree) got empty volumes of its own but clashed on the fixed container_name values.
+name: taskflow
+
 services:
   db:
     image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
@@ -36,6 +41,12 @@ services:
       - "-c"
       - "log_min_duration_statement=1000"
       - "-c"
+      # A logged slow statement would otherwise carry its bind parameters (the default -1 logs
+      # them in full): the owner dashboard's search binds customer names, e-mails and phone
+      # numbers, and customer data stays out of logs (AGENTS.md). 0 keeps the statement text
+      # and the duration only. Mirror in the production PostgreSQL (homelab/TF).
+      - "log_parameter_max_length=0"
+      - "-c"
       - "autovacuum_work_mem=128MB"
       - "-c"
       # Parity with production (application-prod.properties: one replica, pool 25 of 50).
@@ -47,6 +58,16 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    # Start as the image's own unprivileged account instead of root. The entrypoint's root
+    # phase only chowns the data directory and switches to `postgres` with gosu; the image
+    # creates /var/lib/postgresql and /run/postgresql owned by that account, and a new named
+    # volume copies that ownership (an existing one was chowned by earlier root starts), so
+    # the server needs no capability at all (the image docs' "Arbitrary --user" mode).
+    user: postgres
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # Docker's 10 s default often cuts the shutdown checkpoint short (postgres image docs);
     # a SIGKILLed server replays WAL on the next start and delays service_healthy.
     stop_grace_period: 60s
@@ -69,6 +90,10 @@ services:
         limits:
           cpus: '2.0'
           memory: 1024M
+          # Process limit for every service: a fork loop or thread leak in one container cannot
+          # exhaust the host's PIDs. PostgreSQL forks one backend per connection
+          # (max_connections=50) plus background and parallel workers.
+          pids: 256
         reservations:
           memory: 512M
     # TCP, not the default Unix socket: on a fresh volume the entrypoint's temporary
@@ -153,7 +178,12 @@ services:
       # stops, which ExitOnOutOfMemoryError makes it do. The dump is named
       # java_pid<pid>.hprof and an existing file is never overwritten: delete it
       # after analysis. The GC log rotates the previous run's file on start.
-      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 -XX:InitialRAMPercentage=50.0 -XX:MaxGCPauseMillis=100 -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/taskflow -Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m -XX:+UseStringDeduplication -XX:+AlwaysPreTouch -XX:+ParallelRefProcEnabled -XX:+DisableExplicitGC -XX:MaxDirectMemorySize=256m -XX:MaxMetaspaceSize=256m
+      # ExplicitGCInvokesConcurrent, not DisableExplicitGC: when direct buffers reach
+      # MaxDirectMemorySize the JDK calls System.gc() so unreachable ones are freed. Disabled,
+      # that call does nothing, the allocation fails with "Cannot reserve direct buffer memory"
+      # and ExitOnOutOfMemoryError stops the JVM; concurrent, it starts a G1 concurrent cycle
+      # instead of a stop-the-world full GC. No ParallelRefProcEnabled: G1 enables it by default.
+      - JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 -XX:InitialRAMPercentage=50.0 -XX:MaxGCPauseMillis=100 -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/taskflow -Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m -XX:+UseStringDeduplication -XX:+AlwaysPreTouch -XX:+ExplicitGCInvokesConcurrent -XX:MaxDirectMemorySize=256m -XX:MaxMetaspaceSize=256m
       # glibc-only knob (no musl equivalent): arenas scale to 8 x cores by
       # default and the JVM's carrier/worker threads spread native allocations
       # across them, padding RSS. 2 recovered ~72 MiB (median) with no
@@ -180,6 +210,9 @@ services:
         limits:
           cpus: '4.0'
           memory: 2560M
+          # Virtual threads share a few carrier threads; the JVM's own threads (GC, JIT,
+          # Tomcat, Lettuce/Netty, schedulers) stay in the low hundreds.
+          pids: 1024
         reservations:
           memory: 1536M
     # Docker runs the first probe one interval after start, so with 30 s the frontend
@@ -268,6 +301,16 @@ services:
     # redis-cli` authenticate without the password on a command line.
     environment:
       - REDISCLI_AUTH=${REDIS_PASSWORD}
+    # Start as the image's own unprivileged account. As root, the entrypoint chowns /data and
+    # then drops to `redis` with setpriv, which needs SETUID, SETGID and SETPCAP (it shrinks the
+    # bounding set). The image creates /data owned by `redis`, and a new named volume copies
+    # that ownership (an existing one was chowned by earlier root starts), so the entrypoint
+    # skips that phase and the server needs no capability at all.
+    user: redis
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # Loopback only: the backend uses backend-tier, and the host port is for local tools.
     # The password does not replace this binding: the Redis protocol is plaintext.
     ports:
@@ -281,6 +324,7 @@ services:
         limits:
           cpus: '1.0'
           memory: 512M
+          pids: 64
         reservations:
           memory: 256M
     healthcheck:
@@ -319,6 +363,15 @@ services:
     volumes:
       - ./jaeger/jaeger-config.yaml:/etc/jaeger/jaeger-config.yaml:ro
     command: ["--config", "/etc/jaeger/jaeger-config.yaml"]
+    # The image already runs as an unprivileged user and keeps traces in memory, so nothing
+    # needs a writable root or a capability; /tmp stays writable for the Go runtime.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
       - backend-tier
     deploy:
@@ -326,6 +379,7 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+          pids: 64
         reservations:
           memory: 128M
     healthcheck:
@@ -366,6 +420,8 @@ services:
         limits:
           cpus: '1.0'
           memory: 512M
+          # Master plus two workers (worker_processes 2) and the health-check probes.
+          pids: 128
         reservations:
           memory: 256M
     healthcheck:
