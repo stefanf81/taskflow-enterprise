@@ -227,7 +227,8 @@ class AuthController {
      * The same answer whether or not the address already has an account, so registration cannot be
      * used to find out who is a customer: 201 with {@link #REGISTRATION_RECEIVED}, and the password is
      * hashed on both paths so the timing does not tell either. The owner of an existing account is
-     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}).
+     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). An existing account that
+     * was never verified is replaced by this registration and gets a code like a new one.
      */
     @PostMapping("/register")
     @Operation(summary = "Register a new customer account")
@@ -248,6 +249,19 @@ class AuthController {
         String passwordHash = passwordEncoder.encode(request.password());
         var existing = userRepository.findByEmailIgnoreCase(email);
         if (existing.isPresent()) {
+            // Nobody has proven an unverified address: it passes to this registration (ADR-025).
+            try {
+                if (verification.reregisterUnverified(email, passwordHash, request.fullName(), request.phone())) {
+                    accounts.forget(email); // the cached token version would reject the new owner's login
+                    return registrationReceived();
+                }
+            } catch (RuntimeException e) {
+                // Nothing changed; answer as usual, since a 500 would tell this address apart.
+                logger.warn(
+                        "Could not re-register an unverified account ({})",
+                        e.getClass().getSimpleName());
+                return registrationReceived();
+            }
             return registrationForExistingAccount(existing.get().getEmail());
         }
 
@@ -296,11 +310,14 @@ class AuthController {
             })
     public ResponseEntity<Void> verifyEmail(
             @Valid @RequestBody VerifyEmailRequest request, Authentication authentication) {
-        verification.verify(authentication.getName(), request.code());
+        int tokenVersion = authentication instanceof JwtAuthenticationToken token
+                ? AccountTokenCheck.versionOf(token.getToken())
+                : 0;
+        verification.verify(authentication.getName(), tokenVersion, request.code());
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
-    /** E-mails a new code (5 fresh attempts, 15 minutes) at most once a minute. */
+    /** E-mails a new code (5 fresh attempts, 15 minutes) at most once a minute and 5 times a day. */
     @PostMapping("/verify-email/resend")
     @Operation(summary = "E-mail a new verification code to the signed-in account")
     @ApiResponses(
@@ -308,7 +325,10 @@ class AuthController {
                 @ApiResponse(
                         responseCode = "202",
                         description = "A new code is on its way (nothing is sent to a verified account)"),
-                @ApiResponse(responseCode = "429", description = "A code was sent less than a minute ago")
+                @ApiResponse(
+                        responseCode = "429",
+                        description =
+                                "A code was sent less than a minute ago, or the address had its 5 codes for the day")
             })
     public ResponseEntity<Void> resendVerificationCode(Authentication authentication) {
         verification.resend(authentication.getName());

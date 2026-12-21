@@ -3,6 +3,7 @@ package com.example.taskflow.auth;
 import com.example.taskflow.core.EntityTimestampListener;
 import com.example.taskflow.core.Timestamped;
 import jakarta.persistence.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 
@@ -55,6 +56,14 @@ public class AppUser implements Timestamped {
     @Column(name = "verification_code_sent_at")
     private Instant verificationCodeSentAt;
 
+    /** Start of the 24 hours {@link #verificationCodesInWindow} counts. */
+    @Column(name = "verification_window_started_at")
+    private Instant verificationWindowStartedAt;
+
+    /** Codes e-mailed in the current window; survives a re-registration, so it cannot be reset by one. */
+    @Column(name = "verification_codes_in_window", nullable = false)
+    private int verificationCodesInWindow;
+
     @Override
     public void markCreated(LocalDateTime now) {
         createdAt = now;
@@ -106,8 +115,31 @@ public class AppUser implements Timestamped {
         verificationAttempts = 0;
     }
 
-    /** Replaces the current code (a new code gets a fresh set of attempts). */
-    void issueVerificationCode(String codeHash, Instant expiresAt, Instant sentAt) {
+    /**
+     * Hands a never-verified account to whoever registers the address now: new password and contact
+     * details, and a raised token version, which ends every session of the previous registration.
+     */
+    void reregister(String newPasswordHash, String newFullName, String newPhone) {
+        passwordHash = newPasswordHash;
+        fullName = newFullName;
+        phone = newPhone;
+        tokenVersion++;
+    }
+
+    /** How many codes were e-mailed in the window that contains {@code now}. */
+    int verificationCodesSentWithin(Duration window, Instant now) {
+        return verificationWindowStartedAt != null && now.isBefore(verificationWindowStartedAt.plus(window))
+                ? verificationCodesInWindow
+                : 0;
+    }
+
+    /** Replaces the current code (a new code gets a fresh set of attempts) and counts it. */
+    void issueVerificationCode(String codeHash, Instant expiresAt, Instant sentAt, Duration window) {
+        int sent = verificationCodesSentWithin(window, sentAt);
+        if (sent == 0) {
+            verificationWindowStartedAt = sentAt;
+        }
+        verificationCodesInWindow = sent + 1;
         verificationCodeHash = codeHash;
         verificationCodeExpiresAt = expiresAt;
         verificationCodeSentAt = sentAt;

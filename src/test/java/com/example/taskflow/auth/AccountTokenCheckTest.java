@@ -205,4 +205,18 @@ class AccountTokenCheckTest {
         assertFalse(check.emailVerified("down@example.com"));
         assertFalse(check.emailVerified(null));
     }
+
+    /** A cached "not verified" may be older than the code the customer has just entered. */
+    @Test
+    void notVerifiedIsReadAgainWhileVerifiedIsCached() {
+        when(users.findTokenState("jane@example.com"))
+                .thenReturn(Optional.of(state(0, "ROLE_CUSTOMER", null)))
+                .thenReturn(Optional.of(state(0, "ROLE_CUSTOMER", java.time.Instant.parse("2026-12-01T00:00:00Z"))));
+        check.tokenVersion("jane@example.com"); // caches "not verified"
+
+        assertTrue(check.emailVerified("jane@example.com"));
+        assertTrue(check.emailVerified("jane@example.com"));
+
+        verify(users, times(2)).findTokenState("jane@example.com");
+    }
 }

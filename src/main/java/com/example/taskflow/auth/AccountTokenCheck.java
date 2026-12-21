@@ -84,6 +84,11 @@ class AccountTokenCheck {
      * Whether the account may use the customer appointment endpoints: its address is verified, or it
      * is an admin (verified by role). An unknown account, or an unreadable one with nothing cached,
      * is not: unlike token validation this fails closed, since it guards customer data (ADR-025).
+     *
+     * <p>Only "verified" is taken from the cache. It never becomes untrue, while a cached "not
+     * verified" can be older than the code the customer has just entered (read before that commit, or
+     * by another replica) and would refuse them for up to {@link #CACHE_TTL}. So that answer is always
+     * read again; clients do not call the gated endpoints before verifying, so this costs little.
      */
     boolean emailVerified(String username) {
         if (username == null || username.isBlank()) {
@@ -92,6 +97,9 @@ class AccountTokenCheck {
         Optional<AccountState> state;
         try {
             state = current(username);
+            if (!verified(state)) {
+                state = load(username);
+            }
         } catch (DataAccessException | TransactionException e) {
             Cached stale = cache.get(key(username));
             if (stale == null) {
@@ -100,6 +108,10 @@ class AccountTokenCheck {
             }
             state = stale.state();
         }
+        return verified(state);
+    }
+
+    private static boolean verified(Optional<AccountState> state) {
         return state.map(s -> s.emailVerified() || "ROLE_ADMIN".equals(s.role()))
                 .orElse(false);
     }
@@ -158,6 +170,13 @@ class AccountTokenCheck {
         if (cached != null && now.isBefore(cached.loadedAt().plus(CACHE_TTL))) {
             return cached.state();
         }
+        return load(username);
+    }
+
+    /** Reads the account and caches the answer. */
+    private Optional<AccountState> load(String username) {
+        String key = key(username);
+        Instant now = Instant.now(clock);
         Optional<AccountState> state = users.findTokenState(username)
                 .map(row -> new AccountState(row.getTokenVersion(), row.getRole(), row.getEmailVerifiedAt() != null));
         if (cache.size() >= MAX_CACHED) {
@@ -170,7 +189,8 @@ class AccountTokenCheck {
         return state;
     }
 
-    private static int versionOf(Jwt jwt) {
+    /** The account version a token was issued for (0 without the claim). */
+    static int versionOf(Jwt jwt) {
         Object claim = jwt.getClaims().get(VERSION_CLAIM);
         return claim instanceof Number number ? number.intValue() : 0;
     }

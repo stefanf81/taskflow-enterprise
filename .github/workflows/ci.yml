@@ -480,6 +480,8 @@ jobs:
           # full execution.
           GRADLE_CACHE_FLAG: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_tests == true)) && '--no-build-cache' || '--build-cache' }}
           GRADLE_REFRESH_FLAG: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[gradle-refresh]') && '--refresh-dependencies' || '' }}
+        # compileBenchmarkTestJava: benchmarks are a suite of their own that no job
+        # runs, so a change that breaks them must at least fail to compile here.
         run: |
           ./gradlew \
             --parallel \
@@ -488,6 +490,7 @@ jobs:
             assemble \
             test \
             containerConfigTest \
+            compileBenchmarkTestJava \
             jacocoTestReport \
             jacocoTestCoverageVerification \
             --stacktrace
@@ -1459,6 +1462,7 @@ jobs:
             -e APP_CORS_ALLOWED_ORIGINS=http://localhost:4200 \
             -e 'APP_TRUSTED_PROXY_REGEX=^127\.0\.0\.1$' \
             -e APP_REQUIRE_STRONG_ADMIN_PASSWORD=false \
+            -e APP_REQUIRE_NOTIFICATION_DELIVERY=false \
             -e MALLOC_ARENA_MAX=2 \
             -e 'JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=50.0 -Xlog:class+load=info:file=/tmp/class-load.log' \
             "$IMAGE" > /dev/null

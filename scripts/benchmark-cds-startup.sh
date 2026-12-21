@@ -76,6 +76,7 @@ boot() {
     --tmpfs /var/log/taskflow:uid=10001,gid=10001,mode=0750 \
     --cap-drop ALL --security-opt no-new-privileges:true \
     -e SPRING_PROFILES_ACTIVE=prod \
+    -e APP_REQUIRE_NOTIFICATION_DELIVERY=false \
     -e SPRING_DATASOURCE_PASSWORD=cds-bench \
     -e REDIS_PASSWORD=cds-bench \
     -e SPRING_SECURITY_PASSWORD=cds-bench-password \

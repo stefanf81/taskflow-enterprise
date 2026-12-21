@@ -1,9 +1,13 @@
 # Notification delivery
 
 `app.notification.gateway=simulated` is the **offline default** for development, tests and image
-AOT training. It marks processed outbox rows SENT without sending email. The `prod` profile logs
-a warning in this mode, but still starts for existing smoke tests. **Real production deployments
-must explicitly select SMTP** in the separate GitOps repository before relying on notifications.
+AOT training. It marks processed outbox rows SENT without sending email. **Production must select SMTP**
+in the separate GitOps repository: customers open their bookings with an emailed code (ADR-025), so an
+instance that delivers no mail would lock all of them out. The `prod` profile therefore **refuses to
+start** with the simulated gateway. Set the variables below **before** rolling out a version with that
+check. Disposable CI/E2E stacks that run `prod` without mail opt out with
+`APP_REQUIRE_NOTIFICATION_DELIVERY=false` (`app.notification.require-delivery`); they log a warning, and
+the codes can be read in the admin's Notifications tab. Real deployments must not.
 
 Configure these environment variables using the deployment's secret/config mechanism (never commit
 credentials):

@@ -2393,7 +2393,7 @@
                 }
               }
             },
-            "description": "A code was sent less than a minute ago"
+            "description": "A code was sent less than a minute ago, or the address had its 5 codes for the day"
           }
         },
         "summary": "E-mail a new verification code to the signed-in account",

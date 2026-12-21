@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -90,6 +91,26 @@ class RefreshSessionIntegrationTest {
                 .subject(session.username())
                 .claim(RefreshSessionService.SESSION_CLAIM, session.id())
                 .build();
+    }
+
+    /**
+     * A login whose password was checked just before the account was handed to a new registration
+     * (ADR-025) must not open a session on it: that session would survive the new owner's verification.
+     */
+    @Test
+    void aLoginCheckedAgainstAReplacedPasswordOpensNoSession() {
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), new MutableClock());
+        AccountUserDetails checked = new AccountUserDetails(
+                userRepository.findByEmailIgnoreCase("customer@taskflow.com").orElseThrow());
+        Authentication login =
+                UsernamePasswordAuthenticationToken.authenticated(checked, null, checked.getAuthorities());
+        assertNotNull(service.create(login));
+
+        userRepository.incrementTokenVersion("customer@taskflow.com");
+
+        assertThrows(
+                org.springframework.security.authentication.BadCredentialsException.class, () -> service.create(login));
     }
 
     @Test

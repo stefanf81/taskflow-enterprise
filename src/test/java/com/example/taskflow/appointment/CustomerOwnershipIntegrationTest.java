@@ -237,6 +237,33 @@ class CustomerOwnershipIntegrationTest {
                 "the guest's booking must be untouched");
     }
 
+    /** The owner of a squatted address can still register it, and the squatter is out for good. */
+    @Test
+    void theRealOwnerTakesOverASquattedAddress() throws Exception {
+        String publicId = guestBooking("victim@example.com", "10:00");
+        register("victim@example.com", "squatter-pass-123");
+        String squatterToken = login("victim@example.com", "squatter-pass-123");
+
+        register("victim@example.com", "victim-pass-123");
+        String victimToken = login("victim@example.com", "victim-pass-123");
+        verifyEmail(victimToken, "victim@example.com");
+
+        mockMvc.perform(get("/api/v1/customer/appointments").header("Authorization", victimToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].publicId", is(publicId)));
+        mockMvc.perform(get("/api/v1/customer/appointments").header("Authorization", squatterToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("username", "victim@example.com", "password", "squatter-pass-123"))))
+                .andExpect(status().isUnauthorized());
+
+        // Now that the address is proven, registering it again changes nothing.
+        register("victim@example.com", "squatter-pass-123");
+        login("victim@example.com", "victim-pass-123");
+    }
+
     @Test
     void registeredOwner_seesGuestBookingMadeWithItsEmail_caseInsensitively() throws Exception {
         String publicId = guestBooking("Victim@Example.com", "10:00");
@@ -283,6 +310,7 @@ class CustomerOwnershipIntegrationTest {
     @Test
     void duplicateRegistration_answersLikeANewOneAndNotifiesTheOwnerOnce() throws Exception {
         register("victim@example.com", "victim-pass-123");
+        verifyEmail(login("victim@example.com", "victim-pass-123"), "victim@example.com");
 
         Map<String, Object> request = new HashMap<>();
         request.put("fullName", "Imposter");

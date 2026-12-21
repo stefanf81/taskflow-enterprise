@@ -9,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.taskflow.auth.internal.UserRepository;
@@ -30,19 +28,25 @@ class EmailVerificationServiceTest {
     private static final String EMAIL = "jane@example.com";
 
     private final UserRepository users = mock(UserRepository.class);
-    private final AccountTokenCheck accounts = mock(AccountTokenCheck.class);
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private final MutableTestClock clock = new MutableTestClock(Instant.parse("2026-12-21T10:00:00Z"));
     private final List<EmailVerificationCodeIssuedEvent> sent = new ArrayList<>();
+    private final List<Object> others = new ArrayList<>();
     private EmailVerificationService service;
     private AppUser jane;
 
     @BeforeEach
     void setUp() {
-        service = new EmailVerificationService(users, accounts, publisher, clock);
+        service = new EmailVerificationService(users, publisher, clock);
         jane = new AppUser(EMAIL, "hash", "Jane", null, "ROLE_CUSTOMER");
         when(users.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(jane));
-        doAnswer(inv -> sent.add(inv.getArgument(0))).when(publisher).publishEvent(any(Object.class));
+        doAnswer(inv -> {
+                    if (inv.getArgument(0) instanceof EmailVerificationCodeIssuedEvent issued) sent.add(issued);
+                    else others.add(inv.getArgument(0));
+                    return null;
+                })
+                .when(publisher)
+                .publishEvent(any(Object.class));
     }
 
     private String lastCode() {
@@ -63,16 +67,15 @@ class EmailVerificationServiceTest {
     }
 
     @Test
-    void theRightCodeVerifiesTheAddressAndAppliesAtOnce() {
+    void theRightCodeVerifiesTheAddress() {
         service.issueFor(jane);
 
-        service.verify(EMAIL, " " + lastCode() + " ");
+        service.verify(EMAIL, 0, " " + lastCode() + " ");
 
         assertTrue(jane.isEmailVerified());
         assertNull(jane.getVerificationCodeHash());
-        verify(accounts).forget(EMAIL);
         // Submitting again is harmless.
-        service.verify(EMAIL, "000000");
+        service.verify(EMAIL, 0, "000000");
     }
 
     @Test
@@ -80,7 +83,7 @@ class EmailVerificationServiceTest {
         // No code was ever issued (an account from before verification existed).
         assertEquals(
                 InvalidVerificationCodeException.MESSAGE,
-                assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, "123456"))
+                assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, "123456"))
                         .getMessage());
 
         service.issueFor(jane);
@@ -88,11 +91,10 @@ class EmailVerificationServiceTest {
         for (String code : List.of(wrong, "12345", "abcdef")) {
             assertEquals(
                     InvalidVerificationCodeException.MESSAGE,
-                    assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, code))
+                    assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, code))
                             .getMessage());
         }
         assertFalse(jane.isEmailVerified());
-        verify(accounts, never()).forget(any());
     }
 
     @Test
@@ -101,10 +103,10 @@ class EmailVerificationServiceTest {
         String right = lastCode();
         String wrong = right.equals("000000") ? "000001" : "000000";
         for (int i = 0; i < EmailVerificationService.MAX_ATTEMPTS; i++) {
-            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, wrong));
+            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, wrong));
         }
 
-        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, right));
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, right));
         assertFalse(jane.isEmailVerified());
     }
 
@@ -113,7 +115,7 @@ class EmailVerificationServiceTest {
         service.issueFor(jane);
         clock.advance(EmailVerificationService.CODE_TTL);
 
-        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, lastCode()));
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, lastCode()));
     }
 
     @Test
@@ -121,7 +123,7 @@ class EmailVerificationServiceTest {
         service.issueFor(jane);
         String first = lastCode();
         String wrong = first.equals("000000") ? "000001" : "000000";
-        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, wrong));
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, wrong));
 
         assertThrows(VerificationCodeThrottledException.class, () -> service.resend(EMAIL));
         clock.advance(Duration.ofSeconds(60));
@@ -130,9 +132,9 @@ class EmailVerificationServiceTest {
         assertEquals(2, sent.size());
         assertEquals(0, jane.getVerificationAttempts());
         if (!first.equals(lastCode())) {
-            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, first));
+            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, first));
         }
-        service.verify(EMAIL, lastCode());
+        service.verify(EMAIL, 0, lastCode());
         assertTrue(jane.isEmailVerified());
     }
 
@@ -151,8 +153,83 @@ class EmailVerificationServiceTest {
 
         service.resend(EMAIL);
         service.resend("admin");
-        service.verify("admin", "000000");
+        service.verify("admin", 0, "000000");
 
+        assertTrue(sent.isEmpty());
+    }
+
+    /** Bounds guessing (25 a day against 10^6 codes) and the mail anyone can cause to an address. */
+    @Test
+    void atMostFiveCodesADayRegistrationIncluded() {
+        service.issueFor(jane);
+        for (int i = 0; i < 4; i++) {
+            clock.advance(Duration.ofSeconds(60));
+            service.resend(EMAIL);
+        }
+        assertEquals(5, sent.size());
+
+        clock.advance(Duration.ofHours(1));
+        VerificationCodeThrottledException refused =
+                assertThrows(VerificationCodeThrottledException.class, () -> service.resend(EMAIL));
+        assertEquals(VerificationCodeThrottledException.DAILY_LIMIT, refused.getMessage());
+        // Registering the address again does not reset the count.
+        assertTrue(service.reregisterUnverified(EMAIL, "other", "Other", null));
+        assertEquals(5, sent.size());
+
+        clock.advance(Duration.ofHours(23));
+        service.resend(EMAIL);
+        assertEquals(6, sent.size());
+    }
+
+    // ── An address nobody has proven passes to whoever registers it now ──────
+
+    @Test
+    void registeringAnUnverifiedAddressAgainReplacesTheAccountAndEndsItsSessions() {
+        service.issueFor(jane);
+        String squattersCode = lastCode();
+        clock.advance(Duration.ofMinutes(5));
+
+        assertTrue(service.reregisterUnverified(EMAIL, "new-hash", "Real Jane", "555"));
+
+        assertEquals("new-hash", jane.getPasswordHash());
+        assertEquals(1, jane.getTokenVersion());
+        assertEquals(List.of(new AccountTokensRevokedEvent(EMAIL)), others);
+        assertEquals(2, sent.size());
+        String code = lastCode();
+        // A token of the earlier registration cannot verify the account for its new owner.
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, code));
+        if (!squattersCode.equals(code)) {
+            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 1, squattersCode));
+        }
+        service.verify(EMAIL, 1, code);
+        assertTrue(jane.isEmailVerified());
+    }
+
+    @Test
+    void registeringAgainRightAfterACodeKeepsThatCodeValid() {
+        service.issueFor(jane);
+        clock.advance(Duration.ofSeconds(10));
+
+        assertTrue(service.reregisterUnverified(EMAIL, "new-hash", "Real Jane", null));
+
+        assertEquals(1, sent.size());
+        service.verify(EMAIL, 1, lastCode());
+        assertTrue(jane.isEmailVerified());
+    }
+
+    @Test
+    void verifiedAndAdminAccountsAreNeverHandedOver() {
+        jane.markEmailVerified(Instant.parse("2026-12-01T00:00:00Z"));
+        AppUser admin = new AppUser("admin", "hash", "Owner", null, "ROLE_ADMIN");
+        when(users.findByEmailForUpdate("admin")).thenReturn(Optional.of(admin));
+
+        assertFalse(service.reregisterUnverified(EMAIL, "evil", "Evil", null));
+        assertFalse(service.reregisterUnverified("admin", "evil", "Evil", null));
+        assertFalse(service.reregisterUnverified("nobody@example.com", "evil", "Evil", null));
+
+        assertEquals("hash", jane.getPasswordHash());
+        assertEquals("hash", admin.getPasswordHash());
+        assertTrue(others.isEmpty());
         assertTrue(sent.isEmpty());
     }
 }

@@ -203,6 +203,27 @@ class AuthControllerTest {
         verifyNoInteractions(events);
     }
 
+    /** ADR-025: an address nobody has proven passes to this registration, with the same answer. */
+    @Test
+    void registerUser_takesOverAnUnverifiedAccountWithoutTheExistingAccountNotice() {
+        RegisterRequest request = new RegisterRequest("Jane", "jane@test.com", "password123", "555");
+        AppUser squatted = new AppUser("jane@test.com", "hash", "Squatter", null, "ROLE_CUSTOMER");
+        when(userRepository.findByEmailIgnoreCase("jane@test.com")).thenReturn(Optional.of(squatted));
+        when(passwordEncoder.encode("password123")).thenReturn("encoded");
+        when(verification.reregisterUnverified("jane@test.com", "encoded", "Jane", "555"))
+                .thenReturn(true)
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+
+        for (int attempt = 0; attempt < 2; attempt++) { // the second one fails inside
+            ResponseEntity<RegisterResponse> result = authController.registerUser(request);
+            assertEquals(HttpStatus.CREATED, result.getStatusCode());
+            assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
+        }
+
+        verify(accounts).forget("jane@test.com");
+        verifyNoInteractions(events);
+    }
+
     /** A failure to issue the code must not turn the uniform registration answer into a 500. */
     @Test
     void registerUser_answersAsUsualWhenTheCodeCannotBeIssued() {
@@ -234,7 +255,7 @@ class AuthControllerTest {
         verify(passwordEncoder).encode("password123");
         verify(userRepository, never()).save(any());
         verify(events).publishEvent(new RegistrationForExistingAccountEvent("exists@test.com"));
-        verifyNoInteractions(verification);
+        verify(verification, never()).issueFor(any());
     }
 
     @Test
