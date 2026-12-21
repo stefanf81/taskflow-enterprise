@@ -24,6 +24,7 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§56. CDS Training Coverage & Production Image Slimming](#-56-cds-training-coverage--production-image-slimming)
   - [§86. Java 27: Runtime Only vs Full Toolchain, and the JDK 26/27 Settings](#-86-java-27-runtime-only-vs-full-toolchain-and-the-jdk-2627-settings-2026-11-26)
   - [§87. Java 27's Features, Applied to Java 25](#-87-java-27s-features-applied-to-java-25-2026-11-27)
+  - [§98. Backend Heap Sizing Under Mixed Load](#-98-backend-heap-sizing-under-mixed-load-2026-12-21)
 - **🗄️ Database, Hibernate & Connection Pooling**
   - [§5. Database Connection Pooling (HikariCP)](#-5-database-connection-pooling-hikaricp)
   - [§6. Lazy Connection Fetching Under Pool Saturation](#-6-lazy-connection-fetching-under-pool-saturation)
@@ -3680,3 +3681,53 @@ Mirror the first two in the production PostgreSQL and `backend.yaml` (homelab/TF
 | `docker-compose.yml`: `name: taskflow` | Volumes and networks are `taskflow_*` wherever the repository is checked out. A local database created before the pin lives in `<checkout folder>_pgdata` and is no longer used (Flyway rebuilds the new one). |
 
 Not changed: the Redis password stays on the command line. Moving it to a Compose secret would not keep it out of `docker inspect`, because the backend still receives it through `env_file: .env`; that needs the backend to read its secrets from files first.
+
+## ☕ 98. Backend Heap Sizing Under Mixed Load (2026-12-21)
+
+**Goal:** the "representative load test" that `homelab/TF` `backend.yaml` waits for before changing the backend's 2Gi limit and 1 GiB heap (50% of it). The 2026-11-03 review found a ~221 MiB summed heap peak, but at production's light traffic.
+
+**Methodology:** one cloud container (4 vCPU, 16 GB, no Docker daemon), shared by the backend and k6.
+
+- **Backend:** the `bootJar` extracted like the image (`-Djarmode=tools extract`, no AOT cache), on Temurin 25.0.5.1+2, the image's JRE. Prod profile, Hikari 12/12, `MALLOC_ARENA_MAX=2`.
+- **JVM flags:** the production `JAVA_TOOL_OPTIONS` after the pre-touch removal: G1, `ActiveProcessorCount=2`, `G1PeriodicGCInterval=300000`, `ExplicitGCInvokesConcurrent`, 256m direct-memory and metaspace caps. `-XX:MaxRAM=2g` stands in for the 2Gi cgroup limit, and only `MaxRAMPercentage` varies between runs.
+- **Datastores:** PostgreSQL 16.15 with ~48k synthetic bookings over two years (17.6k approved, 30k cancelled/denied, 3.5k reviews; 58 MB, about 3× production's ~17 MB). Redis 7.0 with authentication, `maxmemory 24mb`, `noeviction`.
+- **Load:** `k6/heap-sizing.js` on k6 1.8.3, closed model, ramping-vus: 30 s up, 3 min hold, 20 s down. Three scenarios:
+  - 120 VUs on the `k6/load.js` public mix (catalog, barbers, busy-slots, ratings) plus `/public/shop`, 0.1 s think time.
+  - 30 customers with a bearer token: `/auth/me`, own bookings, busy-slots, a booking in 30% of iterations, a re-login in 3%. 0.5–1.5 s think time.
+  - 10 admins: paged, filtered and searched listings (size 20 or 100), a calendar week, `/barbers/admin`, notifications. 1–2 s think time.
+- **Rate limits:** the per-IP buckets are raised for the single load-generator address, as in the E2E stacks.
+- **Runs:** a fresh JVM per run, with load-test bookings and Redis reset in between.
+- **Measured:** heap used and committed (Micrometer, every 2 s), process RSS (`/proc`), and GC pauses and heap after each GC from the GC log, after boot.
+
+### Results
+
+| Max heap | Load | req/s | p95 | p99 | Heap used, peak | Heap committed, peak | Heap after GC, peak | RSS, peak | GC pauses (count / total / max) |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 GiB (production) | 1× | 1,098 | 7.9 ms | 21.6 ms | 147 MiB | 157 MiB | 110 MiB | 514 MiB | 565 / 4.3 s / 25 ms |
+| 512 MiB | 1× | 1,101 | 7.6 ms | 19.7 ms | 162 MiB | 174 MiB | 109 MiB | 537 MiB | 492 / 3.7 s / 32 ms |
+| 512 MiB | 2× (320 VUs) | 2,152 | 15.1 ms | 31.0 ms | 168 MiB | 181 MiB | 146 MiB | 534 MiB | 796 / 6.5 s / 33 ms |
+| 256 MiB | 1× | 1,094 | 10.1 ms | 25.8 ms | 122 MiB | 133 MiB | 112 MiB | 482 MiB | 828 / 6.5 s / 39 ms |
+
+- **No memory failures:** no full GC, evacuation failure, OutOfMemoryError or unexpected status code in any run. The 0.6–0.7% failed requests are bookings on taken slots (409), which the scenario allows.
+- **Heap stays small:** G1 keeps the heap at 130–180 MiB committed whatever the maximum. The live set after GC stays at or below 146 MiB, even at 2,150 req/s, which is about 18× the 118 req/s top of the PERFORMANCE.md §2.4 pool benchmark.
+- **Off-heap dominates RSS:** RSS is 480–540 MiB in every run. ~190 MiB of it is non-heap (metaspace plus code cache), and the rest is thread stacks, direct buffers and malloc. A smaller maximum heap therefore barely changes RSS; it changes what the pod may grow to.
+- **Where a smaller heap starts to cost:** 256 MiB still works, but GC runs more often (828 pauses, max 39 ms) and p95 rises by ~2 ms. 512 MiB is indistinguishable from 1 GiB.
+
+### Adopted
+
+- **Recommended for `homelab/TF` `backend.yaml`:**
+  - Limit 2Gi → 1280Mi. `MaxRAMPercentage=50.0` is unchanged, so the heap becomes 640 MiB: ~3.8× the peak heap used and 4.4× the live set at 2× load.
+  - That leaves ~640 MiB for off-heap memory, against the ~370 MiB measured (RSS minus committed heap).
+  - Request 1Gi → 768Mi, which covers the ~540 MiB RSS peak here and the 588Mi working-set peak reviewed on 2026-11-03.
+  - The direct-memory and metaspace caps stay.
+
+### Limits of this measurement
+
+- PostgreSQL 16 and Redis 7.0 locally; production runs 19 and 8.12.
+- No admin SSE streams, and simulated notifications (no SMTP).
+- The load is synthetic.
+- RSS is measured per process, not as the cgroup working set, which also counts page cache.
+- k6 shared the four CPUs with the backend.
+
+Watch `container_memory_working_set_bytes` after the change, and raise the limit if it approaches ~1 GiB.
+
