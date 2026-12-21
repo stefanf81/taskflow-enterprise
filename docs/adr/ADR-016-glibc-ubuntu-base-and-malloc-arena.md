@@ -29,7 +29,7 @@ Under glibc, memory allocation arenas scale dynamically to `8 × CPU_CORES`. In 
 
 ## Verification
 
-- Automated test: `src/test/java/com/example/taskflow/benchmark/GlibcTuningBenchmarkTest.java` asserts `MALLOC_ARENA_MAX=2` in compose, the pinned base digest, and absence of `libjemalloc2`.
+- Automated test: `src/containerConfigTest/java/com/example/taskflow/container/GlibcTuningBenchmarkTest.java` asserts `MALLOC_ARENA_MAX=2` in compose, the pinned base digest, and absence of `libjemalloc2`.
 - Benchmark harness: `scripts/benchmark-glibc-tuning.sh` records RPS, p95/p99, RSS, and GC pause stats (BENCHMARKS.md §51).
 
 ## Update (2026-10-23)

@@ -87,7 +87,10 @@ export default defineConfig(
   {
     // The admin section's lazy stylesheet (admin-utilities.css) scans admin/, core/ and the app
     // shell only; a component from another feature would render with utilities in the wrong order.
-    files: ['src/app/features/admin/**/*.ts'],
+    // The shell (admin-dashboard, routes, shared stores) sits in admin/ itself, so `../x` there is
+    // another feature; a tab folder (admin/calendar/, ...) reaches the shell with `../` and another
+    // feature with `../../x`.
+    files: ['src/app/features/admin/*.ts'],
     ignores: ['**/*.spec.ts'],
     rules: {
       'no-restricted-imports': [
@@ -97,6 +100,25 @@ export default defineConfig(
           patterns: [
             {
               regex: '^\\.\\./(?!\\.\\./)',
+              message:
+                'admin/ imports no other feature: admin-utilities.css does not scan other features.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/app/features/admin/*/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [COMMON_TEMPLATE_IMPORTS],
+          patterns: [
+            {
+              regex: '^\\.\\./\\.\\./(?!\\.\\./)',
               message:
                 'admin/ imports no other feature: admin-utilities.css does not scan other features.',
             },

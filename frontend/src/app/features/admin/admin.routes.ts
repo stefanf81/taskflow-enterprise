@@ -9,27 +9,29 @@ export const ADMIN_ROUTES: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'appointments' },
   {
     path: 'appointments',
-    loadComponent: () => import('./admin-appointments-tab').then((m) => m.AdminAppointmentsTab),
+    loadComponent: () =>
+      import('./appointments/admin-appointments-tab').then((m) => m.AdminAppointmentsTab),
     title: 'Appointments — TaskFlow Owner',
   },
   {
     path: 'calendar',
-    loadComponent: () => import('./admin-calendar-tab').then((m) => m.AdminCalendarTab),
+    loadComponent: () => import('./calendar/admin-calendar-tab').then((m) => m.AdminCalendarTab),
     title: 'Calendar — TaskFlow Owner',
   },
   {
     path: 'services',
-    loadComponent: () => import('./admin-services-tab').then((m) => m.AdminServicesTab),
+    loadComponent: () => import('./services/admin-services-tab').then((m) => m.AdminServicesTab),
     title: 'Service Catalog — TaskFlow Owner',
   },
   {
     path: 'schedules',
-    loadComponent: () => import('./admin-schedules-tab').then((m) => m.AdminSchedulesTab),
+    loadComponent: () => import('./schedules/admin-schedules-tab').then((m) => m.AdminSchedulesTab),
     title: 'Schedules & Time-Off — TaskFlow Owner',
   },
   {
     path: 'notifications',
-    loadComponent: () => import('./admin-notifications-tab').then((m) => m.AdminNotificationsTab),
+    loadComponent: () =>
+      import('./notifications/admin-notifications-tab').then((m) => m.AdminNotificationsTab),
     title: 'Notification Outbox — TaskFlow Owner',
   },
 ];
