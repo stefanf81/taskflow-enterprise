@@ -47,6 +47,12 @@ class AuthControllerTest {
     @Mock
     private org.springframework.context.ApplicationEventPublisher events;
 
+    @Mock
+    private AccountTokenCheck accounts;
+
+    @Mock
+    private EmailVerificationService verification;
+
     private static final String REFRESH = "r".repeat(43);
 
     private AuthController authController;
@@ -66,7 +72,9 @@ class AuthControllerTest {
                 tokenRevocationList,
                 new CookieProperties(false),
                 refreshSessions,
-                events);
+                events,
+                accounts,
+                verification);
     }
 
     /** The session family a login creates; its access token names it. */
@@ -190,7 +198,46 @@ class AuthControllerTest {
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
         verify(userRepository).save(any(AppUser.class));
+        // ADR-025: the new account gets its verification code; nobody else is told anything.
+        verify(verification).issueFor(any(AppUser.class));
         verifyNoInteractions(events);
+    }
+
+    /** ADR-025: an address nobody has proven passes to this registration, with the same answer. */
+    @Test
+    void registerUser_takesOverAnUnverifiedAccountWithoutTheExistingAccountNotice() {
+        RegisterRequest request = new RegisterRequest("Jane", "jane@test.com", "password123", "555");
+        AppUser squatted = new AppUser("jane@test.com", "hash", "Squatter", null, "ROLE_CUSTOMER");
+        when(userRepository.findByEmailIgnoreCase("jane@test.com")).thenReturn(Optional.of(squatted));
+        when(passwordEncoder.encode("password123")).thenReturn("encoded");
+        when(verification.reregisterUnverified("jane@test.com", "encoded", "Jane", "555"))
+                .thenReturn(true)
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+
+        for (int attempt = 0; attempt < 2; attempt++) { // the second one fails inside
+            ResponseEntity<RegisterResponse> result = authController.registerUser(request);
+            assertEquals(HttpStatus.CREATED, result.getStatusCode());
+            assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
+        }
+
+        verify(accounts).forget("jane@test.com");
+        verifyNoInteractions(events);
+    }
+
+    /** A failure to issue the code must not turn the uniform registration answer into a 500. */
+    @Test
+    void registerUser_answersAsUsualWhenTheCodeCannotBeIssued() {
+        RegisterRequest request = new RegisterRequest("New User", "new@test.com", "password123", null);
+        when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("password123")).thenReturn("encoded-password");
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("down"))
+                .when(verification)
+                .issueFor(any(AppUser.class));
+
+        ResponseEntity<RegisterResponse> result = authController.registerUser(request);
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
     }
 
     /** An existing address gets the same answer and the same BCrypt cost; its owner is told instead. */
@@ -208,6 +255,7 @@ class AuthControllerTest {
         verify(passwordEncoder).encode("password123");
         verify(userRepository, never()).save(any());
         verify(events).publishEvent(new RegistrationForExistingAccountEvent("exists@test.com"));
+        verify(verification, never()).issueFor(any());
     }
 
     @Test
@@ -230,6 +278,7 @@ class AuthControllerTest {
             assertEquals(HttpStatus.OK, result.getStatusCode());
             assertEquals("user@test.com", result.getBody().username());
             assertEquals("ROLE_CUSTOMER", result.getBody().role());
+            assertFalse(result.getBody().emailVerified());
         }
     }
 

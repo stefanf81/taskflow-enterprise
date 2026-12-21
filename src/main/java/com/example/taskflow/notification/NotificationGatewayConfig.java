@@ -18,6 +18,12 @@ class NotificationGatewayConfig {
     @Bean
     @ConditionalOnProperty(name = "app.notification.gateway", havingValue = "simulated", matchIfMissing = true)
     NotificationGateway simulatedNotificationGateway(NotificationProperties properties, Environment environment) {
+        if (properties.requireDelivery()) {
+            throw new IllegalStateException("The notification gateway is simulated, so no email would be delivered and "
+                    + "customers could never enter the emailed code that opens their bookings. Set "
+                    + "APP_NOTIFICATION_GATEWAY=smtp and its SMTP settings, or APP_REQUIRE_NOTIFICATION_DELIVERY=false "
+                    + "for a disposable instance.");
+        }
         if (environment.acceptsProfiles(Profiles.of("prod"))) {
             LoggerFactory.getLogger(NotificationGatewayConfig.class)
                     .warn(

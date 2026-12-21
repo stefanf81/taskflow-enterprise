@@ -61,7 +61,10 @@ class AccountTokenRevocationIntegrationTest {
 
     private String newAccount(String role) {
         String email = "tokens-" + UUID.randomUUID() + "@x.test";
-        users.save(new AppUser(email, passwordEncoder.encode(PASSWORD), "Token Test", "555", role));
+        AppUser account = new AppUser(email, passwordEncoder.encode(PASSWORD), "Token Test", "555", role);
+        // The customer list these tests probe with needs a verified address (ADR-025).
+        account.markEmailVerified(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        users.save(account);
         return email;
     }
 

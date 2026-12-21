@@ -203,16 +203,25 @@ describe('shared API schemas', () => {
   });
 
   it('accepts only the roles the backend issues on login and /me', () => {
-    expect(loginResponseSchema.parse({ username: 'admin', role: 'ROLE_ADMIN' })).toEqual({
+    expect(
+      loginResponseSchema.parse({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true }),
+    ).toEqual({
       username: 'admin',
       role: 'ROLE_ADMIN',
+      emailVerified: true,
     });
-    expect(loginResponseSchema.safeParse({ username: 'admin', role: 'ROLE_ROOT' }).success).toBe(
+    // Issue #215: the portal decides from it whether to ask for the e-mailed code.
+    expect(loginResponseSchema.safeParse({ username: 'admin', role: 'ROLE_ADMIN' }).success).toBe(
       false,
     );
-    expect(loginResponseSchema.safeParse({ username: '', role: 'ROLE_CUSTOMER' }).success).toBe(
-      false,
-    );
+    expect(
+      loginResponseSchema.safeParse({ username: 'admin', role: 'ROLE_ROOT', emailVerified: true })
+        .success,
+    ).toBe(false);
+    expect(
+      loginResponseSchema.safeParse({ username: '', role: 'ROLE_CUSTOMER', emailVerified: true })
+        .success,
+    ).toBe(false);
     expect(registerResponseSchema.safeParse({ message: 'ok' }).success).toBe(true);
     expect(registerResponseSchema.safeParse({}).success).toBe(false);
   });
@@ -224,8 +233,11 @@ describe('shared API schemas', () => {
       expiresIn: 3600,
       username: 'jane@example.com',
       role: 'ROLE_CUSTOMER',
+      emailVerified: false,
     };
     expect(mobileLoginResponseSchema.safeParse(login).success).toBe(true);
+    const { emailVerified: _omitted, ...withoutVerification } = login;
+    expect(mobileLoginResponseSchema.safeParse(withoutVerification).success).toBe(false);
     expect(mobileLoginResponseSchema.safeParse({ ...login, tokenType: 'Basic' }).success).toBe(
       false,
     );

@@ -164,6 +164,9 @@ services:
       # well-known development password the E2E suites log in with. Real deployments
       # leave this unset (guard on); only this disposable local stack turns it off.
       - APP_REQUIRE_STRONG_ADMIN_PASSWORD=${APP_REQUIRE_STRONG_ADMIN_PASSWORD:-false}
+      # Likewise the mail guard: this stack simulates delivery, so a customer's verification code
+      # (ADR-025) is read in the admin's Notifications tab. Real deployments leave this unset.
+      - APP_REQUIRE_NOTIFICATION_DELIVERY=${APP_REQUIRE_NOTIFICATION_DELIVERY:-false}
       # JVM sizing is owned by the deployment (JAVA_TOOL_OPTIONS), not the image
       # CMD — see the Dockerfile's shared runtime stage for the sizing-agnostic rationale.
       # This block mirrors the prod homelab/TF backend.yaml intent.

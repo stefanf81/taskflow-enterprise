@@ -52,8 +52,8 @@ class AccountTokenCheck {
     static final int MAX_CACHED = 10_000;
     private static final Duration WARN_INTERVAL = Duration.ofSeconds(30);
 
-    /** What a token is checked against. */
-    record AccountState(int tokenVersion, String role) {}
+    /** What a token is checked against; {@code emailVerified} gates the customer endpoints (ADR-025). */
+    record AccountState(int tokenVersion, String role, boolean emailVerified) {}
 
     /** {@code state} empty: no such account. */
     private record Cached(Optional<AccountState> state, Instant loadedAt) {}
@@ -78,6 +78,42 @@ class AccountTokenCheck {
     /** The version a new token of this account carries (0 for an unknown account). */
     int tokenVersion(String username) {
         return current(username).map(AccountState::tokenVersion).orElse(0);
+    }
+
+    /**
+     * Whether the account may use the customer appointment endpoints: its address is verified, or it
+     * is an admin (verified by role). An unknown account, or an unreadable one with nothing cached,
+     * is not: unlike token validation this fails closed, since it guards customer data (ADR-025).
+     *
+     * <p>Only "verified" is taken from the cache. It never becomes untrue, while a cached "not
+     * verified" can be older than the code the customer has just entered (read before that commit, or
+     * by another replica) and would refuse them for up to {@link #CACHE_TTL}. So that answer is always
+     * read again; clients do not call the gated endpoints before verifying, so this costs little.
+     */
+    boolean emailVerified(String username) {
+        if (username == null || username.isBlank()) {
+            return false;
+        }
+        Optional<AccountState> state;
+        try {
+            state = current(username);
+            if (!verified(state)) {
+                state = load(username);
+            }
+        } catch (DataAccessException | TransactionException e) {
+            Cached stale = cache.get(key(username));
+            if (stale == null) {
+                warnRateLimited(e);
+                return false;
+            }
+            state = stale.state();
+        }
+        return verified(state);
+    }
+
+    private static boolean verified(Optional<AccountState> state) {
+        return state.map(s -> s.emailVerified() || "ROLE_ADMIN".equals(s.role()))
+                .orElse(false);
     }
 
     /** Validator of the JWT decoder; see the class comment. */
@@ -134,8 +170,15 @@ class AccountTokenCheck {
         if (cached != null && now.isBefore(cached.loadedAt().plus(CACHE_TTL))) {
             return cached.state();
         }
-        Optional<AccountState> state =
-                users.findTokenState(username).map(row -> new AccountState(row.getTokenVersion(), row.getRole()));
+        return load(username);
+    }
+
+    /** Reads the account and caches the answer. */
+    private Optional<AccountState> load(String username) {
+        String key = key(username);
+        Instant now = Instant.now(clock);
+        Optional<AccountState> state = users.findTokenState(username)
+                .map(row -> new AccountState(row.getTokenVersion(), row.getRole(), row.getEmailVerifiedAt() != null));
         if (cache.size() >= MAX_CACHED) {
             cache.values().removeIf(entry -> !now.isBefore(entry.loadedAt().plus(CACHE_TTL)));
             if (cache.size() >= MAX_CACHED) {
@@ -146,7 +189,8 @@ class AccountTokenCheck {
         return state;
     }
 
-    private static int versionOf(Jwt jwt) {
+    /** The account version a token was issued for (0 without the claim). */
+    static int versionOf(Jwt jwt) {
         Object claim = jwt.getClaims().get(VERSION_CLAIM);
         return claim instanceof Number number ? number.intValue() : 0;
     }

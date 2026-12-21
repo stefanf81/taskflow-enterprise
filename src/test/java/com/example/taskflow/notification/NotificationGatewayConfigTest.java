@@ -61,6 +61,29 @@ class NotificationGatewayConfigTest {
         }
     }
 
+    /** Without mail no customer could enter the code that opens their bookings (ADR-025). */
+    @Test
+    void requiredDeliveryRefusesTheSimulatedGatewayAndAcceptsSmtp() {
+        runner.withPropertyValues("app.notification.require-delivery=true")
+                .run(context -> assertThat(context)
+                        .getFailure()
+                        .rootCause()
+                        .hasMessageContaining("APP_NOTIFICATION_GATEWAY=smtp"));
+        smtp().withPropertyValues("app.notification.require-delivery=true")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    /** The prod profile requires delivery unless a disposable stack opts out. */
+    @Test
+    void theProdProfileRequiresDeliveryByDefault() throws Exception {
+        var prod = new java.util.Properties();
+        try (var in = getClass().getResourceAsStream("/application-prod.properties")) {
+            prod.load(in);
+        }
+        assertThat(prod.getProperty("app.notification.require-delivery"))
+                .isEqualTo("${APP_REQUIRE_NOTIFICATION_DELIVERY:true}");
+    }
+
     @Test
     void smtpCreatesBoundedAuthenticatedTlsSenderWithoutMakingAConnection() {
         smtp().withPropertyValues(

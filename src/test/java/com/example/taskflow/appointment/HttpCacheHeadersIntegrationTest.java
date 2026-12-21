@@ -59,6 +59,9 @@ class HttpCacheHeadersIntegrationTest {
             LocalDate.now().plusDays(7).with(TemporalAdjusters.nextOrSame(DayOfWeek.THURSDAY));
 
     @Autowired
+    private com.example.taskflow.auth.internal.UserRepository userRepository;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -224,6 +227,13 @@ class HttpCacheHeadersIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
                     .andExpect(header().doesNotExist(HttpHeaders.ETAG));
+        }
+        // The customer endpoints need an account with a verified address (ADR-025).
+        if (userRepository.findByEmailIgnoreCase("jane@test.com").isEmpty()) {
+            com.example.taskflow.auth.AppUser jane =
+                    new com.example.taskflow.auth.AppUser("jane@test.com", "hash", "Jane", null, "ROLE_CUSTOMER");
+            jane.markEmailVerified(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+            userRepository.save(jane);
         }
         mockMvc.perform(get("/api/v1/customer/appointments")
                         .with(user("jane@test.com").roles("CUSTOMER")))

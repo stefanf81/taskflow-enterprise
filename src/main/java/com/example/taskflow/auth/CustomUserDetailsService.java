@@ -1,7 +1,6 @@
 package com.example.taskflow.auth;
 
 import com.example.taskflow.auth.internal.UserRepository;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -22,9 +21,6 @@ class CustomUserDetailsService implements UserDetailsService {
                 .findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + email));
 
-        return User.withUsername(user.getEmail())
-                .password(user.getPasswordHash())
-                .authorities(user.getRole())
-                .build();
+        return new AccountUserDetails(user);
     }
 }

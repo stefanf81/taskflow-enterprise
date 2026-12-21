@@ -87,7 +87,7 @@ describe('AdminAppointmentsTab', () => {
       .flush(mockDashboard);
     httpMock
       .match((r) => r.url.includes('/api/v1/auth/me'))
-      .forEach((r) => r.flush({ username: 'admin', role: 'ROLE_ADMIN' }));
+      .forEach((r) => r.flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true }));
   });
 
   it('should expose the loaded appointments and pagination metadata', () => {

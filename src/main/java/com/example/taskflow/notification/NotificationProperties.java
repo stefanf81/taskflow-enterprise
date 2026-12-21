@@ -15,6 +15,9 @@ import org.springframework.validation.annotation.Validated;
  *       the same default.</li>
  *   <li>{@code simulate-failures} (default {@code false}): test/demo switch that treats recipients
  *       starting with "fail" or "invalid" as undeliverable. Must stay off in production.</li>
+ *   <li>{@code require-delivery} (default {@code false}; {@code true} in the prod profile): refuse to
+ *       start with the simulated gateway. Customers verify their address with an e-mailed code
+ *       (ADR-025), so an instance that sends no mail locks every customer out of their bookings.</li>
  * </ul>
  */
 @ConfigurationProperties(prefix = "app.notification")
@@ -26,7 +29,8 @@ record NotificationProperties(
         String retentionCron,
 
         @DefaultValue("false") boolean simulateFailures,
-        @NotNull @DefaultValue("simulated") Gateway gateway) {
+        @NotNull @DefaultValue("simulated") Gateway gateway,
+        @DefaultValue("false") boolean requireDelivery) {
 
     enum Gateway {
         SIMULATED,

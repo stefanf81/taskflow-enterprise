@@ -16,7 +16,7 @@ class NotificationPropertiesBindingTest {
         runner.run(context -> {
             assertThat(context.getBean(NotificationProperties.class))
                     .isEqualTo(new NotificationProperties(
-                            30, "0 30 3 * * *", false, NotificationProperties.Gateway.SIMULATED));
+                            30, "0 30 3 * * *", false, NotificationProperties.Gateway.SIMULATED, false));
             assertThat(context.getBean(InstanceProperties.class).id()).isNull();
         });
     }
@@ -27,11 +27,12 @@ class NotificationPropertiesBindingTest {
                         "app.notification.retention-days=7",
                         "app.notification.retention-cron=0 0 1 * * *",
                         "app.notification.simulate-failures=true",
+                        "app.notification.require-delivery=true",
                         "app.instance.id=replica-1")
                 .run(context -> {
                     assertThat(context.getBean(NotificationProperties.class))
                             .isEqualTo(new NotificationProperties(
-                                    7, "0 0 1 * * *", true, NotificationProperties.Gateway.SIMULATED));
+                                    7, "0 0 1 * * *", true, NotificationProperties.Gateway.SIMULATED, true));
                     assertThat(context.getBean(InstanceProperties.class).id()).isEqualTo("replica-1");
                 });
     }

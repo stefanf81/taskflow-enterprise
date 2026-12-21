@@ -43,6 +43,8 @@ class AuthController {
     /** Readable by the SPA, no credential: tells it (and nginx) that this browser can renew. */
     static final String SESSION_HINT_COOKIE = "taskflow_session";
 
+    private static final org.slf4j.Logger logger = org.slf4j.LoggerFactory.getLogger(AuthController.class);
+
     private final AuthenticationManager authenticationManager;
     private final TokenProvider tokenProvider;
     private final UserRepository userRepository;
@@ -51,6 +53,8 @@ class AuthController {
     private final TokenRevocationList tokenRevocationList;
     private final RefreshSessionService refreshSessions;
     private final ApplicationEventPublisher events;
+    private final AccountTokenCheck accounts;
+    private final EmailVerificationService verification;
     private final boolean cookieSecure;
 
     public AuthController(
@@ -62,7 +66,9 @@ class AuthController {
             TokenRevocationList tokenRevocationList,
             CookieProperties cookieProperties,
             RefreshSessionService refreshSessions,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            AccountTokenCheck accounts,
+            EmailVerificationService verification) {
         this.authenticationManager = authenticationManager;
         this.tokenProvider = tokenProvider;
         this.userRepository = userRepository;
@@ -72,6 +78,8 @@ class AuthController {
         this.cookieSecure = cookieProperties.secure();
         this.refreshSessions = refreshSessions;
         this.events = events;
+        this.accounts = accounts;
+        this.verification = verification;
     }
 
     /**
@@ -125,7 +133,8 @@ class AuthController {
         addAuthCookie(response, issueAccessToken(authentication, session));
         addRefreshCookie(response, session);
 
-        return ResponseEntity.ok(new LoginResponse(authentication.getName(), role));
+        return ResponseEntity.ok(
+                new LoginResponse(authentication.getName(), role, accounts.emailVerified(authentication.getName())));
     }
 
     @PostMapping("/mobile/login")
@@ -156,7 +165,8 @@ class AuthController {
                 tokenProvider.getTokenLifetimeSeconds(),
                 authentication.getName(),
                 extractRole(authentication),
-                session.refreshToken());
+                session.refreshToken(),
+                accounts.emailVerified(authentication.getName()));
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(response);
     }
@@ -181,7 +191,8 @@ class AuthController {
         addRefreshCookie(response, session);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(new LoginResponse(session.username(), session.role()));
+                .body(new LoginResponse(
+                        session.username(), session.role(), accounts.emailVerified(session.username())));
     }
 
     @PostMapping("/mobile/refresh")
@@ -203,7 +214,8 @@ class AuthController {
                         tokenProvider.getTokenLifetimeSeconds(),
                         session.username(),
                         session.role(),
-                        session.refreshToken()));
+                        session.refreshToken(),
+                        accounts.emailVerified(session.username())));
     }
 
     /** Access tokens name their session family, so logout or reuse detection can revoke them. */
@@ -215,7 +227,8 @@ class AuthController {
      * The same answer whether or not the address already has an account, so registration cannot be
      * used to find out who is a customer: 201 with {@link #REGISTRATION_RECEIVED}, and the password is
      * hashed on both paths so the timing does not tell either. The owner of an existing account is
-     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}).
+     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). An existing account that
+     * was never verified is replaced by this registration and gets a code like a new one.
      */
     @PostMapping("/register")
     @Operation(summary = "Register a new customer account")
@@ -236,6 +249,19 @@ class AuthController {
         String passwordHash = passwordEncoder.encode(request.password());
         var existing = userRepository.findByEmailIgnoreCase(email);
         if (existing.isPresent()) {
+            // Nobody has proven an unverified address: it passes to this registration (ADR-025).
+            try {
+                if (verification.reregisterUnverified(email, passwordHash, request.fullName(), request.phone())) {
+                    accounts.forget(email); // the cached token version would reject the new owner's login
+                    return registrationReceived();
+                }
+            } catch (RuntimeException e) {
+                // Nothing changed; answer as usual, since a 500 would tell this address apart.
+                logger.warn(
+                        "Could not re-register an unverified account ({})",
+                        e.getClass().getSimpleName());
+                return registrationReceived();
+            }
             return registrationForExistingAccount(existing.get().getEmail());
         }
 
@@ -252,8 +278,61 @@ class AuthController {
             }
             throw e;
         }
+        // A cached state for this address (an earlier account of the same address, or "no account")
+        // must not outlive the new account: it would carry another account's verification or reject
+        // this one's tokens for up to AccountTokenCheck.CACHE_TTL.
+        accounts.forget(email);
+        try {
+            verification.issueFor(user);
+        } catch (RuntimeException e) {
+            // The account exists either way; the customer requests a new code from the portal.
+            logger.warn(
+                    "Could not issue the verification code ({})", e.getClass().getSimpleName());
+        }
 
         return registrationReceived();
+    }
+
+    /**
+     * Proves the signed-in account's address with the code e-mailed at registration (or by
+     * {@link #resendVerificationCode}). Until then the customer appointment endpoints answer 403,
+     * because they find bookings by that address (issue #215, ADR-025).
+     */
+    @PostMapping("/verify-email")
+    @Operation(summary = "Verify the signed-in account's email address with the e-mailed 6-digit code")
+    @ApiResponses(
+            value = {
+                @ApiResponse(responseCode = "204", description = "The address is verified (or already was)"),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The code is wrong, expired or used up, or no code was requested "
+                                + "(the same answer for all)")
+            })
+    public ResponseEntity<Void> verifyEmail(
+            @Valid @RequestBody VerifyEmailRequest request, Authentication authentication) {
+        int tokenVersion = authentication instanceof JwtAuthenticationToken token
+                ? AccountTokenCheck.versionOf(token.getToken())
+                : 0;
+        verification.verify(authentication.getName(), tokenVersion, request.code());
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
+    /** E-mails a new code (5 fresh attempts, 15 minutes) at most once a minute and 5 times a day. */
+    @PostMapping("/verify-email/resend")
+    @Operation(summary = "E-mail a new verification code to the signed-in account")
+    @ApiResponses(
+            value = {
+                @ApiResponse(
+                        responseCode = "202",
+                        description = "A new code is on its way (nothing is sent to a verified account)"),
+                @ApiResponse(
+                        responseCode = "429",
+                        description =
+                                "A code was sent less than a minute ago, or the address had its 5 codes for the day")
+            })
+    public ResponseEntity<Void> resendVerificationCode(Authentication authentication) {
+        verification.resend(authentication.getName());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).build();
     }
 
     static final String REGISTRATION_RECEIVED =
@@ -305,7 +384,8 @@ class AuthController {
         String role = extractRole(authentication);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(new LoginResponse(authentication.getName(), role));
+                .body(new LoginResponse(
+                        authentication.getName(), role, accounts.emailVerified(authentication.getName())));
     }
 
     /**

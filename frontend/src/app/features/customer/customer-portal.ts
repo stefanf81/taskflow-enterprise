@@ -1,5 +1,6 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthState } from '../../core/auth/auth.state';
 import { injectSignOut } from '../../core/auth/sign-out';
 import { CustomerStore } from '../../core/customer/customer.store';
 import { FlashMessages } from '../../core/ui/flash-messages';
@@ -16,6 +17,7 @@ import { StatusBadge } from '../../core/ui/status-badge';
 import { isCustomerCancellable } from '@taskflow/domain';
 import { ShopClock } from '../../core/shop-clock';
 import { formatTime12Hour, formatLocalDate } from '../../core/time-utils';
+import { EmailVerification } from './email-verification';
 
 /**
  * Lazy-loaded Customer dashboard (route: /customer). Extracted from the monolithic
@@ -25,13 +27,24 @@ import { formatTime12Hour, formatLocalDate } from '../../core/time-utils';
  */
 @Component({
   selector: 'app-customer-portal',
-  imports: [RouterLink, ReschedulePicker, Alert, Button, EmptyState, Icon, PageHeader, StatusBadge],
+  imports: [
+    RouterLink,
+    ReschedulePicker,
+    Alert,
+    Button,
+    EmailVerification,
+    EmptyState,
+    Icon,
+    PageHeader,
+    StatusBadge,
+  ],
   templateUrl: './customer-portal.html',
 })
 export class CustomerPortal {
   private readonly flash = inject(FlashMessages);
   private readonly signOut = injectSignOut();
   readonly customerStore = inject(CustomerStore);
+  protected readonly auth = inject(AuthState);
   protected readonly icons = {
     calendar: calendarIcon,
     circleUser: circleUserIcon,

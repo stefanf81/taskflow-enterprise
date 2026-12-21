@@ -98,7 +98,9 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
 
     httpMock
       .match((r) => r.url.includes('/api/v1/auth/me'))
-      .forEach((r) => r.flush({ username: 'customer', role: 'ROLE_CUSTOMER' }));
+      .forEach((r) =>
+        r.flush({ username: 'customer', role: 'ROLE_CUSTOMER', emailVerified: true }),
+      );
     httpMock.match(() => true).forEach((r) => r.flush([]));
   });
 
@@ -118,6 +120,26 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
     expect(watchClock).toHaveBeenCalledTimes(1);
     const owner = watchClock.mock.calls[0]?.[0] as { onDestroy?: unknown } | undefined;
     expect(typeof owner?.onDestroy).toBe('function');
+  });
+
+  it('asks an unverified account for its code instead of loading bookings, then loads them', () => {
+    const auth = TestBed.inject(AuthState);
+    auth.applyRole('ROLE_CUSTOMER', 'customer', false);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('app-email-verification')).not.toBeNull();
+    expect(element.querySelector('h2')?.textContent).toContain('Confirm your email address');
+    httpMock.expectNone((r) => r.url.includes('/api/v1/customer/appointments'));
+
+    auth.markEmailVerified();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne((r) => r.url.includes('/api/v1/customer/appointments') && r.method === 'GET')
+      .flush(mockAppointments);
+    fixture.detectChanges();
+    expect(element.querySelector('app-email-verification')).toBeNull();
   });
 
   it('should expose the loaded appointments', () => {

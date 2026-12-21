@@ -1,8 +1,10 @@
 package com.example.taskflow.auth.internal;
 
 import com.example.taskflow.auth.AppUser;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,8 +22,17 @@ public interface UserRepository extends JpaRepository<AppUser, Long> {
     @Query("SELECT u FROM AppUser u WHERE lower(u.email) = lower(:email)")
     Optional<AppUser> findByEmailIgnoreCase(@Param("email") String email);
 
-    /** What an access token is checked against: the account's token version and role. */
-    @Query("SELECT u.tokenVersion AS tokenVersion, u.role AS role FROM AppUser u WHERE lower(u.email) = lower(:email)")
+    /** The account, row-locked: serialises verification-code guesses and resends (ADR-025). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM AppUser u WHERE lower(u.email) = lower(:email)")
+    Optional<AppUser> findByEmailForUpdate(@Param("email") String email);
+
+    /**
+     * What an access token is checked against: the account's token version and role, and whether its
+     * address is verified (the customer appointment endpoints require it, ADR-025).
+     */
+    @Query("SELECT u.tokenVersion AS tokenVersion, u.role AS role, u.emailVerifiedAt AS emailVerifiedAt "
+            + "FROM AppUser u WHERE lower(u.email) = lower(:email)")
     Optional<TokenState> findTokenState(@Param("email") String email);
 
     /** Revokes every token of the account; returns the number of accounts changed (0 or 1). */
@@ -34,5 +45,7 @@ public interface UserRepository extends JpaRepository<AppUser, Long> {
         int getTokenVersion();
 
         String getRole();
+
+        java.time.Instant getEmailVerifiedAt();
     }
 }

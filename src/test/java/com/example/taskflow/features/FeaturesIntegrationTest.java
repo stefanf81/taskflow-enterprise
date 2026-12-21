@@ -51,6 +51,9 @@ public class FeaturesIntegrationTest {
     }
 
     @Autowired
+    private com.example.taskflow.notification.internal.NotificationOutboxRepository outboxRepository;
+
+    @Autowired
     private MutableTestClock clock;
 
     @Autowired
@@ -182,6 +185,16 @@ public class FeaturesIntegrationTest {
                 .getValue();
 
         String customerToken = "Bearer " + customerCookie;
+
+        // ADR-025: the address is proven with the e-mailed code before the customer endpoints answer.
+        mockMvc.perform(post("/api/v1/auth/verify-email")
+                        .header("Authorization", customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code",
+                                com.example.taskflow.testsupport.VerificationCodes.latestFor(
+                                        outboxRepository, "jane@example.com")))))
+                .andExpect(status().isNoContent());
 
         // --- FEATURE 2: Barber Schedule & Time-Off Management ---
         // Create Barber
@@ -342,6 +355,15 @@ public class FeaturesIntegrationTest {
                 .getValue();
 
         String bobToken = "Bearer " + bobCookie;
+        // A verified stranger, so the 404 below is the ownership check, not the verification gate.
+        mockMvc.perform(post("/api/v1/auth/verify-email")
+                        .header("Authorization", bobToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code",
+                                com.example.taskflow.testsupport.VerificationCodes.latestFor(
+                                        outboxRepository, "bob@example.com")))))
+                .andExpect(status().isNoContent());
 
         // Bob tries to cancel Jane's appointment (should fail with 404 Not Found / Unauthorized)
         mockMvc.perform(delete("/api/v1/customer/appointments/" + publicId).header("Authorization", bobToken))

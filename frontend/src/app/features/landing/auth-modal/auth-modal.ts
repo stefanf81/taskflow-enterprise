@@ -22,7 +22,7 @@ interface AuthFormModel {
 
 /** Shown after any accepted registration: the backend answers the same for a taken address. */
 export const REGISTRATION_RECEIVED_MESSAGE =
-  "Registration received! You can now log in. If this email already had an account, we've emailed it instead.";
+  "Registration received! Log in, then enter the 6-digit code we emailed you to see your bookings. If this email already had an account, we've emailed it instead.";
 
 /**
  * Standalone Login / Register modal component.
@@ -277,7 +277,7 @@ export class AuthModalComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
-          this.authState.applyRole(response.role, response.username);
+          this.authState.applyRole(response.role, response.username, response.emailVerified);
           this.isSubmitting.set(false);
           this.errorMessage.set(null);
 

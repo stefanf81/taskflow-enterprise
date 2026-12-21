@@ -96,8 +96,15 @@ class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http, JwtDecoder jwtDecoder, MetricsProperties metrics, Environment environment)
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            MetricsProperties metrics,
+            Environment environment,
+            AccountTokenCheck accounts)
             throws Exception {
+        // The customer appointment endpoints find bookings by the account's address: only a verified
+        // one may use them (issue #215, ADR-025).
+        VerifiedCustomerAuthorization verifiedCustomer = new VerifiedCustomerAuthorization(accounts);
         MetricsScrapeAuthorization prometheusAccess = new MetricsScrapeAuthorization(metrics.scrapeToken());
         if (!prometheusAccess.protectsTheEndpoint() && environment.acceptsProfiles(Profiles.of("prod"))) {
             logger.warn("/actuator/prometheus is unauthenticated: app.metrics.scrape-token (APP_METRICS_SCRAPE_TOKEN) "
@@ -177,6 +184,10 @@ class SecurityConfig {
                         .permitAll()
                         // Logout must work for everyone: with an expired session it is the
                         // request that clears the cookie, so it cannot require authentication.
+                        // Signed in but possibly unverified: this is how an account becomes verified.
+                        .requestMatchers(
+                                HttpMethod.POST, "/api/v1/auth/verify-email", "/api/v1/auth/verify-email/resend")
+                        .authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/mobile/refresh")
@@ -298,17 +309,17 @@ class SecurityConfig {
                                 "/api/v1/customer/appointments",
                                 "/api/v1/customer/appointments/*/calendar",
                                 "/api/v1/customer/appointments/*/availability")
-                        .hasAnyRole("CUSTOMER", "ADMIN")
+                        .access(verifiedCustomer)
                         .requestMatchers(
                                 HttpMethod.HEAD,
                                 "/api/v1/customer/appointments",
                                 "/api/v1/customer/appointments/*/calendar",
                                 "/api/v1/customer/appointments/*/availability")
-                        .hasAnyRole("CUSTOMER", "ADMIN")
+                        .access(verifiedCustomer)
                         .requestMatchers(HttpMethod.PUT, "/api/v1/customer/appointments/*/reschedule")
-                        .hasAnyRole("CUSTOMER", "ADMIN")
+                        .access(verifiedCustomer)
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/customer/appointments/*")
-                        .hasAnyRole("CUSTOMER", "ADMIN")
+                        .access(verifiedCustomer)
                         // Deny by default. A new endpoint, or a method that no rule above
                         // names, is refused until someone writes an explicit rule for it —
                         // it must not silently become "any logged-in user".

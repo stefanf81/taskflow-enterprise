@@ -159,12 +159,14 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
+  emailVerified: boolean;
   role: "ROLE_ADMIN" | "ROLE_CUSTOMER";
   username: string;
 }
 
 export interface MobileLoginResponse {
   accessToken: string;
+  emailVerified: boolean;
   expiresIn: number;
   refreshToken?: string;
   role: "ROLE_ADMIN" | "ROLE_CUSTOMER";
@@ -300,6 +302,10 @@ export interface SseEmitter {
 export interface ValidationError {
   field: string;
   message: string;
+}
+
+export interface VerifyEmailRequest {
+  code: string;
 }
 
 export type AppointmentItem = AppointmentResponse;

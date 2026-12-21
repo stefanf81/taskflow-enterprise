@@ -113,16 +113,19 @@ jobs:
               - '**/*.spec.ts'
               - '**/*.test.ts'
 
-      # Manual build for java-kotlin: the same compile tasks autobuild runs
-      # (`testClasses`), but in a single Gradle invocation. Autobuild spends a
-      # full extra `--no-daemon` JVM + configuration phase (~13 s) on a
-      # separate `clean` that is a no-op on a fresh runner. Same javac
-      # invocations -> same CodeQL traps -> same analysis results.
+      # Manual build for java-kotlin: the compile task autobuild runs
+      # (`testClasses`) plus the other test suites (src/containerConfigTest,
+      # src/testcontainersTest, src/benchmarkTest), which `testClasses` does not
+      # cover, in a single Gradle invocation. Autobuild spends a full extra
+      # `--no-daemon` JVM + configuration phase (~13 s) on a separate `clean`
+      # that is a no-op on a fresh runner.
       # --no-build-cache: a FROM-CACHE compileJava/compileTestJava never runs
       # javac, so CodeQL's tracer would see no Java sources at all.
       - name: Build (manual)
         if: matrix.build-mode == 'manual'
-        run: ./gradlew --no-daemon --no-build-cache testClasses
+        run: >-
+          ./gradlew --no-daemon --no-build-cache testClasses
+          containerConfigTestClasses testcontainersTestClasses benchmarkTestClasses
 
       - name: Analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

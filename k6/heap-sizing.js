@@ -76,12 +76,26 @@ function record(res, ok) {
 function login(username, password) {
   const res = http.post(`${BASE}/api/v1/auth/mobile/login`, JSON.stringify({ username, password }), { headers: json });
   record(res, [200]);
-  return res.status === 200 ? res.json('accessToken') : null;
+  return res.status === 200 ? res.json() : null;
+}
+
+// Customers see their bookings only with a verified address (ADR-025): read the code the
+// registration e-mailed from the admin's outbox listing (newest first) and enter it.
+function verifyEmail(admin, email, token) {
+  const mails = http.get(`${BASE}/api/v1/notifications`, { headers: { ...json, Authorization: `Bearer ${admin}` } }).json();
+  const mail = mails.find((m) => m.recipient === email && /Enter \d{6} to confirm/.test(m.message));
+  if (!mail) throw new Error(`no verification code was sent to ${email} (at most 5 a day)`);
+  const code = /Enter (\d{6}) to confirm/.exec(mail.message)[1];
+  const res = http.post(`${BASE}/api/v1/auth/verify-email`, JSON.stringify({ code }), {
+    headers: { ...json, Authorization: `Bearer ${token}` },
+  });
+  if (res.status !== 204) throw new Error(`could not verify ${email}: ${res.status}`);
 }
 
 export function setup() {
-  const admin = login('admin', ADMIN_PW);
-  if (!admin) throw new Error('admin login failed');
+  const adminLogin = login('admin', ADMIN_PW);
+  if (!adminLogin) throw new Error('admin login failed');
+  const admin = adminLogin.accessToken;
   const customers = [];
   for (let i = 0; i < CUSTOMERS; i++) {
     const email = `lt.user${i}@example.com`;
@@ -90,8 +104,10 @@ export function setup() {
       JSON.stringify({ fullName: `Lt User ${i}`, email, password: PW, phone: `+32 470 ${String(100000 + i)}` }),
       { headers: json },
     );
-    const t = login(email, PW);
-    if (t) customers.push({ email, token: t, name: `Lt User ${i}` });
+    const session = login(email, PW);
+    if (!session) continue;
+    if (!session.emailVerified) verifyEmail(admin, email, session.accessToken);
+    customers.push({ email, token: session.accessToken, name: `Lt User ${i}` });
   }
   if (customers.length < CUSTOMERS / 2) throw new Error(`only ${customers.length} customers logged in`);
   return { admin, customers };

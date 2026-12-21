@@ -36,7 +36,7 @@ describe('App shell', () => {
     expect(reqs.length).toBeGreaterThan(0);
     for (const req of reqs) {
       if (status === 'ok') {
-        req.flush({ role, username: 'user' });
+        req.flush({ role, username: 'user', emailVerified: true });
       } else {
         req.flush(null, { status: 401, statusText: 'Unauthorized' });
       }

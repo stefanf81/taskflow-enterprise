@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page, type Request } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
 
 /**
  * Automated accessibility regression suite (axe-core, WCAG 2.x A/AA).
@@ -12,12 +12,37 @@ import { expect, test, type Page, type Request } from '@playwright/test';
  * Rate-limit note: the backend meters every `/api/v1/auth/*` request
  * (csrf/me/login/register/logout) at 20/min per IP, and the whole E2E suite
  * shares one IP. The journeys therefore run inside a SINGLE page session so
- * the a11y gate costs 6 auth requests instead of ~11 (which previously starved
- * the functional suite and produced spurious 429s).
+ * the a11y gate costs 8 auth requests instead of ~11 (which previously starved
+ * the functional suite and produced spurious 429s). Two of them read and enter
+ * the e-mailed verification code (issue #215).
  *
  * Playwright's `bypassCSP` setting (see playwright.config.ts) is required so
  * the injected axe script can execute behind the production CSP.
  */
+/**
+ * The verification code e-mailed to {@code email} at registration (issue #215), read back the way an
+ * operator could: from the admin-only outbox listing, with a bearer token in a separate request
+ * context so the page's customer session is untouched.
+ */
+async function verificationCodeFor(request: APIRequestContext, email: string): Promise<string> {
+  const login = await request.post('/api/v1/auth/mobile/login', {
+    data: { username: 'admin', password: 'admin-password' },
+  });
+  expect(login.ok()).toBe(true);
+  const { accessToken } = (await login.json()) as { accessToken: string };
+  const outbox = await request.get('/api/v1/notifications', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  expect(outbox.ok()).toBe(true);
+  const mails = (await outbox.json()) as { recipient: string; message: string }[];
+  const code = mails
+    .filter((mail) => mail.recipient === email)
+    .map((mail) => /Enter (\d{6}) to confirm/.exec(mail.message)?.[1])
+    .find((match) => match !== undefined);
+  expect(code, `a verification code e-mailed to ${email}`).toBeDefined();
+  return code!;
+}
+
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const BLOCKING_IMPACTS = ['serious', 'critical'];
 /**
@@ -106,7 +131,7 @@ async function expectNoBlockingViolations(
 }
 
 test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
-  test('key user journeys have no blocking violations', async ({ page }) => {
+  test('key user journeys have no blocking violations', async ({ page, request }) => {
     // Nine journeys with an axe scan each take ~25 s on a CI runner (24.6-25.5 s in PR 314's
     // runs; the next-longest test takes 8 s), so a slower runner crossed the default 30 s and
     // timed out in the last step. Triple the budget for this test alone.
@@ -180,6 +205,20 @@ test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
       await page.fill('#password', password);
       await page.click('.modal-card button[type="submit"]');
       await expect(page.locator('h1').first()).toContainText('My Appointments');
+      // Issue #215: the bookings stay hidden until the e-mailed code is entered; the form is checked too.
+      await expect(page.locator('#verification-code')).toBeVisible();
+      await expectNoBlockingViolations(
+        page,
+        'customer portal (email verification)',
+        requestsInFlight,
+      );
+
+      await page.fill('#verification-code', await verificationCodeFor(request, email));
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(page.locator('#verification-code')).toHaveCount(0);
+      await expect(
+        page.getByRole('heading', { name: 'Your appointments', exact: true }),
+      ).toBeAttached();
       await expectNoBlockingViolations(page, 'customer portal', requestsInFlight);
     });
 

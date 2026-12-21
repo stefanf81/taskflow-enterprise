@@ -589,6 +589,9 @@
       },
       "LoginResponse": {
         "properties": {
+          "emailVerified": {
+            "type": "boolean"
+          },
           "role": {
             "type": "string"
           },
@@ -597,6 +600,7 @@
           }
         },
         "required": [
+          "emailVerified",
           "role",
           "username"
         ],
@@ -606,6 +610,9 @@
         "properties": {
           "accessToken": {
             "type": "string"
+          },
+          "emailVerified": {
+            "type": "boolean"
           },
           "expiresIn": {
             "format": "int64",
@@ -626,6 +633,7 @@
         },
         "required": [
           "accessToken",
+          "emailVerified",
           "expiresIn",
           "role",
           "tokenType",
@@ -1113,6 +1121,19 @@
         "required": [
           "field",
           "message"
+        ],
+        "type": "object"
+      },
+      "VerifyEmailRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 16,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       }
@@ -2318,6 +2339,64 @@
         },
         "security": [],
         "summary": "Register a new customer account",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "operationId": "verifyEmail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The address is verified (or already was)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The code is wrong, expired or used up, or no code was requested (the same answer for all)"
+          }
+        },
+        "summary": "Verify the signed-in account's email address with the e-mailed 6-digit code",
+        "tags": [
+          "Authentication Portal"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-email/resend": {
+      "post": {
+        "operationId": "resendVerificationCode",
+        "responses": {
+          "202": {
+            "description": "A new code is on its way (nothing is sent to a verified account)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A code was sent less than a minute ago, or the address had its 5 codes for the day"
+          }
+        },
+        "summary": "E-mail a new verification code to the signed-in account",
         "tags": [
           "Authentication Portal"
         ]

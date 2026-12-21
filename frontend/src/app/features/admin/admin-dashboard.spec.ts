@@ -69,7 +69,7 @@ describe('AdminDashboard shell', () => {
       .forEach((r) => r.flush(mockDashboard));
     httpMock
       .match((r) => r.url.includes('/api/v1/auth/me'))
-      .forEach((r) => r.flush({ username: 'admin', role: 'ROLE_ADMIN' }));
+      .forEach((r) => r.flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true }));
   });
 
   it('renders the owner panel chrome', () => {

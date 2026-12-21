@@ -13,4 +13,6 @@ record MobileLoginResponse(
         long expiresIn,
         String username,
         String role,
-        @Nullable String refreshToken) {}
+        @Nullable String refreshToken,
+        /* Whether the address is proven (see LoginResponse); the customer endpoints need it. */
+        boolean emailVerified) {}

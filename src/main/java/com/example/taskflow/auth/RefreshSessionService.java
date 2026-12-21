@@ -104,6 +104,11 @@ class RefreshSessionService {
                 .noneMatch(a -> a.getAuthority().equals(account.role()))) {
             throw new BadCredentialsException("Account changed");
         }
+        // The password was checked against an earlier state of the account: it has been replaced since.
+        if (authentication.getPrincipal() instanceof AccountUserDetails checked
+                && checked.tokenVersion() != account.version()) {
+            throw new BadCredentialsException("Account changed");
+        }
         String id = UUID.randomUUID().toString();
         Instant expiry = Instant.now(clock)
                 .plusSeconds(

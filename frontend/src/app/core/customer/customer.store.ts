@@ -38,6 +38,11 @@ export class CustomerStore {
       if (!this.authState.isLoggedIn() || this.authState.role() !== 'ROLE_CUSTOMER') {
         return undefined;
       }
+      // Issue #215: the list answers 403 until the account has proven its address. The portal asks
+      // for the code instead, and the request starts once AuthState.emailVerified flips.
+      if (!this.authState.emailVerified()) {
+        return undefined;
+      }
       this.refreshTick();
       return this.appointmentsApi.customerPageUrl(this.currentPage(), this.pageSize);
     },

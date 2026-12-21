@@ -108,9 +108,10 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     // 4. Submit registration
     await page.click('.modal-card button[type="submit"]');
 
-    // 5. Confirm that registration is successful and instructs to sign in
+    // 5. Confirm that registration is successful and instructs to sign in and enter the e-mailed
+    // code (issue #215: bookings stay hidden until the address is proven)
     await expect(page.locator('.alert-success')).toContainText(
-      'Registration received! You can now log in.',
+      'Registration received! Log in, then enter the 6-digit code we emailed you',
     );
   });
 
