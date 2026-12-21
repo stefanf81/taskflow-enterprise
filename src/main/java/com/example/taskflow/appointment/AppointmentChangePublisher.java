@@ -2,6 +2,7 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.AvailabilityChangedEvent;
 import com.example.taskflow.core.LogSanitizer;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;

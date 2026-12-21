@@ -10,7 +10,7 @@ matching file before changing that area.
 
 | Path | What | Detail |
 | --- | --- | --- |
-| `src/main/java/com/example/taskflow/` | Spring Boot 4 / Java 25 / Gradle modular monolith: `appointment`, `auth`, `catalog`, `notification`, `review`, shared `core` | [backend](docs/agents/backend.md), [domain](docs/agents/domain.md), [security](docs/agents/security.md) |
+| `src/main/java/com/example/taskflow/` | Spring Boot 4 / Java 25 / Gradle modular monolith: `appointment`, `auth`, `barber`, `catalog`, `notification`, `review`, shared `core` | [backend](docs/agents/backend.md), [domain](docs/agents/domain.md), [security](docs/agents/security.md) |
 | `src/main/resources/db/` , `src/main/java/db/migration/` | Flyway SQL and Java migrations | [domain](docs/agents/domain.md) |
 | `frontend/` | Angular 22 (zoneless, signals), Tailwind, prerendered landing page | [frontend](docs/agents/frontend.md) |
 | `shared/schemas/` | zod/mini request and response schemas used by both clients (`@taskflow/schemas`; mobile vendors it) | [contracts](docs/agents/contracts.md) |

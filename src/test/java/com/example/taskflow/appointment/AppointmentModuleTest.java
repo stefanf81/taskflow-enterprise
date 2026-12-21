@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.taskflow.barber.BarberRequest;
+import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItemRequest;
 import java.math.BigDecimal;

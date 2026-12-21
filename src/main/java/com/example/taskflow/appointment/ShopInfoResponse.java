@@ -1,5 +1,6 @@
 package com.example.taskflow.appointment;
 
+import com.example.taskflow.barber.OpeningHoursResponse;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 

@@ -10,7 +10,7 @@ vendors `shared/*` and `api/openapi.json` from here, so this repository is its s
 
 | Path | What |
 | --- | --- |
-| `src/` | Spring Boot 4.2 / Java 25 backend: a Spring Modulith monolith (`appointment`, `auth`, `catalog`, `notification`, `review`, shared `core`), PostgreSQL + Flyway, Redis caching |
+| `src/` | Spring Boot 4.2 / Java 25 backend: a Spring Modulith monolith (`appointment`, `auth`, `barber`, `catalog`, `notification`, `review`, shared `core`), PostgreSQL + Flyway, Redis caching |
 | `frontend/` | Angular 22 web app (zoneless, signals), Tailwind, prerendered landing page, Nginx config |
 | `shared/schemas/` | zod/mini request and response schemas used by both clients (`@taskflow/schemas`) |
 | `shared/domain/` | Booking rules and time helpers both clients apply (`@taskflow/domain`) |

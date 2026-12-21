@@ -1,0 +1,58 @@
+package com.example.taskflow.barber.internal;
+
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberResponse;
+import com.example.taskflow.barber.PublicBarberResponse;
+import jakarta.persistence.LockModeType;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface BarberRepository extends JpaRepository<Barber, Long> {
+    Optional<Barber> findByName(String name);
+
+    /** Serialize roster changes with booking validation on this barber. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Barber b WHERE b.id = :id")
+    Optional<Barber> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT b FROM Barber b WHERE b.id = :id")
+    Optional<Barber> findByIdForBooking(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT b FROM Barber b WHERE b.name = :name")
+    Optional<Barber> findByNameForBooking(@Param("name") String name);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT b FROM Barber b ORDER BY b.id ASC")
+    List<Barber> findAllForBooking();
+
+    /** Every barber, lowest id first: the deterministic order "No Preference" assigns in. */
+    List<Barber> findAllByOrderByIdAsc();
+
+    /**
+     * DTO projection query: selects only the columns needed for API responses,
+     * bypassing full entity loading and Hibernate's persistence context overhead.
+     */
+    @Query("""
+            SELECT new com.example.taskflow.barber.BarberResponse(
+                b.id, b.name, b.email, b.phone
+            )
+            FROM Barber b
+            ORDER BY b.name
+            """)
+    List<BarberResponse> findAllProjectedBy();
+
+    @Query("""
+            SELECT new com.example.taskflow.barber.PublicBarberResponse(b.id, b.name)
+            FROM Barber b
+            ORDER BY b.name
+            """)
+    List<PublicBarberResponse> findAllPublicProjectedBy();
+}

@@ -3,15 +3,15 @@ package com.example.taskflow.benchmark;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import com.example.taskflow.appointment.Barber;
-import com.example.taskflow.appointment.BarberResponse;
-import com.example.taskflow.appointment.BarberService;
-import com.example.taskflow.appointment.PublicBarberResponse;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.auth.TestSecurityConfig;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberResponse;
+import com.example.taskflow.barber.BarberService;
+import com.example.taskflow.barber.PublicBarberResponse;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.ServiceItemRequest;
@@ -197,7 +197,7 @@ class ReferenceDataCacheBenchmarkTest {
         System.out.println("  Before create: barbers cache present");
         // Create should evict both caches
         barberService.createBarber(
-                new com.example.taskflow.appointment.BarberRequest("New Barber X", "newx@example.com", "555-9999"));
+                new com.example.taskflow.barber.BarberRequest("New Barber X", "newx@example.com", "555-9999"));
         System.out.println("  After createBarber: checking eviction");
         // After evict allEntries=true, next call must reload from DB and include new row
         List<BarberResponse> after = barberService.getAllBarbers();

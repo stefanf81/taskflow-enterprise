@@ -6,7 +6,7 @@ import org.springframework.modulith.core.ApplicationModules;
 
 /**
  * Spring Modulith verification of the modular monolith. Modules are the direct sub-packages of
- * {@link TaskflowApplication}'s package ({@code appointment}, {@code auth}, {@code catalog},
+ * {@link TaskflowApplication}'s package ({@code appointment}, {@code auth}, {@code barber}, {@code catalog},
  * {@code notification}, {@code review}, {@code core}); each declares its allowed dependencies in
  * its {@code package-info.java}. {@code verify()} fails on:
  *

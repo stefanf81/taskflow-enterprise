@@ -5,8 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.example.taskflow.appointment.BarberResponse;
-import com.example.taskflow.appointment.PublicBarberResponse;
+import com.example.taskflow.barber.BarberResponse;
+import com.example.taskflow.barber.PublicBarberResponse;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
@@ -76,7 +76,7 @@ class CacheRedisSerializationTest {
         assertNull(read(
                 barbers,
                 bytes("[\"java.util.ArrayList\",[{\"@class\":"
-                        + "\"com.example.taskflow.appointment.BarberResponse\",\"id\":1,\"name\":\"A\"}]]")));
+                        + "\"com.example.taskflow.barber.BarberResponse\",\"id\":1,\"name\":\"A\"}]]")));
         assertNull(read(slots, bytes("[\"java.util.ImmutableCollections$List12\",[\"09:00\",\"10:00\"]]")));
         assertNull(read(slots, bytes("[\"java.util.ImmutableCollections$ListN\",[]]")));
         assertNull(read(slots, bytes("not json")));

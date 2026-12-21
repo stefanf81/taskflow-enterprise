@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.barber.BarberService;
+import com.example.taskflow.barber.OpeningHoursResponse;
 import com.example.taskflow.catalog.AnnouncementResponse;
 import com.example.taskflow.catalog.ShopAnnouncementService;
 import java.time.Instant;
@@ -75,7 +77,7 @@ class AppointmentControllerEventStreamTest {
     void shopInfoReportsTheClockZoneWindowAndHoursAndIsPubliclyCacheable() {
         List<OpeningHoursResponse> hours = List.of(new OpeningHoursResponse(1, "09:00", "17:00"));
         when(barberService.getOpeningHours()).thenReturn(hours);
-        BookingProperties window = new BookingProperties(30, 5, "09:00", "17:00", List.of(1));
+        BookingProperties window = new BookingProperties(30, 5);
         when(announcements.current()).thenReturn(new AnnouncementResponse(true, "Half-price beard trims on Tuesdays"));
         AppointmentController inNewYork = new AppointmentController(
                 queryService,

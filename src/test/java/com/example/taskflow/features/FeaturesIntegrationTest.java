@@ -5,15 +5,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.taskflow.appointment.Barber;
-import com.example.taskflow.appointment.BarberSchedule;
-import com.example.taskflow.appointment.BarberTimeOff;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.auth.AppUser;
 import com.example.taskflow.auth.internal.UserRepository;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberSchedule;
+import com.example.taskflow.barber.BarberTimeOff;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
 import com.example.taskflow.testsupport.MutableTestClock;
 import com.fasterxml.jackson.databind.ObjectMapper;

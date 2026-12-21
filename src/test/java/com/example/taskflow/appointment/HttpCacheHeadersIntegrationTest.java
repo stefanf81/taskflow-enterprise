@@ -13,10 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.auth.TestSecurityConfig;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberSchedule;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
 import com.example.taskflow.review.internal.ReviewRepository;
@@ -197,7 +199,7 @@ class HttpCacheHeadersIntegrationTest {
     void shopInfoDerivesItsHoursFromTheSchedulesAndStatesTheBookingWindow() throws Exception {
         // Schedules are written straight to the repository here, which (unlike createBarber) does
         // not evict the cached hours another test in this context may have loaded.
-        cacheManager.getCache(AppointmentCacheConfig.OPENING_HOURS_CACHE).clear();
+        cacheManager.getCache("openingHours").clear();
 
         mockMvc.perform(get("/api/v1/appointments/public/shop"))
                 .andExpect(status().isOk())

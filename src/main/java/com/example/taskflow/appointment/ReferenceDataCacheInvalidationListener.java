@@ -6,7 +6,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
-import org.springframework.cache.interceptor.SimpleKey;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -18,13 +17,6 @@ class ReferenceDataCacheInvalidationListener {
 
     ReferenceDataCacheInvalidationListener(CacheManager caches) {
         this.caches = caches;
-    }
-
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    void onRosterChanged(BarberRosterChangedEvent event) {
-        evictRosterEntry(AppointmentCacheConfig.BARBERS_CACHE);
-        evictRosterEntry(AppointmentCacheConfig.PUBLIC_BARBERS_CACHE);
-        evictRosterEntry(AppointmentCacheConfig.OPENING_HOURS_CACHE);
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -40,17 +32,6 @@ class ReferenceDataCacheInvalidationListener {
             } catch (RuntimeException e) {
                 log.warn("Busy slots cache invalidation failed: {}", LogSanitizer.safeMessage(e));
             }
-        }
-    }
-
-    private void evictRosterEntry(String name) {
-        try {
-            Cache cache = caches.getCache(name);
-            if (cache != null) {
-                cache.evictIfPresent(SimpleKey.EMPTY);
-            }
-        } catch (RuntimeException e) {
-            log.warn("{} cache eviction failed: {}", name, LogSanitizer.safeMessage(e));
         }
     }
 }

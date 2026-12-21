@@ -2,13 +2,13 @@ package com.example.taskflow.benchmark;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import com.example.taskflow.appointment.Barber;
-import com.example.taskflow.appointment.BarberResponse;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.auth.TestSecurityConfig;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberResponse;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
@@ -267,7 +267,7 @@ class HibernateL2CacheBenchmarkTest {
     // =====================================================================
 
     private static final String BARBER_PROJECTION_JPQL = """
-            SELECT new com.example.taskflow.appointment.BarberResponse(
+            SELECT new com.example.taskflow.barber.BarberResponse(
                 b.id, b.name, b.email, b.phone
             )
             FROM Barber b

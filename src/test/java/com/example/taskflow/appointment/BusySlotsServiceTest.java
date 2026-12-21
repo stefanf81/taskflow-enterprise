@@ -7,10 +7,10 @@ import static org.mockito.Mockito.*;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.appointment.internal.BookingInterval;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
+import com.example.taskflow.barber.BarberSchedule;
 import com.example.taskflow.catalog.ServiceItem;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,13 +36,7 @@ import org.springframework.dao.QueryTimeoutException;
 class BusySlotsServiceTest {
 
     @Mock
-    private BarberRepository barberRepository;
-
-    @Mock
-    private BarberScheduleRepository barberScheduleRepository;
-
-    @Mock
-    private BarberTimeOffRepository barberTimeOffRepository;
+    private BarberDirectory barberDirectory;
 
     @Mock
     private AppointmentRepository appointmentRepository;
@@ -61,15 +55,13 @@ class BusySlotsServiceTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        busySlotsService = new BusySlotsService(
-                barberRepository, barberScheduleRepository,
-                barberTimeOffRepository, appointmentRepository);
+        busySlotsService = new BusySlotsService(barberDirectory, appointmentRepository);
         lenient()
-                .when(barberTimeOffRepository.findBarberIdsOnTimeOff(anyCollection(), eq(TEST_DATE)))
+                .when(barberDirectory.findBarberIdsOnTimeOff(anyCollection(), eq(TEST_DATE)))
                 .thenAnswer(inv -> ((Collection<Long>) inv.getArgument(0))
                         .stream().filter(onTimeOff::contains).toList());
         lenient()
-                .when(barberScheduleRepository.findForBarbersOnDay(
+                .when(barberDirectory.findForBarbersOnDay(
                         anyCollection(), eq(TEST_DATE.getDayOfWeek().getValue())))
                 .thenAnswer(inv -> ((Collection<Long>) inv.getArgument(0))
                         .stream().map(schedules::get).filter(Objects::nonNull).toList());
@@ -104,7 +96,7 @@ class BusySlotsServiceTest {
     }
 
     private void stubWorkingBarber(Barber barber, BarberSchedule schedule) {
-        lenient().when(barberRepository.findByName(barber.getName())).thenReturn(Optional.of(barber));
+        lenient().when(barberDirectory.findByName(barber.getName())).thenReturn(Optional.of(barber));
         schedule.setBarber(barber);
         schedules.put(barber.getId(), schedule);
     }
@@ -112,7 +104,7 @@ class BusySlotsServiceTest {
     @Test
     void getBusySlots_shouldReturnAllSlotsWhenBarberHasTimeOff() {
         Barber barber = barber(1L, TEST_BARBER);
-        when(barberRepository.findByName(TEST_BARBER)).thenReturn(Optional.of(barber));
+        when(barberDirectory.findByName(TEST_BARBER)).thenReturn(Optional.of(barber));
         onTimeOff.add(1L);
 
         List<String> slots = busySlotsService.getBusySlots(TEST_BARBER, TEST_DATE_STR);
@@ -124,7 +116,7 @@ class BusySlotsServiceTest {
     @Test
     void getBusySlots_shouldReturnAllSlotsWhenBarberNotScheduled() {
         Barber barber = barber(1L, TEST_BARBER);
-        when(barberRepository.findByName(TEST_BARBER)).thenReturn(Optional.of(barber));
+        when(barberDirectory.findByName(TEST_BARBER)).thenReturn(Optional.of(barber));
         // no schedule row for TEST_DATE's weekday
 
         assertEquals(BusySlotsService.ALL_SLOTS, busySlotsService.getBusySlots(TEST_BARBER, TEST_DATE_STR));
@@ -192,7 +184,7 @@ class BusySlotsServiceTest {
 
     @Test
     void getBusySlots_unknownBarber_isRejected() {
-        when(barberRepository.findByName("Unknown")).thenReturn(Optional.empty());
+        when(barberDirectory.findByName("Unknown")).thenReturn(Optional.empty());
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class, () -> busySlotsService.getBusySlots("Unknown", TEST_DATE_STR));
@@ -223,7 +215,7 @@ class BusySlotsServiceTest {
 
     @Test
     void getBusySlots_noPreference_databaseFailurePropagates() {
-        when(barberRepository.findAllByOrderByIdAsc()).thenThrow(new QueryTimeoutException("timeout"));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenThrow(new QueryTimeoutException("timeout"));
 
         assertThrows(
                 QueryTimeoutException.class,
@@ -234,7 +226,7 @@ class BusySlotsServiceTest {
 
     @Test
     void getBusySlots_noPreference_noBarbersExists_returnsAllSlots() {
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(Collections.emptyList());
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(Collections.emptyList());
 
         assertEquals(
                 BusySlotsService.ALL_SLOTS,
@@ -245,7 +237,7 @@ class BusySlotsServiceTest {
     void getBusySlots_noPreference_allBarbersBookedAtSlot_returnsThatSlotBusy() {
         Barber barber = barber(1L, "Alex");
         stubWorkingBarber(barber, schedule(9, 17));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
         when(appointmentRepository.findActiveOnDate(TEST_DATE))
                 .thenReturn(BusySlotsService.ALL_SLOTS.stream()
                         .map(t -> appointment(1, "Alex", t, 30))
@@ -262,7 +254,7 @@ class BusySlotsServiceTest {
         Barber sara = barber(2L, "Sara");
         stubWorkingBarber(alex, schedule(9, 17));
         stubWorkingBarber(sara, schedule(9, 17));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(alex, sara));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(alex, sara));
         // Alex is booked at 10:00 and 11:00, Sara only at 10:00 -> only 10:00 is busy for everyone
         when(appointmentRepository.findActiveOnDate(TEST_DATE))
                 .thenReturn(List.of(
@@ -278,7 +270,7 @@ class BusySlotsServiceTest {
     @Test
     void getBusySlots_noPreference_barberOnTimeOff_returnsAllSlots() {
         Barber barber = barber(1L, "Alex");
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
         onTimeOff.add(1L);
 
         assertEquals(
@@ -290,7 +282,7 @@ class BusySlotsServiceTest {
     void getBusySlots_noPreference_respectsBarberWorkingWindow() {
         Barber barber = barber(1L, "Alex");
         stubWorkingBarber(barber, schedule(10, 14));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(barber));
         when(appointmentRepository.findActiveOnDate(TEST_DATE)).thenReturn(Collections.emptyList());
 
         // Window is [10:00, 14:00): only 10:00, 11:00 and 13:00 are offerable.
@@ -414,7 +406,7 @@ class BusySlotsServiceTest {
         Barber late = barber(2L, "Late");
         stubWorkingBarber(early, schedule(9, 11));
         onTimeOff.add(2L);
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(early, late));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(early, late));
         when(appointmentRepository.findActiveOnDate(TEST_DATE)).thenReturn(List.of());
 
         Optional<Barber> resolved = busySlotsService.findFirstAvailableBarber(TEST_DATE, "10:00", 30);
@@ -434,7 +426,7 @@ class BusySlotsServiceTest {
         Barber sara = barber(2L, "Sara");
         stubWorkingBarber(alex, schedule(9, 17));
         stubWorkingBarber(sara, schedule(9, 17));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(alex, sara));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(alex, sara));
         // Alex has a 2-hour appointment from 10:00; Sara is free
         when(appointmentRepository.findActiveOnDate(TEST_DATE))
                 .thenReturn(List.of(appointment(1, "Alex", "10:00", 120)));
@@ -459,7 +451,7 @@ class BusySlotsServiceTest {
         Barber full = barber(2L, "Full");
         stubWorkingBarber(early, schedule(9, 16));
         stubWorkingBarber(full, schedule(9, 17));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(early, full));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(early, full));
         when(appointmentRepository.findActiveOnDate(TEST_DATE)).thenReturn(List.of());
 
         // 15:00 + 60 ends at 16:00: fits Short's shift
@@ -480,7 +472,7 @@ class BusySlotsServiceTest {
 
     @Test
     void findFirstAvailableBarber_databaseFailurePropagates() {
-        when(barberRepository.findAllByOrderByIdAsc()).thenThrow(new QueryTimeoutException("timeout"));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenThrow(new QueryTimeoutException("timeout"));
 
         assertThrows(
                 QueryTimeoutException.class, () -> busySlotsService.findFirstAvailableBarber(TEST_DATE, "10:00", 30));
@@ -497,7 +489,7 @@ class BusySlotsServiceTest {
             barbers.add(barber);
         }
         onTimeOff.add(3L);
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(barbers);
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(barbers);
         // every barber is busy at 10:00, so all twelve are evaluated and none is chosen
         when(appointmentRepository.findActiveOnDate(TEST_DATE))
                 .thenReturn(barbers.stream()
@@ -508,12 +500,10 @@ class BusySlotsServiceTest {
                 .findFirstAvailableBarber(TEST_DATE, "10:00", 30)
                 .isEmpty());
 
-        verify(barberRepository, times(1)).findAllByOrderByIdAsc();
-        verify(barberTimeOffRepository, times(1)).findBarberIdsOnTimeOff(anyCollection(), eq(TEST_DATE));
-        verify(barberScheduleRepository, times(1)).findForBarbersOnDay(anyCollection(), anyInt());
+        verify(barberDirectory, times(1)).findAllByOrderByIdAsc();
+        verify(barberDirectory, times(1)).findBarberIdsOnTimeOff(anyCollection(), eq(TEST_DATE));
+        verify(barberDirectory, times(1)).findForBarbersOnDay(anyCollection(), anyInt());
         verify(appointmentRepository, times(1)).findActiveOnDate(TEST_DATE);
-        verify(barberTimeOffRepository, never()).findTimeOffForBarberOnDate(any(), any());
-        verify(barberScheduleRepository, never()).findByBarberIdAndDayOfWeek(any(), any());
         verify(appointmentRepository, never()).findActiveForBarberOnDate(any(), any());
     }
 
@@ -523,7 +513,7 @@ class BusySlotsServiceTest {
         Barber second = barber(2L, "Second");
         stubWorkingBarber(first, schedule(9, 17));
         stubWorkingBarber(second, schedule(9, 17));
-        when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(first, second));
+        when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(first, second));
         when(appointmentRepository.findActiveOnDate(TEST_DATE)).thenReturn(List.of());
 
         assertEquals(
@@ -576,7 +566,6 @@ class BusySlotsServiceTest {
                         new BusySlotsService.BarberDay(barber, false, null, List.of()), LocalTime.of(10, 0), 60, null)
                 .orElseThrow()
                 .contains("not scheduled"));
-        verifyNoInteractions(
-                barberRepository, barberScheduleRepository, barberTimeOffRepository, appointmentRepository);
+        verifyNoInteractions(barberDirectory, appointmentRepository);
     }
 }
