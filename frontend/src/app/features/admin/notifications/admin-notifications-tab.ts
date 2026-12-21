@@ -1,9 +1,9 @@
 import { Component, DestroyRef, inject } from '@angular/core';
-import { formatDateTime } from '../../core/format';
+import { formatDateTime } from '../../../core/format';
 import { NotificationStore } from './notification.store';
-import { Button } from '../../core/ui/button';
-import { EmptyState } from '../../core/ui/empty-state';
-import { StatusBadge } from '../../core/ui/status-badge';
+import { Button } from '../../../core/ui/button';
+import { EmptyState } from '../../../core/ui/empty-state';
+import { StatusBadge } from '../../../core/ui/status-badge';
 
 /** Owner dashboard · notification outbox tab. */
 @Component({

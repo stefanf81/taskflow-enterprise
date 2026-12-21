@@ -1,22 +1,22 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { extractApiError } from '../../core/api/extract-api-error';
-import { FlashMessages } from '../../core/ui/flash-messages';
-import { Button } from '../../core/ui/button';
-import { EmptyState } from '../../core/ui/empty-state';
-import { Icon } from '../../core/ui/icon';
-import { calendarIcon } from '../../core/ui/icons/calendar';
-import { mailIcon } from '../../core/ui/icons/mail';
-import { phoneIcon } from '../../core/ui/icons/phone';
-import { scissorsIcon } from '../../core/ui/icons/scissors';
-import { searchIcon } from '../../core/ui/icons/search';
-import { xIcon } from '../../core/ui/icons/x';
-import { SegmentedControl, SegmentOption } from '../../core/ui/segmented-control';
-import { StatusBadge } from '../../core/ui/status-badge';
+import { extractApiError } from '../../../core/api/extract-api-error';
+import { FlashMessages } from '../../../core/ui/flash-messages';
+import { Button } from '../../../core/ui/button';
+import { EmptyState } from '../../../core/ui/empty-state';
+import { Icon } from '../../../core/ui/icon';
+import { calendarIcon } from '../../../core/ui/icons/calendar';
+import { mailIcon } from '../../../core/ui/icons/mail';
+import { phoneIcon } from '../../../core/ui/icons/phone';
+import { scissorsIcon } from '../../../core/ui/icons/scissors';
+import { searchIcon } from '../../../core/ui/icons/search';
+import { xIcon } from '../../../core/ui/icons/x';
+import { SegmentedControl, SegmentOption } from '../../../core/ui/segmented-control';
+import { StatusBadge } from '../../../core/ui/status-badge';
 import { AdminStats } from './admin-stats';
-import { AppointmentActions } from './appointment-actions';
-import { AppointmentStore } from './appointment.store';
-import { ShopClock } from '../../core/shop-clock';
-import { formatTime12Hour, formatLocalDate, isOverdue } from '../../core/time-utils';
+import { AppointmentActions } from '../appointment-actions';
+import { AppointmentStore } from '../appointment.store';
+import { ShopClock } from '../../../core/shop-clock';
+import { formatTime12Hour, formatLocalDate, isOverdue } from '../../../core/time-utils';
 
 /** Owner dashboard · appointments tab (list, filter, search, approve/deny/cancel, bulk approve). */
 @Component({

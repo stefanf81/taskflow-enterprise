@@ -17,7 +17,7 @@ import {
   stepOf,
   weekStart,
 } from '@taskflow/domain/src/calendar';
-import type { CalendarAppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../../types/api';
 
 export { datesOf, rangeOf, shiftDate, stepOf, weekStart };
 export type { CalendarRange, CalendarView };

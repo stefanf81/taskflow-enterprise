@@ -4,13 +4,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AdminAppointmentsTab } from './admin-appointments-tab';
-import { AdminEventsService } from './admin-events.service';
-import { AppointmentStore } from './appointment.store';
-import { FlashMessages } from '../../core/ui/flash-messages';
-import { AuthState } from '../../core/auth/auth.state';
-import { ShopClock } from '../../core/shop-clock';
-import { AppointmentsApi } from '../../core/api/appointments-api';
-import { AppointmentDashboardResponse } from '../../types/api';
+import { AdminEventsService } from '../admin-events.service';
+import { AppointmentStore } from '../appointment.store';
+import { FlashMessages } from '../../../core/ui/flash-messages';
+import { AuthState } from '../../../core/auth/auth.state';
+import { ShopClock } from '../../../core/shop-clock';
+import { AppointmentsApi } from '../../../core/api/appointments-api';
+import { AppointmentDashboardResponse } from '../../../types/api';
 
 describe('AdminAppointmentsTab', () => {
   let fixture: ComponentFixture<AdminAppointmentsTab>;

@@ -2,14 +2,14 @@ import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { RetailProductResponse, retailProductSchema } from '@taskflow/schemas';
-import { RetailProductsApi } from '../../core/api/retail-products-api';
-import { extractApiError } from '../../core/api/extract-api-error';
-import { RetailProductStore } from '../../core/catalog/retail-product.store';
-import { formatUsd } from '../../core/format';
-import { Alert } from '../../core/ui/alert';
-import { Button } from '../../core/ui/button';
-import { EmptyState } from '../../core/ui/empty-state';
-import { sprayCanIcon } from '../../core/ui/icons/spray-can';
+import { RetailProductsApi } from '../../../core/api/retail-products-api';
+import { extractApiError } from '../../../core/api/extract-api-error';
+import { RetailProductStore } from '../../../core/catalog/retail-product.store';
+import { formatUsd } from '../../../core/format';
+import { Alert } from '../../../core/ui/alert';
+import { Button } from '../../../core/ui/button';
+import { EmptyState } from '../../../core/ui/empty-state';
+import { sprayCanIcon } from '../../../core/ui/icons/spray-can';
 
 interface ProductDraft {
   name: string;

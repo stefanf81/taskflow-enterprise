@@ -1,8 +1,8 @@
 import { Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { BarberScheduleResponse, ScheduleDay, SchedulePreviewResponse } from '../../types/api';
-import { AppointmentActions } from './appointment-actions';
-import { BarberStore } from './barber.store';
-import { Button } from '../../core/ui/button';
+import { BarberScheduleResponse, ScheduleDay, SchedulePreviewResponse } from '../../../types/api';
+import { AppointmentActions } from '../appointment-actions';
+import { BarberStore } from '../barber.store';
+import { Button } from '../../../core/ui/button';
 
 /** One weekday row of the editor; a closed day is sent as "no shift". */
 interface DayDraft {

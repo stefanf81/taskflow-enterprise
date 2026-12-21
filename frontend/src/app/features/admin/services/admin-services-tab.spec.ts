@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AuthState } from '../../core/auth/auth.state';
+import { AuthState } from '../../../core/auth/auth.state';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
 import { AdminServicesTab } from './admin-services-tab';
 

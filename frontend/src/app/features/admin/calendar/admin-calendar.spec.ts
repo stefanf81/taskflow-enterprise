@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
-import type { CalendarAppointmentResponse } from '../../types/api';
+import type { CalendarAppointmentResponse } from '../../../types/api';
 import { buildGrid, calendarHours, hourLabel } from './admin-calendar';
 
 const booking = (

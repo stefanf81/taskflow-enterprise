@@ -3,9 +3,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AdminEventsService } from './admin-events.service';
+import { AdminEventsService } from '../admin-events.service';
 import { AdminNotificationsTab } from './admin-notifications-tab';
-import { AuthState } from '../../core/auth/auth.state';
+import { AuthState } from '../../../core/auth/auth.state';
 
 describe('AdminNotificationsTab', () => {
   let fixture: ComponentFixture<AdminNotificationsTab>;

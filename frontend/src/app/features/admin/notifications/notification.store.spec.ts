@@ -4,8 +4,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { NotificationStore } from './notification.store';
-import { NotificationItem } from '../../types/api';
-import { AuthState } from '../../core/auth/auth.state';
+import { NotificationItem } from '../../../types/api';
+import { AuthState } from '../../../core/auth/auth.state';
 
 @Component({ template: '' })
 class TestHost {

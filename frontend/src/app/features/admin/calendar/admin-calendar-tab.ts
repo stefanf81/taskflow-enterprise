@@ -12,18 +12,18 @@ import {
   untracked,
 } from '@angular/core';
 import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
-import { ShopClock } from '../../core/shop-clock';
-import { formatLocalDate, formatTime12Hour } from '../../core/time-utils';
-import { Button } from '../../core/ui/button';
-import { EmptyState } from '../../core/ui/empty-state';
-import { Icon } from '../../core/ui/icon';
-import { StatusBadge } from '../../core/ui/status-badge';
-import { xIcon } from '../../core/ui/icons/x';
-import { chevronLeftIcon } from '../../core/ui/icons/chevron-left';
-import { chevronRightIcon } from '../../core/ui/icons/chevron-right';
-import { SegmentedControl, SegmentOption } from '../../core/ui/segmented-control';
-import type { CalendarAppointmentResponse } from '../../types/api';
-import { AppointmentActions } from './appointment-actions';
+import { ShopClock } from '../../../core/shop-clock';
+import { formatLocalDate, formatTime12Hour } from '../../../core/time-utils';
+import { Button } from '../../../core/ui/button';
+import { EmptyState } from '../../../core/ui/empty-state';
+import { Icon } from '../../../core/ui/icon';
+import { StatusBadge } from '../../../core/ui/status-badge';
+import { xIcon } from '../../../core/ui/icons/x';
+import { chevronLeftIcon } from '../../../core/ui/icons/chevron-left';
+import { chevronRightIcon } from '../../../core/ui/icons/chevron-right';
+import { SegmentedControl, SegmentOption } from '../../../core/ui/segmented-control';
+import type { CalendarAppointmentResponse } from '../../../types/api';
+import { AppointmentActions } from '../appointment-actions';
 import {
   CalendarRow,
   CalendarView,
@@ -32,7 +32,7 @@ import {
   datesOf,
   hourLabel,
 } from './admin-calendar';
-import { BarberStore } from './barber.store';
+import { BarberStore } from '../barber.store';
 import { CalendarStore } from './calendar.store';
 
 const ALL_BARBERS = '';

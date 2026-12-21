@@ -6,8 +6,8 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthState } from '../../core/auth/auth.state';
-import type { CalendarAppointmentResponse } from '../../types/api';
+import { AuthState } from '../../../core/auth/auth.state';
+import type { CalendarAppointmentResponse } from '../../../types/api';
 import { AdminCalendarTab } from './admin-calendar-tab';
 import { CalendarStore } from './calendar.store';
 

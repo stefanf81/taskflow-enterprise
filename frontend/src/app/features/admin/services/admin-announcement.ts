@@ -1,11 +1,11 @@
 import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { announcementSchema } from '@taskflow/schemas';
-import { AnnouncementApi } from '../../core/api/announcement-api';
-import { extractApiError } from '../../core/api/extract-api-error';
-import { ShopClock } from '../../core/shop-clock';
-import { Alert } from '../../core/ui/alert';
-import { Button } from '../../core/ui/button';
+import { AnnouncementApi } from '../../../core/api/announcement-api';
+import { extractApiError } from '../../../core/api/extract-api-error';
+import { ShopClock } from '../../../core/shop-clock';
+import { Alert } from '../../../core/ui/alert';
+import { Button } from '../../../core/ui/button';
 
 /** The backend's limit (V45): the prerendered landing page reserves room for this much text. */
 export const ANNOUNCEMENT_MAX_LENGTH = 120;

@@ -4,9 +4,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AdminSchedulesTab } from './admin-schedules-tab';
-import { AppointmentActions } from './appointment-actions';
-import { BarberStore } from './barber.store';
-import { AuthState } from '../../core/auth/auth.state';
+import { AppointmentActions } from '../appointment-actions';
+import { BarberStore } from '../barber.store';
+import { AuthState } from '../../../core/auth/auth.state';
 
 describe('AdminSchedulesTab', () => {
   let fixture: ComponentFixture<AdminSchedulesTab>;

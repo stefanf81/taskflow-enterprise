@@ -2,13 +2,13 @@ import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@an
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asyncScheduler, throttleTime } from 'rxjs';
-import { AuthState } from '../../core/auth/auth.state';
-import { NotificationItem } from '../../types/api';
-import { NotificationsApi } from '../../core/api/notifications-api';
-import { refreshResource, safeResourceValue } from '../../core/resource-utils';
-import { SessionEvents } from '../../core/session-events';
+import { AuthState } from '../../../core/auth/auth.state';
+import { NotificationItem } from '../../../types/api';
+import { NotificationsApi } from '../../../core/api/notifications-api';
+import { refreshResource, safeResourceValue } from '../../../core/resource-utils';
+import { SessionEvents } from '../../../core/session-events';
 import { notificationOutboxResponseListSchema } from '@taskflow/schemas';
-import { AdminEventsService } from './admin-events.service';
+import { AdminEventsService } from '../admin-events.service';
 
 /**
  * The owner's notification outbox. It lives for the whole app, but the section that shows it is

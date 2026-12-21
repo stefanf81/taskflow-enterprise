@@ -7,10 +7,10 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { AuthState } from '../../core/auth/auth.state';
+import { AuthState } from '../../../core/auth/auth.state';
 import { AdminStats } from './admin-stats';
-import { AppointmentStore } from './appointment.store';
-import { AppointmentDashboardResponse } from '../../types/api';
+import { AppointmentStore } from '../appointment.store';
+import { AppointmentDashboardResponse } from '../../../types/api';
 
 const DASHBOARD: AppointmentDashboardResponse = {
   page: { content: [], page: { number: 0, size: 50, totalElements: 0, totalPages: 1 } },

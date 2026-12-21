@@ -3,13 +3,13 @@ import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { merge } from 'rxjs';
 import { serviceItemResponseListSchema } from '@taskflow/schemas';
-import { ServiceItem } from '../../types/api';
-import { CatalogApi } from '../../core/api/catalog-api';
-import { extractApiError } from '../../core/api/extract-api-error';
-import { AuthState } from '../../core/auth/auth.state';
-import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
-import { refreshResource, safeResourceValue } from '../../core/resource-utils';
-import { SessionEvents } from '../../core/session-events';
+import { ServiceItem } from '../../../types/api';
+import { CatalogApi } from '../../../core/api/catalog-api';
+import { extractApiError } from '../../../core/api/extract-api-error';
+import { AuthState } from '../../../core/auth/auth.state';
+import { ServiceCatalogStore } from '../../../core/catalog/service-catalog.store';
+import { refreshResource, safeResourceValue } from '../../../core/resource-utils';
+import { SessionEvents } from '../../../core/session-events';
 
 /**
  * The owner's view of retired services: a service that is deleted while appointments still

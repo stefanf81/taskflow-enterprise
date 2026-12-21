@@ -51,49 +51,49 @@
       "webTemplate": "frontend/src/app/features/admin/admin-dashboard.html",
       "storeHook": "frontend/src/app/features/admin/appointment.store.ts",
       "webTabs": [
-        "frontend/src/app/features/admin/admin-appointments-tab.ts",
-        "frontend/src/app/features/admin/admin-services-tab.ts",
-        "frontend/src/app/features/admin/admin-schedules-tab.ts",
-        "frontend/src/app/features/admin/admin-notifications-tab.ts"
+        "frontend/src/app/features/admin/appointments/admin-appointments-tab.ts",
+        "frontend/src/app/features/admin/services/admin-services-tab.ts",
+        "frontend/src/app/features/admin/schedules/admin-schedules-tab.ts",
+        "frontend/src/app/features/admin/notifications/admin-notifications-tab.ts"
       ],
       "webLiveUpdates": "frontend/src/app/features/admin/admin-events.service.ts",
-      "notes": "Web: the sections are child routes of /admin (/admin/appointments, services, schedules, notifications), listed in a sidebar; the booking numbers are features/admin/admin-stats.ts at the top of the appointments section."
+      "notes": "Web: the sections are child routes of /admin (/admin/appointments, services, schedules, notifications), listed in a sidebar; the booking numbers are features/admin/appointments/admin-stats.ts at the top of the appointments section."
     },
     {
       "feature": "Admin Appointment List (filter, search, approve/deny/delete)",
-      "webComponent": "frontend/src/app/features/admin/admin-appointments-tab.ts",
-      "webTemplate": "frontend/src/app/features/admin/admin-appointments-tab.html",
+      "webComponent": "frontend/src/app/features/admin/appointments/admin-appointments-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/appointments/admin-appointments-tab.html",
       "storeHook": "frontend/src/app/features/admin/appointment.store.ts"
     },
     {
       "feature": "Admin Calendar (day per barber, week per day)",
-      "webComponent": "frontend/src/app/features/admin/admin-calendar-tab.ts",
-      "webTemplate": "frontend/src/app/features/admin/admin-calendar-tab.html",
-      "storeHook": "frontend/src/app/features/admin/calendar.store.ts",
+      "webComponent": "frontend/src/app/features/admin/calendar/admin-calendar-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/calendar/admin-calendar-tab.html",
+      "storeHook": "frontend/src/app/features/admin/calendar/calendar.store.ts",
       "rangeRules": "shared/domain/src/calendar.ts",
       "notes": "Web draws a column per barber (day) or per day (week). The data is GET /api/v1/appointments with from/to, all pages. Approve/decline/cancel: features/admin/appointment-actions.ts."
     },
     {
       "feature": "Admin Service Catalog Management",
-      "webComponent": "frontend/src/app/features/admin/admin-services-tab.ts",
-      "webTemplate": "frontend/src/app/features/admin/admin-services-tab.html",
+      "webComponent": "frontend/src/app/features/admin/services/admin-services-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/services/admin-services-tab.html",
       "storeHook": "frontend/src/app/core/catalog/service-catalog.store.ts",
-      "notes": "The retired list and Restore live in features/admin/retired-services.store.ts."
+      "notes": "The retired list and Restore live in features/admin/services/retired-services.store.ts."
     },
     {
       "feature": "Admin Staff Schedules & Time Off",
-      "webComponent": "frontend/src/app/features/admin/admin-schedules-tab.ts",
-      "webTemplate": "frontend/src/app/features/admin/admin-schedules-tab.html",
+      "webComponent": "frontend/src/app/features/admin/schedules/admin-schedules-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/schedules/admin-schedules-tab.html",
       "storeHook": "frontend/src/app/features/admin/barber.store.ts",
-      "weeklyHoursEditor": "frontend/src/app/features/admin/admin-weekly-schedule.ts",
-      "addBarber": "frontend/src/app/features/admin/admin-schedules-tab.html",
+      "weeklyHoursEditor": "frontend/src/app/features/admin/schedules/admin-weekly-schedule.ts",
+      "addBarber": "frontend/src/app/features/admin/schedules/admin-schedules-tab.html",
       "referenceDataRefresh": "frontend/src/app/core/reference-data-events.ts"
     },
     {
       "feature": "Admin Notification Outbox",
-      "webComponent": "frontend/src/app/features/admin/admin-notifications-tab.ts",
-      "webTemplate": "frontend/src/app/features/admin/admin-notifications-tab.html",
-      "storeHook": "frontend/src/app/features/admin/notification.store.ts"
+      "webComponent": "frontend/src/app/features/admin/notifications/admin-notifications-tab.ts",
+      "webTemplate": "frontend/src/app/features/admin/notifications/admin-notifications-tab.html",
+      "storeHook": "frontend/src/app/features/admin/notifications/notification.store.ts"
     },
     {
       "feature": "Public Guest Cancellation, Reschedule & Reviews",
@@ -166,7 +166,7 @@
       "feature": "Retail Products (display only)",
       "description": "The shop's over-the-counter products from GET /api/v1/catalog/products (V44); never booked. Web loads the landing rows in a deferred block (outside main.js); the admin adds, edits and deletes them.",
       "webComponent": "frontend/src/app/features/landing/retail-products/retail-products.ts",
-      "webAdmin": "frontend/src/app/features/admin/admin-retail-products.ts",
+      "webAdmin": "frontend/src/app/features/admin/services/admin-retail-products.ts",
       "storeHook": "frontend/src/app/core/catalog/retail-product.store.ts",
       "api": "frontend/src/app/core/api/retail-products-api.ts"
     },
@@ -174,7 +174,7 @@
       "feature": "Landing Announcement (promo strip)",
       "description": "The owner's promo strip from `announcement` in GET /api/v1/appointments/public/shop (V45, catalog's ShopAnnouncementService); set with PUT /api/v1/catalog/announcement, empty hides it. Web reserves the strip's height in the prerendered page.",
       "webComponent": "frontend/src/app/features/landing/announcement-bar/announcement-bar.ts",
-      "webAdmin": "frontend/src/app/features/admin/admin-announcement.ts",
+      "webAdmin": "frontend/src/app/features/admin/services/admin-announcement.ts",
       "storeHook": "frontend/src/app/core/shop-clock.ts",
       "api": "frontend/src/app/core/api/announcement-api.ts"
     }

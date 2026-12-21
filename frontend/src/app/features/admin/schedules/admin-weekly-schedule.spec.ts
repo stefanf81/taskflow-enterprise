@@ -4,9 +4,9 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { DestroyRef } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
-import { AppointmentActions } from './appointment-actions';
-import { BarberStore } from './barber.store';
-import { AuthState } from '../../core/auth/auth.state';
+import { AppointmentActions } from '../appointment-actions';
+import { BarberStore } from '../barber.store';
+import { AuthState } from '../../../core/auth/auth.state';
 
 describe('AdminWeeklySchedule', () => {
   let fixture: ComponentFixture<AdminWeeklySchedule>;

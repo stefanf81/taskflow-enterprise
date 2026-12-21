@@ -1,12 +1,12 @@
 import { Component, computed, inject } from '@angular/core';
-import { formatUsd } from '../../core/format';
-import { Icon } from '../../core/ui/icon';
-import { checkIcon } from '../../core/ui/icons/check';
-import { clipboardListIcon } from '../../core/ui/icons/clipboard-list';
-import { dollarSignIcon } from '../../core/ui/icons/dollar-sign';
-import { hourglassIcon } from '../../core/ui/icons/hourglass';
-import { triangleExclamationPointIcon } from '../../core/ui/icons/triangle-exclamation-point';
-import { AppointmentStore } from './appointment.store';
+import { formatUsd } from '../../../core/format';
+import { Icon } from '../../../core/ui/icon';
+import { checkIcon } from '../../../core/ui/icons/check';
+import { clipboardListIcon } from '../../../core/ui/icons/clipboard-list';
+import { dollarSignIcon } from '../../../core/ui/icons/dollar-sign';
+import { hourglassIcon } from '../../../core/ui/icons/hourglass';
+import { triangleExclamationPointIcon } from '../../../core/ui/icons/triangle-exclamation-point';
+import { AppointmentStore } from '../appointment.store';
 
 /**
  * The booking numbers (total, pending, approved, overdue, revenue) and the approval progress bar.

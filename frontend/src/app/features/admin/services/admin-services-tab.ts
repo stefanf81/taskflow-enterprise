@@ -1,20 +1,20 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { serviceItemSchema } from '@taskflow/schemas';
-import { CatalogApi } from '../../core/api/catalog-api';
-import { extractApiError } from '../../core/api/extract-api-error';
-import { formatUsd } from '../../core/format';
-import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
-import { ServiceItem } from '../../types/api';
+import { CatalogApi } from '../../../core/api/catalog-api';
+import { extractApiError } from '../../../core/api/extract-api-error';
+import { formatUsd } from '../../../core/format';
+import { ServiceCatalogStore } from '../../../core/catalog/service-catalog.store';
+import { ServiceItem } from '../../../types/api';
 import { RetiredServicesStore } from './retired-services.store';
 import { AdminRetailProducts } from './admin-retail-products';
 import { AdminAnnouncement } from './admin-announcement';
-import { packageIcon } from '../../core/ui/icons/package';
-import { timerIcon } from '../../core/ui/icons/timer';
-import { Icon } from '../../core/ui/icon';
-import { Button } from '../../core/ui/button';
-import { Alert } from '../../core/ui/alert';
-import { EmptyState } from '../../core/ui/empty-state';
+import { packageIcon } from '../../../core/ui/icons/package';
+import { timerIcon } from '../../../core/ui/icons/timer';
+import { Icon } from '../../../core/ui/icon';
+import { Button } from '../../../core/ui/button';
+import { Alert } from '../../../core/ui/alert';
+import { EmptyState } from '../../../core/ui/empty-state';
 
 interface ServiceDraft {
   name: string;

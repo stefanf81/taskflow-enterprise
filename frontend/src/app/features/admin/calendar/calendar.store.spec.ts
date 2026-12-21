@@ -8,12 +8,12 @@ import {
 } from '@angular/common/http/testing';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AuthState } from '../../core/auth/auth.state';
-import { SessionEvents } from '../../core/session-events';
-import { ShopClock } from '../../core/shop-clock';
-import type { CalendarAppointmentResponse } from '../../types/api';
-import { AdminEventsService } from './admin-events.service';
-import { AppointmentActions } from './appointment-actions';
+import { AuthState } from '../../../core/auth/auth.state';
+import { SessionEvents } from '../../../core/session-events';
+import { ShopClock } from '../../../core/shop-clock';
+import type { CalendarAppointmentResponse } from '../../../types/api';
+import { AdminEventsService } from '../admin-events.service';
+import { AppointmentActions } from '../appointment-actions';
 import { CalendarStore } from './calendar.store';
 
 const item = (id: number, date = '2026-11-24'): CalendarAppointmentResponse => ({

@@ -14,13 +14,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, asyncScheduler, map, merge, throttleTime } from 'rxjs';
 import { calendarAppointmentListSchema } from '@taskflow/schemas';
 import { toLocalDateString } from '@taskflow/domain';
-import { AuthState } from '../../core/auth/auth.state';
-import { parseResponse } from '../../core/api/request-validation';
-import { SessionEvents } from '../../core/session-events';
-import { ShopClock } from '../../core/shop-clock';
-import type { CalendarAppointmentResponse } from '../../types/api';
-import { AdminEventsService } from './admin-events.service';
-import { AppointmentActions } from './appointment-actions';
+import { AuthState } from '../../../core/auth/auth.state';
+import { parseResponse } from '../../../core/api/request-validation';
+import { SessionEvents } from '../../../core/session-events';
+import { ShopClock } from '../../../core/shop-clock';
+import type { CalendarAppointmentResponse } from '../../../types/api';
+import { AdminEventsService } from '../admin-events.service';
+import { AppointmentActions } from '../appointment-actions';
 import { CalendarRange, CalendarView, rangeOf, shiftDate, stepOf } from './admin-calendar';
 
 /**
