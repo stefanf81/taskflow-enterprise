@@ -197,7 +197,7 @@ class HttpCacheHeadersIntegrationTest {
     void shopInfoDerivesItsHoursFromTheSchedulesAndStatesTheBookingWindow() throws Exception {
         // Schedules are written straight to the repository here, which (unlike createBarber) does
         // not evict the cached hours another test in this context may have loaded.
-        cacheManager.getCache(AppointmentCacheConfig.OPENING_HOURS_CACHE).clear();
+        cacheManager.getCache(BarberCacheConfig.OPENING_HOURS_CACHE).clear();
 
         mockMvc.perform(get("/api/v1/appointments/public/shop"))
                 .andExpect(status().isOk())

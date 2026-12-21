@@ -23,12 +23,15 @@ class BookingPropertiesBindingTest {
     @Autowired
     private BookingProperties properties;
 
+    @Autowired
+    private BarberProperties barberProperties;
+
     @Test
     void propertiesAreBoundFromTheEnvironment() {
         assertEquals(30, properties.maxAdvanceDays());
         assertEquals(2, properties.maxActivePerEmail());
-        assertEquals(LocalTime.of(10, 0), properties.shiftStart());
-        assertEquals(LocalTime.of(15, 30), properties.shiftEnd());
-        assertEquals(List.of(2, 4), properties.defaultWorkingDays());
+        assertEquals(LocalTime.of(10, 0), barberProperties.shiftStart());
+        assertEquals(LocalTime.of(15, 30), barberProperties.shiftEnd());
+        assertEquals(List.of(2, 4), barberProperties.defaultWorkingDays());
     }
 }

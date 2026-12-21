@@ -55,7 +55,7 @@ class AppointmentBookingService {
      * other barber name must resolve to a real {@link Barber} catalog entry or
      * the booking is rejected with a 400.
      */
-    static final String NO_PREFERENCE_BARBER = "No Preference (First Available)";
+    static final String NO_PREFERENCE_BARBER = BarberService.NO_PREFERENCE;
 
     private final AppointmentRepository appointmentRepository;
     private final AppointmentChangePublisher changes;

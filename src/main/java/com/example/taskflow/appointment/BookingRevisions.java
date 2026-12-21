@@ -1,6 +1,5 @@
 package com.example.taskflow.appointment;
 
-import com.example.taskflow.appointment.internal.Appointment;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -12,11 +11,11 @@ import java.util.stream.Collectors;
 final class BookingRevisions {
     private BookingRevisions() {}
 
-    static String conflicts(String scope, List<Appointment> appointments) {
+    static String conflicts(String scope, List<BarberBookings.BookedSlot> bookings) {
         return hash(scope
-                + appointments.stream()
-                        .sorted(Comparator.comparing(Appointment::getId))
-                        .map(appointment -> appointment.getId() + ":" + appointment.getVersion())
+                + bookings.stream()
+                        .sorted(Comparator.comparing(BarberBookings.BookedSlot::id))
+                        .map(booking -> booking.id() + ":" + booking.version())
                         .collect(Collectors.joining(";")));
     }
 

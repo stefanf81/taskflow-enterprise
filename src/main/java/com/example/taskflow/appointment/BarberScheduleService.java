@@ -1,14 +1,10 @@
 package com.example.taskflow.appointment;
 
-import com.example.taskflow.appointment.internal.Appointment;
-import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
-import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
@@ -24,24 +20,18 @@ import org.springframework.transaction.annotation.Transactional;
 class BarberScheduleService {
     private final BarberRepository barbers;
     private final BarberScheduleRepository schedules;
-    private final AppointmentRepository appointments;
+    private final BarberBookings bookings;
     private final ApplicationEventPublisher events;
-    private final AppointmentChangePublisher changes;
-    private final Clock clock;
 
     BarberScheduleService(
             BarberRepository barbers,
             BarberScheduleRepository schedules,
-            AppointmentRepository appointments,
-            ApplicationEventPublisher events,
-            AppointmentChangePublisher changes,
-            Clock clock) {
+            BarberBookings bookings,
+            ApplicationEventPublisher events) {
         this.barbers = barbers;
         this.schedules = schedules;
-        this.appointments = appointments;
+        this.bookings = bookings;
         this.events = events;
-        this.changes = changes;
-        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -56,7 +46,7 @@ class BarberScheduleService {
                 barbers.findById(barberId).orElseThrow(() -> new ResourceNotFoundException("Barber not found."));
         validate(request.days());
         checkRevision(request, schedules.findByBarberIdOrderByDayOfWeek(barberId));
-        List<Appointment> conflicts = conflicts(barber, request.days());
+        List<BarberBookings.BookedSlot> conflicts = conflicts(barber, request.days());
         return new SchedulePreviewResponse(conflicts.size(), BookingRevisions.conflicts("", conflicts));
     }
 
@@ -67,7 +57,7 @@ class BarberScheduleService {
         validate(request.days());
         List<BarberSchedule> current = schedules.findByBarberIdOrderByDayOfWeek(barberId);
         checkRevision(request, current);
-        List<Appointment> conflicts = conflicts(barber, request.days());
+        List<BarberBookings.BookedSlot> conflicts = conflicts(barber, request.days());
         if (!conflicts.isEmpty()
                 && (!request.cancelConflictingAppointments()
                         || !BookingRevisions.conflicts("", conflicts).equals(request.expectedConflicts()))) {
@@ -87,19 +77,12 @@ class BarberScheduleService {
             schedules.save(row);
         }
         schedules.deleteAll(remaining.values());
-        for (Appointment appointment : conflicts) {
-            appointment.setStatus(AppointmentStatus.CANCELLED);
-        }
-        appointments.flush();
         events.publishEvent(new BarberRosterChangedEvent());
         events.publishEvent(AvailabilityChangedEvent.allBarbers());
         if (!conflicts.isEmpty()) {
-            changes.statsChanged();
-        }
-        for (Appointment appointment : conflicts) {
-            changes.cancelled(appointment, AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE);
-            changes.adminEvent(
-                    com.example.taskflow.appointment.stream.AppointmentAdminEvent.Type.UPDATED, appointment.getId());
+            // The appointment side cancels them in this transaction (BarberUnavailabilityListener).
+            events.publishEvent(new BarberUnavailableEvent(
+                    conflicts.stream().map(BarberBookings.BookedSlot::id).toList()));
         }
         return response(schedules.findByBarberIdOrderByDayOfWeek(barberId));
     }
@@ -120,23 +103,18 @@ class BarberScheduleService {
         }
     }
 
-    private List<Appointment> conflicts(Barber barber, List<ScheduleDay> days) {
+    private List<BarberBookings.BookedSlot> conflicts(Barber barber, List<ScheduleDay> days) {
         Map<Integer, ScheduleDay> byDay =
                 days.stream().collect(Collectors.toMap(ScheduleDay::dayOfWeek, Function.identity()));
-        LocalDateTime now = LocalDateTime.now(clock);
-        return appointments
-                .findActiveForBarberInRange(barber.getName(), now.toLocalDate(), LocalDate.of(9999, 12, 31))
-                .stream()
-                .filter(a -> LocalDateTime.of(a.getBookingDate(), LocalTime.parse(a.getBookingTime()))
-                        .isAfter(now))
-                .filter(a -> {
-                    ScheduleDay day =
-                            byDay.get(a.getBookingDate().getDayOfWeek().getValue());
+        // LocalDate.MIN: the port starts at today anyway.
+        return bookings.upcoming(barber.getName(), LocalDate.MIN, LocalDate.of(9999, 12, 31)).stream()
+                .filter(booking -> {
+                    ScheduleDay day = byDay.get(booking.date().getDayOfWeek().getValue());
                     return day == null
-                            || LocalTime.parse(a.getBookingTime()).isBefore(LocalTime.parse(day.opens()))
-                            || a.getBookingEndTime().isAfter(LocalTime.parse(day.closes()));
+                            || booking.start().isBefore(LocalTime.parse(day.opens()))
+                            || booking.end().isAfter(LocalTime.parse(day.closes()));
                 })
-                .sorted(Comparator.comparing(Appointment::getId))
+                .sorted(Comparator.comparing(BarberBookings.BookedSlot::id))
                 .toList();
     }
 

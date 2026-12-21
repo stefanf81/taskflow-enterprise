@@ -50,7 +50,7 @@ class AppointmentCacheConfigTest {
 
     @Test
     void openingHoursRoundTripWithoutTypeIds() {
-        RedisCacheConfiguration openingHours = AppointmentCacheConfig.openingHoursCache();
+        RedisCacheConfiguration openingHours = BarberCacheConfig.openingHoursCache();
         List<OpeningHoursResponse> value = List.of(new OpeningHoursResponse(1, "09:00", "17:00"));
 
         ByteBuffer stored = openingHours.getValueSerializationPair().write(value);
@@ -64,6 +64,7 @@ class AppointmentCacheConfigTest {
     void registersEveryAppointmentCacheWithItsTtlAndNoNullValues() {
         RedisCacheManager.RedisCacheManagerBuilder builder = RedisCacheManager.builder(mock(RedisCacheWriter.class));
         new AppointmentCacheConfig().appointmentCaches().customize(builder);
+        new BarberCacheConfig().barberCaches().customize(builder);
 
         Map<String, Duration> expected = Map.of(
                 "barbers", Duration.ofMinutes(10),

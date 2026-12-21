@@ -4,18 +4,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-import com.example.taskflow.appointment.internal.Appointment;
-import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.BarberScheduleRepository;
 import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
-import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
-import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,13 +35,10 @@ class BarberServiceImplTest {
     private BarberTimeOffRepository timeOffRepository;
 
     @Mock
-    private AppointmentRepository appointmentRepository;
+    private BarberBookings bookings;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
-
-    /** Monday 2026-07-20, 08:00 shop time. */
-    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-07-20T08:00:00Z"), ZoneOffset.UTC);
 
     private BarberServiceImpl barberService;
     private final List<Object> events = new ArrayList<>();
@@ -57,10 +49,9 @@ class BarberServiceImplTest {
                 barberRepository,
                 scheduleRepository,
                 timeOffRepository,
-                appointmentRepository,
+                bookings,
                 eventPublisher,
-                CLOCK,
-                BookingProperties.defaults());
+                BarberProperties.defaults());
         lenient()
                 .doAnswer(inv -> events.add(inv.getArgument(0)))
                 .when(eventPublisher)
@@ -143,8 +134,7 @@ class BarberServiceImplTest {
 
     @Test
     void createBarber_refusesTheNoPreferenceSentinelAsAName() {
-        for (String name :
-                List.of(AppointmentBookingService.NO_PREFERENCE_BARBER, "  no preference (first available) ")) {
+        for (String name : List.of(BarberService.NO_PREFERENCE, "  no preference (first available) ")) {
             IllegalArgumentException ex = assertThrows(
                     IllegalArgumentException.class,
                     () -> barberService.createBarber(new BarberRequest(name, null, null)));
@@ -185,10 +175,9 @@ class BarberServiceImplTest {
                 barberRepository,
                 scheduleRepository,
                 timeOffRepository,
-                appointmentRepository,
+                bookings,
                 eventPublisher,
-                CLOCK,
-                new BookingProperties(90, 5, "10:00", "15:30", List.of(2, 4)));
+                new BarberProperties("10:00", "15:30", List.of(2, 4)));
         Barber saved = new Barber();
         saved.setId(5L);
         saved.setName("Part timer");
@@ -281,102 +270,78 @@ class BarberServiceImplTest {
     }
 
     // ── BKG-6a: time off cancels the bookings it makes impossible ─────────────
+    // Which bookings are affected is the appointment side's answer (BarberBookings, see
+    // AppointmentBarberBookingsTest); cancelling them is its job too (BarberUnavailabilityListenerTest).
 
-    private Appointment booking(long id, String barberName, LocalDate date, String time, AppointmentStatus status) {
-        Appointment appointment =
-                new Appointment("Cust " + id, "c" + id + "@test.com", "1", barberName, date, time, "Haircut");
-        appointment.setId(id);
-        appointment.setStatus(status);
-        return appointment;
+    private static BarberBookings.BookedSlot slot(long id, LocalDate date, String start) {
+        LocalTime time = LocalTime.parse(start);
+        return new BarberBookings.BookedSlot(id, 0L, date, time, time.plusMinutes(30));
     }
 
-    @Test
-    void addTimeOff_cancelsActiveFutureBookingsInTheRangeAndNotifiesCustomers() {
+    private Barber alex() {
         Barber barber = new Barber();
         barber.setId(1L);
         barber.setName("Alex the Barber");
-        when(barberRepository.findById(1L)).thenReturn(Optional.of(barber));
-        when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
-        BarberTimeOff saved = new BarberTimeOff();
-        saved.setId(1L);
-        saved.setStartDate(LocalDate.of(2026, 7, 21));
-        saved.setEndDate(LocalDate.of(2026, 7, 22));
-        when(timeOffRepository.save(any(BarberTimeOff.class))).thenReturn(saved);
+        // findById serves the preview, findByIdForUpdate the save; not every test does both.
+        lenient().when(barberRepository.findById(1L)).thenReturn(Optional.of(barber));
+        lenient().when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
+        return barber;
+    }
 
-        Appointment pending =
-                booking(10, "Alex the Barber", LocalDate.of(2026, 7, 21), "10:00", AppointmentStatus.PENDING);
-        Appointment approved =
-                booking(11, "Alex the Barber", LocalDate.of(2026, 7, 22), "14:00", AppointmentStatus.APPROVED);
-        when(appointmentRepository.findActiveForBarberInRange(
-                        "Alex the Barber", LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22)))
-                .thenReturn(List.of(pending, approved));
+    @Test
+    void addTimeOff_handsTheAffectedBookingsToTheAppointmentSideForCancellation() {
+        alex();
+        when(timeOffRepository.save(any(BarberTimeOff.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookings.upcoming("Alex the Barber", LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22)))
+                .thenReturn(List.of(
+                        slot(10, LocalDate.of(2026, 7, 21), "10:00"), slot(11, LocalDate.of(2026, 7, 22), "14:00")));
 
         BarberTimeOffRequest request =
                 new BarberTimeOffRequest(LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation", null);
         SchedulePreviewResponse preview = barberService.previewTimeOff(1L, request);
         assertEquals(2, preview.conflictCount());
+        assertTrue(events.isEmpty(), "a preview publishes nothing");
         barberService.addTimeOff(
                 1L,
                 new BarberTimeOffRequest(
                         request.startDate(), request.endDate(), request.reason(), preview.conflictsRevision()));
 
-        assertEquals(AppointmentStatus.CANCELLED, pending.getStatusEnum());
-        assertEquals(AppointmentStatus.CANCELLED, approved.getStatusEnum());
-        verify(appointmentRepository, times(1)).flush();
-        List<AppointmentCancelledEvent> cancelled = eventsOfType(AppointmentCancelledEvent.class);
-        assertEquals(2, cancelled.size());
-        assertTrue(cancelled.stream()
-                .allMatch(e -> e.cancelledBy() == AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE));
-        // caches are evicted for the whole range and the admin dashboards are refreshed
+        assertEquals(
+                List.of(new BarberUnavailableEvent(List.of(10L, 11L))), eventsOfType(BarberUnavailableEvent.class));
+        // caches are evicted for the whole range
         assertEquals(1, eventsOfType(AvailabilityChangedEvent.class).size());
-        assertEquals(1, eventsOfType(AppointmentStatsChangedEvent.class).size());
-        assertEquals(2, eventsOfType(AppointmentAdminEvent.class).size());
     }
 
     @Test
-    void addTimeOff_leavesPastDatesAndEarlierHoursTodayAlone() {
-        Barber barber = new Barber();
-        barber.setId(1L);
-        barber.setName("Alex the Barber");
-        when(barberRepository.findById(1L)).thenReturn(Optional.of(barber));
-        when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
-        when(timeOffRepository.save(any(BarberTimeOff.class))).thenAnswer(inv -> inv.getArgument(0));
+    void addTimeOff_refusesAffectedBookingsThatWereNotConfirmed() {
+        alex();
+        when(bookings.upcoming(any(), any(), any())).thenReturn(List.of(slot(10, LocalDate.of(2026, 7, 21), "10:00")));
 
-        // The clock reads Monday 2026-07-20 08:00. The range starts last week: only [today, end] is queried.
-        Appointment earlierToday =
-                booking(10, "Alex the Barber", LocalDate.of(2026, 7, 20), "07:00", AppointmentStatus.APPROVED);
-        Appointment laterToday =
-                booking(11, "Alex the Barber", LocalDate.of(2026, 7, 20), "09:00", AppointmentStatus.APPROVED);
-        when(appointmentRepository.findActiveForBarberInRange(
-                        "Alex the Barber", LocalDate.of(2026, 7, 20), LocalDate.of(2026, 7, 24)))
-                .thenReturn(List.of(earlierToday, laterToday));
-
-        BarberTimeOffRequest request =
-                new BarberTimeOffRequest(LocalDate.of(2026, 7, 13), LocalDate.of(2026, 7, 24), "Long leave", null);
-        SchedulePreviewResponse preview = barberService.previewTimeOff(1L, request);
-        assertEquals(1, preview.conflictCount());
-        barberService.addTimeOff(
-                1L,
-                new BarberTimeOffRequest(
-                        request.startDate(), request.endDate(), request.reason(), preview.conflictsRevision()));
-
-        assertEquals(AppointmentStatus.APPROVED, earlierToday.getStatusEnum());
-        assertEquals(AppointmentStatus.CANCELLED, laterToday.getStatusEnum());
-        assertEquals(1, eventsOfType(AppointmentCancelledEvent.class).size());
+        assertThrows(
+                ConflictException.class,
+                () -> barberService.addTimeOff(
+                        1L,
+                        new BarberTimeOffRequest(
+                                LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation", null)));
+        assertThrows(
+                ConflictException.class,
+                () -> barberService.addTimeOff(
+                        1L,
+                        new BarberTimeOffRequest(
+                                LocalDate.of(2026, 7, 21), LocalDate.of(2026, 7, 22), "Vacation", "stale")));
+        verify(timeOffRepository, never()).save(any());
+        assertTrue(events.isEmpty());
     }
 
     @Test
-    void addTimeOff_entirelyInThePastCancelsNothing() {
-        Barber barber = new Barber();
-        barber.setId(1L);
-        barber.setName("Alex the Barber");
-        when(barberRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(barber));
+    void addTimeOff_withoutAffectedBookingsCancelsNothing() {
+        alex();
         when(timeOffRepository.save(any(BarberTimeOff.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(bookings.upcoming(any(), any(), any())).thenReturn(List.of());
 
         barberService.addTimeOff(
                 1L, new BarberTimeOffRequest(LocalDate.of(2026, 7, 1), LocalDate.of(2026, 7, 3), "Backfilled", null));
 
-        verify(appointmentRepository, never()).findActiveForBarberInRange(any(), any(), any());
-        assertTrue(eventsOfType(AppointmentCancelledEvent.class).isEmpty());
+        assertTrue(eventsOfType(BarberUnavailableEvent.class).isEmpty());
     }
 }

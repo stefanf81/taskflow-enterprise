@@ -3,6 +3,12 @@ package com.example.taskflow.appointment;
 import java.util.List;
 
 public interface BarberService {
+    /**
+     * The name the booking flow treats as "any barber" (resolved to a real barber at booking, ADR-014).
+     * No barber may carry it, case-insensitively.
+     */
+    String NO_PREFERENCE = "No Preference (First Available)";
+
     List<PublicBarberResponse> getPublicBarbers();
 
     List<BarberResponse> getAllBarbers();
