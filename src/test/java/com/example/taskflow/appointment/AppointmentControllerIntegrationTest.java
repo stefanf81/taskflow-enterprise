@@ -36,7 +36,7 @@ class AppointmentControllerIntegrationTest {
     private AppointmentRepository appointmentRepository;
 
     @Autowired
-    private com.example.taskflow.appointment.internal.BarberRepository barberRepository;
+    private com.example.taskflow.barber.internal.BarberRepository barberRepository;
 
     private ObjectMapper objectMapper = new ObjectMapper();
 

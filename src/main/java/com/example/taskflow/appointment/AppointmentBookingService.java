@@ -2,9 +2,11 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.CreationRequestFingerprint;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
+import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.core.LogSanitizer;
@@ -60,7 +62,7 @@ class AppointmentBookingService {
     private final AppointmentRepository appointmentRepository;
     private final AppointmentChangePublisher changes;
     private final BusySlotsService busySlotsService;
-    private final BarberRepository barberRepository;
+    private final BarberDirectory barberRepository;
     private final CatalogService catalogService;
     private final Clock clock;
     private final BookingProperties bookingProperties;
@@ -75,7 +77,7 @@ class AppointmentBookingService {
             AppointmentRepository appointmentRepository,
             AppointmentChangePublisher changes,
             BusySlotsService busySlotsService,
-            BarberRepository barberRepository,
+            BarberDirectory barberRepository,
             CatalogService catalogService,
             Clock clock,
             BookingProperties bookingProperties,

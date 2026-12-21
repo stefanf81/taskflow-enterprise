@@ -2,8 +2,9 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.Clock;
@@ -28,14 +29,14 @@ class AppointmentLifecycleService {
     private final AppointmentRepository appointmentRepository;
     private final AppointmentChangePublisher changes;
     private final BusySlotsService busySlotsService;
-    private final BarberRepository barberRepository;
+    private final BarberDirectory barberRepository;
     private final Clock clock;
 
     AppointmentLifecycleService(
             AppointmentRepository appointmentRepository,
             AppointmentChangePublisher changes,
             BusySlotsService busySlotsService,
-            BarberRepository barberRepository,
+            BarberDirectory barberRepository,
             Clock clock) {
         this.appointmentRepository = appointmentRepository;
         this.changes = changes;

@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberSchedule;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceContext;

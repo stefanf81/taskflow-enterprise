@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.barber.BarberBookings;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;

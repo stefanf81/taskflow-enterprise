@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.barber.BarberService;
+import com.example.taskflow.barber.OpeningHoursResponse;
 import com.example.taskflow.catalog.AnnouncementResponse;
 import com.example.taskflow.catalog.ShopAnnouncementService;
 import java.time.Instant;

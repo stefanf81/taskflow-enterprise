@@ -3,6 +3,7 @@ package com.example.taskflow.appointment;
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.BarberUnavailableEvent;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.context.event.EventListener;

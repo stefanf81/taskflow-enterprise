@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.AppointmentRepository;
+import com.example.taskflow.barber.BarberBookings;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;

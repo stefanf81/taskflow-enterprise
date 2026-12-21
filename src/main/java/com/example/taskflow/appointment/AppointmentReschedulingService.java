@@ -2,9 +2,11 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
 import com.example.taskflow.appointment.internal.CreationRequestFingerprint;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.AvailabilityChangedEvent;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.core.ConflictException;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -25,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 class AppointmentReschedulingService {
     private final AppointmentRepository repository;
     private final AppointmentOwnership ownership;
-    private final BarberRepository barbers;
+    private final BarberDirectory barbers;
     private final BusySlotsService availability;
     private final AppointmentChangePublisher changes;
     private final ApplicationEventPublisher events;
@@ -35,7 +37,7 @@ class AppointmentReschedulingService {
     AppointmentReschedulingService(
             AppointmentRepository repository,
             AppointmentOwnership ownership,
-            BarberRepository barbers,
+            BarberDirectory barbers,
             BusySlotsService availability,
             AppointmentChangePublisher changes,
             ApplicationEventPublisher events,

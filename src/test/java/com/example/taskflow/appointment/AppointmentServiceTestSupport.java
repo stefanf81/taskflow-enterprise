@@ -5,10 +5,10 @@ import static org.mockito.Mockito.lenient;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.appointment.internal.BookingInterval;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
+import com.example.taskflow.barber.BarberSchedule;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItem;
 import io.micrometer.tracing.Tracer;
@@ -66,16 +66,10 @@ abstract class AppointmentServiceTestSupport {
     Tracer tracer;
 
     @Mock
-    BarberRepository barberRepository;
+    BarberDirectory barberDirectory;
 
     @Mock
     CatalogService catalogService;
-
-    @Mock
-    BarberScheduleRepository barberScheduleRepository;
-
-    @Mock
-    BarberTimeOffRepository barberTimeOffRepository;
 
     @Mock
     PlatformTransactionManager transactionManager;
@@ -93,11 +87,10 @@ abstract class AppointmentServiceTestSupport {
 
     @BeforeEach
     void setUpServices() {
-        busySlotsService = new BusySlotsService(
-                barberRepository, barberScheduleRepository, barberTimeOffRepository, appointmentRepository);
+        busySlotsService = new BusySlotsService(barberDirectory, appointmentRepository);
         bookingService = bookingService(CLOCK);
         lifecycleService = new AppointmentLifecycleService(
-                appointmentRepository, changes(CLOCK), busySlotsService, barberRepository, CLOCK);
+                appointmentRepository, changes(CLOCK), busySlotsService, barberDirectory, CLOCK);
         queryService = new AppointmentQueryService(appointmentRepository, statsService, CLOCK);
         appointmentService = new AppointmentServiceImpl(appointmentRepository);
 
@@ -110,17 +103,13 @@ abstract class AppointmentServiceTestSupport {
         schedule.setBarber(alex);
         haircut = new ServiceItem("Haircut", new BigDecimal("25.00"), 30, "hair", "");
 
-        lenient().when(barberRepository.findByName("Alex the Barber")).thenReturn(Optional.of(alex));
-        lenient().when(barberRepository.findByNameForBooking("Alex the Barber")).thenReturn(Optional.of(alex));
-        lenient().when(barberRepository.findByIdForBooking(7L)).thenReturn(Optional.of(alex));
-        lenient().when(barberRepository.findAllForBooking()).thenReturn(List.of(alex));
-        lenient().when(barberRepository.findAllByOrderByIdAsc()).thenReturn(List.of(alex));
-        lenient()
-                .when(barberScheduleRepository.findForBarbersOnDay(any(), any()))
-                .thenReturn(List.of(schedule));
-        lenient()
-                .when(barberTimeOffRepository.findBarberIdsOnTimeOff(any(), any()))
-                .thenReturn(Collections.emptyList());
+        lenient().when(barberDirectory.findByName("Alex the Barber")).thenReturn(Optional.of(alex));
+        lenient().when(barberDirectory.findByNameForBooking("Alex the Barber")).thenReturn(Optional.of(alex));
+        lenient().when(barberDirectory.findByIdForBooking(7L)).thenReturn(Optional.of(alex));
+        lenient().when(barberDirectory.findAllForBooking()).thenReturn(List.of(alex));
+        lenient().when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(alex));
+        lenient().when(barberDirectory.findForBarbersOnDay(any(), any())).thenReturn(List.of(schedule));
+        lenient().when(barberDirectory.findBarberIdsOnTimeOff(any(), any())).thenReturn(Collections.emptyList());
         lenient().when(catalogService.findServiceByName("Haircut")).thenReturn(Optional.of(haircut));
         lenient().when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> {
             Appointment saved = inv.getArgument(0);
@@ -145,7 +134,7 @@ abstract class AppointmentServiceTestSupport {
                 appointmentRepository,
                 changes(clock),
                 busySlotsService,
-                barberRepository,
+                barberDirectory,
                 catalogService,
                 clock,
                 BookingProperties.defaults(),

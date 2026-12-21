@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.ShopAnnouncementService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;

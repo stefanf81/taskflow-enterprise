@@ -2,7 +2,8 @@ package com.example.taskflow.appointment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.example.taskflow.appointment.internal.BarberRepository;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.internal.BarberRepository;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItemRequest;
 import com.example.taskflow.catalog.ServiceItemResponse;

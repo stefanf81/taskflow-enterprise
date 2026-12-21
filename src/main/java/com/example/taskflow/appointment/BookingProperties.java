@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *       later one e-mail address may hold at the same time.</li>
  * </ul>
  *
- * <p>The new-barber schedule ({@code app.booking.default-*}) is {@link BarberProperties}.
+ * <p>The new-barber schedule ({@code app.booking.default-*}) is {@code BarberProperties} in the barber module.
  */
 @ConfigurationProperties(prefix = "app.booking")
 record BookingProperties(

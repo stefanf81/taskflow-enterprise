@@ -3,7 +3,7 @@ package com.example.taskflow.appointment;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-/** Registers {@link BookingProperties} and {@link BarberProperties}. */
+/** Registers {@link BookingProperties}. */
 @Configuration
-@EnableConfigurationProperties({BookingProperties.class, BarberProperties.class})
+@EnableConfigurationProperties(BookingProperties.class)
 class BookingConfig {}

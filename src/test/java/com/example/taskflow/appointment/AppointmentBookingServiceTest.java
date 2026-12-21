@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.AvailabilityChangedEvent;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.ServiceItemResponse;
 import java.math.BigDecimal;
@@ -53,7 +54,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
 
     @Test
     void testCreateAppointment_NoPreferenceNoBarberAvailable_Rejected() {
-        when(barberRepository.findAllForBooking()).thenReturn(Collections.emptyList());
+        when(barberDirectory.findAllForBooking()).thenReturn(Collections.emptyList());
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -61,7 +62,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
                         request(AppointmentBookingService.NO_PREFERENCE_BARBER, TOMORROW, "10:00"), null));
         assertTrue(ex.getMessage().contains("No barber is available"));
         verify(appointmentRepository, never()).save(any(Appointment.class));
-        verify(barberRepository, never()).findAllByOrderByIdAsc();
+        verify(barberDirectory, never()).findAllByOrderByIdAsc();
     }
 
     /** BKG-1: 10:30 and 10:01 are not grid slots and must never reach the busy/overlap logic. */
@@ -152,8 +153,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
 
     @Test
     void testCreateAppointment_TimeOffIsRejectedDespiteCachedAvailability() {
-        when(barberTimeOffRepository.findBarberIdsOnTimeOff(List.of(7L), TOMORROW))
-                .thenReturn(List.of(7L));
+        when(barberDirectory.findBarberIdsOnTimeOff(List.of(7L), TOMORROW)).thenReturn(List.of(7L));
 
         IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
@@ -163,7 +163,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
 
     @Test
     void testCreateAppointment_UnknownBarberAndServiceRejected() {
-        when(barberRepository.findByNameForBooking("Ghost Barber")).thenReturn(Optional.empty());
+        when(barberDirectory.findByNameForBooking("Ghost Barber")).thenReturn(Optional.empty());
         IllegalArgumentException barber = assertThrows(
                 IllegalArgumentException.class,
                 () -> bookingService.createAppointment(request("Ghost Barber", TOMORROW, "10:00"), null));
@@ -425,7 +425,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
 
         assertThrows(
                 IllegalArgumentException.class, () -> bookingService.getBusySlots("Alex the Barber", "invalid-date"));
-        when(barberRepository.findByName("Ghost")).thenReturn(Optional.empty());
+        when(barberDirectory.findByName("Ghost")).thenReturn(Optional.empty());
         assertThrows(IllegalArgumentException.class, () -> bookingService.getBusySlots("Ghost", TOMORROW.toString()));
     }
 
@@ -468,7 +468,7 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
         verify(appointmentRepository, never()).findActiveForBarberOnDate(any(), any());
         verify(appointmentRepository, never()).findActiveOnDate(any());
 
-        when(barberRepository.findByName("Ghost")).thenReturn(Optional.empty());
+        when(barberDirectory.findByName("Ghost")).thenReturn(Optional.empty());
         assertThrows(
                 IllegalArgumentException.class,
                 () -> bookingService.getBusySlots("Ghost", "0001-01-01"),

@@ -22,10 +22,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.auth.internal.UserRepository;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberSchedule;
+import com.example.taskflow.barber.internal.BarberRepository;
+import com.example.taskflow.barber.internal.BarberScheduleRepository;
+import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.catalog.ServiceItem;
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
 import com.example.taskflow.notification.NotificationOutbox;

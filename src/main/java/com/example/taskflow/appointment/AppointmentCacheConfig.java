@@ -10,7 +10,7 @@ import org.springframework.data.redis.cache.RedisCacheConfiguration;
 
 /**
  * The appointment module's Redis caches: typed values (see {@link CacheConfig}), applied when the cache type is redis.
- * The barber lists and opening hours are {@link BarberCacheConfig}.
+ * The barber lists and opening hours are {@code BarberCacheConfig} (barber module).
  */
 @Configuration
 class AppointmentCacheConfig {

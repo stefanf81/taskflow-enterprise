@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
+import com.example.taskflow.barber.AvailabilityChangedEvent;
 import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.util.List;
@@ -215,8 +216,7 @@ class AppointmentLifecycleServiceTest extends AppointmentServiceTestSupport {
     void testUpdateStatus_ApproveRefusesWhenBarberNowOnLeave() {
         Appointment pending = appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00");
         when(appointmentRepository.findById(1L)).thenReturn(Optional.of(pending));
-        when(barberTimeOffRepository.findBarberIdsOnTimeOff(List.of(7L), TOMORROW))
-                .thenReturn(List.of(7L));
+        when(barberDirectory.findBarberIdsOnTimeOff(List.of(7L), TOMORROW)).thenReturn(List.of(7L));
 
         ConflictException ex = assertThrows(
                 ConflictException.class,

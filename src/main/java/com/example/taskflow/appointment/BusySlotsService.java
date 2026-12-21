@@ -2,10 +2,10 @@ package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
-import com.example.taskflow.appointment.internal.BarberRepository;
-import com.example.taskflow.appointment.internal.BarberScheduleRepository;
-import com.example.taskflow.appointment.internal.BarberTimeOffRepository;
 import com.example.taskflow.appointment.internal.BookingInterval;
+import com.example.taskflow.barber.Barber;
+import com.example.taskflow.barber.BarberDirectory;
+import com.example.taskflow.barber.BarberSchedule;
 import com.example.taskflow.core.LogSanitizer;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -62,19 +62,11 @@ public class BusySlotsService {
      */
     record BarberDay(Barber barber, boolean onTimeOff, BarberSchedule schedule, List<BookingInterval> active) {}
 
-    private final BarberRepository barberRepository;
-    private final BarberScheduleRepository barberScheduleRepository;
-    private final BarberTimeOffRepository barberTimeOffRepository;
+    private final BarberDirectory barberDirectory;
     private final AppointmentRepository appointmentRepository;
 
-    public BusySlotsService(
-            BarberRepository barberRepository,
-            BarberScheduleRepository barberScheduleRepository,
-            BarberTimeOffRepository barberTimeOffRepository,
-            AppointmentRepository appointmentRepository) {
-        this.barberRepository = barberRepository;
-        this.barberScheduleRepository = barberScheduleRepository;
-        this.barberTimeOffRepository = barberTimeOffRepository;
+    public BusySlotsService(BarberDirectory barberDirectory, AppointmentRepository appointmentRepository) {
+        this.barberDirectory = barberDirectory;
         this.appointmentRepository = appointmentRepository;
     }
 
@@ -98,7 +90,7 @@ public class BusySlotsService {
             return computeNoPreferenceBusySlots(date);
         }
 
-        Barber barber = barberRepository.findByName(barberName).orElseThrow(() -> unknownBarber(barberName));
+        Barber barber = barberDirectory.findByName(barberName).orElseThrow(() -> unknownBarber(barberName));
         BarberDay day = loadBarberDay(barber, date);
 
         // Time off or not scheduled that weekday: every slot is busy (a legitimate, cacheable
@@ -192,12 +184,12 @@ public class BusySlotsService {
         }
         // Deterministic order (lowest id first) so the same slot consistently
         // resolves to the same barber until that barber is booked.
-        return findFirstAvailableBarber(barberRepository.findAllByOrderByIdAsc(), date, requested, durationMinutes);
+        return findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), date, requested, durationMinutes);
     }
 
     /**
      * Resolves "No Preference" against an already-locked candidate list (e.g. from
-     * {@link BarberRepository#findAllForBooking()}) so booking transactions do not query
+     * {@link BarberDirectory#findAllForBooking()}) so booking transactions do not query
      * {@code barbers} a second time.
      */
     Optional<Barber> findFirstAvailableBarber(
@@ -253,7 +245,7 @@ public class BusySlotsService {
      */
     private List<String> computeNoPreferenceBusySlots(LocalDate date) {
         Set<String> availableSlots = new HashSet<>();
-        for (BarberDay day : loadBarberDays(barberRepository.findAllByOrderByIdAsc(), date)) {
+        for (BarberDay day : loadBarberDays(barberDirectory.findAllByOrderByIdAsc(), date)) {
             for (String slot : ALL_SLOTS) {
                 if (!isBusy(LocalTime.parse(slot), day)) {
                     availableSlots.add(slot);
@@ -282,9 +274,9 @@ public class BusySlotsService {
     public List<String> getBusySlots(String barberName, String bookingDate, int durationMinutes) {
         LocalDate date = parseDate(bookingDate);
         List<BarberDay> days = AppointmentBookingService.NO_PREFERENCE_BARBER.equals(barberName)
-                ? loadBarberDays(barberRepository.findAllByOrderByIdAsc(), date)
+                ? loadBarberDays(barberDirectory.findAllByOrderByIdAsc(), date)
                 : List.of(loadBarberDay(
-                        barberRepository.findByName(barberName).orElseThrow(() -> unknownBarber(barberName)), date));
+                        barberDirectory.findByName(barberName).orElseThrow(() -> unknownBarber(barberName)), date));
         return ALL_SLOTS.stream()
                 .filter(slot -> days.stream()
                         .allMatch(day -> evaluate(day, LocalTime.parse(slot), durationMinutes, null)
@@ -314,12 +306,12 @@ public class BusySlotsService {
             return List.of();
         }
         List<Long> ids = barbers.stream().map(Barber::getId).toList();
-        Set<Long> onTimeOff = new HashSet<>(barberTimeOffRepository.findBarberIdsOnTimeOff(ids, date));
+        Set<Long> onTimeOff = new HashSet<>(barberDirectory.findBarberIdsOnTimeOff(ids, date));
 
         List<Long> working = ids.stream().filter(id -> !onTimeOff.contains(id)).toList();
         Map<Long, BarberSchedule> schedules = working.isEmpty()
                 ? Map.of()
-                : barberScheduleRepository
+                : barberDirectory
                         .findForBarbersOnDay(working, date.getDayOfWeek().getValue())
                         .stream()
                         .collect(Collectors.toMap(s -> s.getBarber().getId(), Function.identity()));
