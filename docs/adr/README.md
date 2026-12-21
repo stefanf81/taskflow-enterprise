@@ -30,3 +30,4 @@ This directory records architectural decisions made during the development of Ta
 | [ADR-022](ADR-022-enforced-module-boundaries.md) | Enforced Module Boundaries (Spring Modulith) | Accepted |
 | [ADR-023](ADR-023-rotating-refresh-sessions.md) | Rotating Refresh Sessions for Web and Mobile | Accepted |
 | [ADR-024](ADR-024-java-27-evaluation.md) | Java 27 Evaluated, Not Adopted | Not adopted (virtual-thread scheduling regression; BENCHMARKS.md §86–§87) |
+| [ADR-025](ADR-025-email-verification-for-customer-accounts.md) | Email Verification Before a Customer Account Sees Its Bookings | Accepted (issue #215) |

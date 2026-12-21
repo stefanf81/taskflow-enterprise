@@ -73,3 +73,4 @@ by `TASKFLOW_TEST_POSTGRES_URL`).
 | V39 | `app_users.token_version` (copied into every JWT as `tv`; raising it revokes all tokens of the account) and `revoked_tokens(jti, expires_at)`, the durable copy of the logout denylist (issue #218) |
 | V42 | admin listing index `(booking_date, booking_time, id)` (newest-first order); drop the unused `idx_appointments_booking_date`, `idx_appointment_status`, `idx_appointment_barber_date` |
 | V43 (Java) | convert `notification_outbox.claimed_at` and `next_attempt_at` to `TIMESTAMP WITH TIME ZONE` (instant-based outbox leases and retry backoffs, DST-safe; clamp any future zone-offset skew to `now` / `+1h`) |
+| V47 | `app_users.email_verified_at` plus the current verification code (`verification_code_hash` (SHA-256 of the 6 digits), `_expires_at`, `verification_attempts`, `verification_code_sent_at`); existing admins verified, existing customers must verify (issue #215, ADR-025) |

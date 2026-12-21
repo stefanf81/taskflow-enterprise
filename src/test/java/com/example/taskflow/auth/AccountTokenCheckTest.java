@@ -37,11 +37,16 @@ class AccountTokenCheckTest {
     }
 
     private void account(String email, int version, String role) {
-        when(users.findTokenState(email)).thenReturn(Optional.of(state(version, role)));
+        when(users.findTokenState(email)).thenReturn(Optional.of(state(version, role, null)));
     }
 
-    private static UserRepository.TokenState state(int version, String role) {
+    private static UserRepository.TokenState state(int version, String role, java.time.Instant verifiedAt) {
         return new UserRepository.TokenState() {
+            @Override
+            public java.time.Instant getEmailVerifiedAt() {
+                return verifiedAt;
+            }
+
             @Override
             public int getTokenVersion() {
                 return version;
@@ -169,5 +174,35 @@ class AccountTokenCheckTest {
                 .build();
 
         assertTrue(check.validate(anonymous).hasErrors());
+    }
+
+    // ── ADR-025: the customer endpoints need a verified address ─────────────
+
+    @Test
+    void anAccountWithAVerifiedAddressMayUseTheCustomerEndpoints() {
+        when(users.findTokenState("jane@example.com"))
+                .thenReturn(Optional.of(state(0, "ROLE_CUSTOMER", java.time.Instant.parse("2026-12-01T00:00:00Z"))));
+
+        assertTrue(check.emailVerified("jane@example.com"));
+    }
+
+    @Test
+    void anUnverifiedCustomerMayNotButAnAdminMay() {
+        account("jane@example.com", 0, "ROLE_CUSTOMER");
+        account("admin", 0, "ROLE_ADMIN");
+
+        assertFalse(check.emailVerified("jane@example.com"));
+        assertTrue(check.emailVerified("admin"));
+    }
+
+    @Test
+    void verificationFailsClosedForUnknownOrUnreadableAccounts() {
+        when(users.findTokenState("ghost@example.com")).thenReturn(Optional.empty());
+        when(users.findTokenState("down@example.com"))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+
+        assertFalse(check.emailVerified("ghost@example.com"));
+        assertFalse(check.emailVerified("down@example.com"));
+        assertFalse(check.emailVerified(null));
     }
 }

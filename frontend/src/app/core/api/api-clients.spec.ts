@@ -169,7 +169,9 @@ describe('core/api clients', () => {
         .me()
         .subscribe({ next: (v) => (value = v), error: (e) => (error = e) });
 
-      httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ROOT' });
+      httpTesting
+        .expectOne('/api/v1/auth/me')
+        .flush({ username: 'admin', role: 'ROLE_ROOT', emailVerified: true });
 
       expect(value).toBeUndefined();
       expect((error as Error).message).toContain('Invalid response from GET /api/v1/auth/me');
@@ -206,9 +208,11 @@ describe('core/api clients', () => {
         .me()
         .subscribe((v) => (value = v));
 
-      httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'jane', role: 'ROLE_CUSTOMER' });
+      httpTesting
+        .expectOne('/api/v1/auth/me')
+        .flush({ username: 'jane', role: 'ROLE_CUSTOMER', emailVerified: true });
 
-      expect(value).toEqual({ username: 'jane', role: 'ROLE_CUSTOMER' });
+      expect(value).toEqual({ username: 'jane', role: 'ROLE_CUSTOMER', emailVerified: true });
     });
   });
 });

@@ -41,6 +41,7 @@
       "webComponent": "frontend/src/app/features/customer/customer-portal.ts",
       "webTemplate": "frontend/src/app/features/customer/customer-portal.html",
       "storeHook": "frontend/src/app/core/customer/customer.store.ts",
+      "emailVerification": "frontend/src/app/features/customer/email-verification.ts",
       "reschedulePicker": "frontend/src/app/core/ui/reschedule-picker.ts",
       "calendarExport": "frontend/src/app/core/download.ts",
       "rescheduleRules": "shared/domain/src/reschedule.ts"

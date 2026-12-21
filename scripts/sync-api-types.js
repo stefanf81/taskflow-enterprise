@@ -150,10 +150,27 @@ const TYPE_ALIASES = {
 
 const TYPE_OVERRIDES = {
   AppointmentUpdateRequest: '{\n  status: "APPROVED" | "DENIED";\n}',
-  LoginResponse: '{\n  role: "ROLE_ADMIN" | "ROLE_CUSTOMER";\n  username: string;\n}',
+  LoginResponse: '{\n  emailVerified: boolean;\n  role: "ROLE_ADMIN" | "ROLE_CUSTOMER";\n  username: string;\n}',
   MobileLoginResponse:
-    '{\n  accessToken: string;\n  expiresIn: number;\n  refreshToken?: string;\n  role: "ROLE_ADMIN" | "ROLE_CUSTOMER";\n  tokenType: "Bearer";\n  username: string;\n}',
+    '{\n  accessToken: string;\n  emailVerified: boolean;\n  expiresIn: number;\n  refreshToken?: string;\n  role: "ROLE_ADMIN" | "ROLE_CUSTOMER";\n  tokenType: "Bearer";\n  username: string;\n}',
 };
+
+/**
+ * An override replaces the generated type wholesale, so a property added to the DTO would silently
+ * be missing from the clients' type (it happened to LoginResponse.emailVerified). Fail instead,
+ * naming what the override has to add.
+ */
+function assertOverrideCoversSchema(name, schema) {
+  const declared = new Set(
+    [...TYPE_OVERRIDES[name].matchAll(/^\s*(\w+)\??:/gm)].map((match) => match[1]),
+  );
+  const missing = Object.keys(schema.properties || {}).filter((property) => !declared.has(property));
+  if (missing.length > 0) {
+    throw new Error(
+      `TYPE_OVERRIDES.${name} is missing ${missing.join(', ')} from api/openapi.json; add them to the override.`,
+    );
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Main
@@ -179,6 +196,7 @@ function generateTypesFromSchemas(schemas) {
   for (const [name, schema] of Object.entries(schemas).sort(([left], [right]) => left.localeCompare(right))) {
     assertSupportedSchema(schema, name);
     if (schema.enum || schema.type) {
+      if (TYPE_OVERRIDES[name]) assertOverrideCoversSchema(name, schema);
       const typeDef = TYPE_OVERRIDES[name] || mapSchemaType(schema, schemas, name);
       if (schema.description) {
         lines.push(`/** ${sanitizeComment(schema.description)} */`);

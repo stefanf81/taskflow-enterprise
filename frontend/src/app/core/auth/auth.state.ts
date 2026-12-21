@@ -76,6 +76,12 @@ export class AuthState {
   /** The authenticated principal's username (the customer's email); '' for guests. */
   readonly username = signal<string>('');
   readonly isLoggedIn = signal<boolean>(false);
+  /**
+   * Whether the account has proven its e-mail address (issue #215). The customer appointment
+   * endpoints answer 403 until it has, so the portal asks for the code instead of loading them.
+   * Always true for an admin.
+   */
+  readonly emailVerified = signal<boolean>(false);
   /** A "your session expired" notice waiting to be shown by the login modal. */
   readonly sessionNotice = signal<string | null>(null);
   /** Set when the landing page should open the login modal; the landing page resets it. */
@@ -148,7 +154,7 @@ export class AuthState {
         tap({
           next: (me: LoginResponse) => {
             if (version !== this.bootstrapVersion) return;
-            this.setPrincipal(me.role, me.username);
+            this.setPrincipal(me.role, me.username, me.emailVerified);
             this.bootstrapDone.set(true);
             this.bootstrap$ = null;
           },
@@ -201,7 +207,7 @@ export class AuthState {
           overtaken() ? throwError(() => new SessionChangedError()) : of(me),
         ),
         tap((me: LoginResponse) => {
-          this.setPrincipal(me.role, me.username);
+          this.setPrincipal(me.role, me.username, me.emailVerified);
           this.sessionEvents.renewals++;
         }),
         finalize(() => {
@@ -266,21 +272,27 @@ export class AuthState {
   }
 
   /** Records a successful login (or an explicit session restore). */
-  applyRole(role: string, username = ''): void {
+  applyRole(role: string, username = '', emailVerified = true): void {
     // A newer login supersedes any bootstrap still in flight: its (possibly 401) answer
     // describes the session BEFORE this login and must not be applied.
     this.bootstrapVersion++;
     this.bootstrap$ = null;
-    this.setPrincipal(role, username);
+    this.setPrincipal(role, username, emailVerified);
     this.bootstrapDone.set(true);
     this.sessionNotice.set(null);
     this.sessionEvents.notifySessionStarted();
     this.channel?.postMessage({ type: 'signed-in', role, username } satisfies SessionMessage);
   }
 
-  private setPrincipal(role: string, username: string): void {
+  /** The code was accepted (POST /api/v1/auth/verify-email): the customer data may load now. */
+  markEmailVerified(): void {
+    this.emailVerified.set(true);
+  }
+
+  private setPrincipal(role: string, username: string, emailVerified: boolean): void {
     this.role.set(role);
     this.username.set(username);
+    this.emailVerified.set(emailVerified);
     this.isLoggedIn.set(true);
     this.openChannel();
   }
@@ -291,6 +303,7 @@ export class AuthState {
     this.bootstrapVersion++;
     this.role.set('');
     this.username.set('');
+    this.emailVerified.set(false);
     this.isLoggedIn.set(false);
     this.channel?.close();
     this.channel = null;

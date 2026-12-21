@@ -60,12 +60,15 @@ class SecurityAuthorizationIntegrationTest {
                 "Shop Owner",
                 "555-0001",
                 "ROLE_ADMIN"));
-        userRepository.save(new AppUser(
+        AppUser customer = new AppUser(
                 "customer@taskflow.com",
                 passwordEncoder.encode("customer-password"),
                 "Jane Customer",
                 "555-0002",
-                "ROLE_CUSTOMER"));
+                "ROLE_CUSTOMER");
+        // The customer endpoints need a verified address (ADR-025); unverifiedCustomer* tests cover the 403.
+        customer.markEmailVerified(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        userRepository.save(customer);
 
         adminToken = "Bearer " + login("admin@taskflow.com", "admin-password");
         customerToken = "Bearer " + login("customer@taskflow.com", "customer-password");
@@ -262,6 +265,58 @@ class SecurityAuthorizationIntegrationTest {
     void customer_shouldAccessCustomerEndpoints() throws Exception {
         mockMvc.perform(get("/api/v1/customer/appointments").header("Authorization", customerToken))
                 .andExpect(status().isOk());
+    }
+
+    /** Issue #215 / ADR-025: an account that has not proven its address is kept off every customer route. */
+    @Test
+    void unverifiedCustomer_isForbiddenOnEveryCustomerRouteButMayVerify() throws Exception {
+        userRepository.save(new AppUser(
+                "unverified@taskflow.com",
+                passwordEncoder.encode("unverified-password"),
+                "Not Yet",
+                null,
+                "ROLE_CUSTOMER"));
+        String unverified = "Bearer " + login("unverified@taskflow.com", "unverified-password");
+        String someId = "00000000-0000-0000-0000-000000000001";
+
+        mockMvc.perform(get("/api/v1/customer/appointments").header("Authorization", unverified))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(head("/api/v1/customer/appointments").header("Authorization", unverified))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/customer/appointments/" + someId + "/calendar")
+                        .header("Authorization", unverified))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/customer/appointments/" + someId + "/availability")
+                        .header("Authorization", unverified)
+                        .param("date", "2030-05-16"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/customer/appointments/" + someId + "/reschedule")
+                        .header("Authorization", unverified)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingDate\":\"2030-05-16\",\"bookingTime\":\"10:00\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/customer/appointments/" + someId).header("Authorization", unverified))
+                .andExpect(status().isForbidden());
+
+        // Signed in is enough for the verification endpoints: that is how the account gets verified.
+        mockMvc.perform(post("/api/v1/auth/verify-email/resend").header("Authorization", unverified))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(post("/api/v1/auth/verify-email")
+                        .header("Authorization", unverified)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"not-it\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void verificationEndpoints_requireASignedInAccount() throws Exception {
+        // CSRF is satisfied so the assertion isolates authorization, not CSRF.
+        mockMvc.perform(post("/api/v1/auth/verify-email")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"123456\"}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/verify-email/resend").with(csrf())).andExpect(status().isUnauthorized());
     }
 
     // ------------------------------------------------------------------

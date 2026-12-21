@@ -7,7 +7,7 @@ current code stays findable. Section numbers are the ones code comments and spec
 
 | Former section | Issue | Open item |
 | --- | --- | --- |
-| 1.1 | [#215](https://github.com/stefanf81/taskflow-enterprise/issues/215) | Registering a customer's email exposes and cancels their bookings (P0) |
+| 1.1 | [#215](https://github.com/stefanf81/taskflow-enterprise/issues/215) | Registering a customer's email exposes and cancels their bookings (P0). **Resolved** by email verification (ADR-025); open: the guest manage token (remediation 1-2) |
 | 1.3 | [#216](https://github.com/stefanf81/taskflow-enterprise/issues/216) | Redis runs without authentication |
 | 1.4 | [#217](https://github.com/stefanf81/taskflow-enterprise/issues/217) | The db container receives every secret in .env |
 | 1.7 | [#218](https://github.com/stefanf81/taskflow-enterprise/issues/218) | Remaining gaps in JWT revocation |

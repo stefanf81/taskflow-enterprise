@@ -9,6 +9,7 @@ import {
   loginSchema,
   registerResponseSchema,
   registerSchema,
+  verifyEmailSchema,
 } from '@taskflow/schemas';
 
 /** Customer account and session endpoints (`/api/v1/auth`). */
@@ -67,6 +68,21 @@ export class AuthApi {
         context: new HttpContext().set(PUBLIC_REQUEST, true),
       })
       .pipe(map((raw) => parseResponse(loginResponseSchema, raw, 'GET /api/v1/auth/me')));
+  }
+
+  /**
+   * Proves the signed-in account's address with the 6-digit code from the registration e-mail
+   * (issue #215). Until then the customer appointment endpoints answer 403.
+   */
+  verifyEmail(code: string): Observable<void> {
+    return defer(() =>
+      this.http.post<void>(`${this.base}/verify-email`, parseRequest(verifyEmailSchema, { code })),
+    );
+  }
+
+  /** E-mails a new code to the signed-in account (at most once a minute; 429 otherwise). */
+  resendVerificationCode(): Observable<void> {
+    return this.http.post<void>(`${this.base}/verify-email/resend`, null);
   }
 
   // Fetches the CSRF token from the server, which causes Spring Security's

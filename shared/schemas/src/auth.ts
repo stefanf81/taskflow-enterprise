@@ -1,4 +1,5 @@
 import {
+  boolean,
   email,
   enum as zEnum,
   int,
@@ -80,10 +81,15 @@ export const registerSchema = object({
 
 export type RegisterRequest = zInfer<typeof registerSchema>;
 
-/** POST /api/v1/auth/login and GET /api/v1/auth/me response. */
+/**
+ * POST /api/v1/auth/login and GET /api/v1/auth/me response. `emailVerified`: the customer
+ * appointment endpoints answer 403 until the account enters the code e-mailed at registration
+ * (always true for an admin).
+ */
 export const loginResponseSchema = object({
   username: string().check(minLength(1)),
   role: roleSchema,
+  emailVerified: boolean(),
 });
 
 /** POST /api/v1/auth/mobile/login response (native bearer login). */
@@ -94,7 +100,18 @@ export const mobileLoginResponseSchema = object({
   username: string().check(minLength(1)),
   role: roleSchema,
   refreshToken: optional(string().check(regex(/^[A-Za-z0-9_-]{43}$/))),
+  emailVerified: boolean(),
 });
+
+/** POST /api/v1/auth/verify-email request: the 6 digits from the e-mail. */
+export const verifyEmailSchema = object({
+  code: string().check(
+    trim(),
+    regex(/^\d{6}$/, "Enter the 6-digit code from the email"),
+  ),
+});
+
+export type VerifyEmailRequest = zInfer<typeof verifyEmailSchema>;
 
 /** POST /api/v1/auth/register response. */
 export const registerResponseSchema = object({

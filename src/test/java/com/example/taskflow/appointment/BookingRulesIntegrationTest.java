@@ -256,8 +256,10 @@ class BookingRulesIntegrationTest {
     }
 
     private List<NotificationOutbox> outboxFor(String email) {
+        // Booking mail only: a registered customer's verification code (ADR-025) is not counted.
         return outboxRepository.findAll().stream()
                 .filter(o -> email.equalsIgnoreCase(o.getRecipient()))
+                .filter(o -> !com.example.taskflow.testsupport.VerificationCodes.isVerificationCode(o))
                 .toList();
     }
 
@@ -558,6 +560,15 @@ class BookingRulesIntegrationTest {
                         .getResponse()
                         .getCookie("access_token")
                         .getValue();
+        // ADR-025: the address is proven with the e-mailed code before the customer endpoints answer.
+        mockMvc.perform(post("/api/v1/auth/verify-email")
+                        .header("Authorization", customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code",
+                                com.example.taskflow.testsupport.VerificationCodes.latestFor(
+                                        outboxRepository, "cust@example.com")))))
+                .andExpect(status().isNoContent());
         JsonNode mine = book("cust@example.com", TUE, "13:00");
         mockMvc.perform(delete("/api/v1/customer/appointments/"
                                 + mine.get("publicId").asText())

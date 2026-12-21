@@ -70,7 +70,7 @@ describe('AuthModalComponent', () => {
     const req = httpMock.expectOne('/api/v1/auth/login');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({ username: 'admin', password: 'admin-password' });
-    req.flush({ role: 'ROLE_ADMIN', username: 'admin' });
+    req.flush({ role: 'ROLE_ADMIN', username: 'admin', emailVerified: true });
 
     expect(authState.role()).toBe('ROLE_ADMIN');
     expect(authState.isLoggedIn()).toBe(true);
@@ -125,7 +125,7 @@ describe('AuthModalComponent', () => {
 
     const req = httpMock.expectOne('/api/v1/auth/login');
     expect(req.request.body).toEqual({ username: 'admin', password: '  pass word1  ' });
-    req.flush({ role: 'ROLE_ADMIN', username: 'admin' });
+    req.flush({ role: 'ROLE_ADMIN', username: 'admin', emailVerified: true });
   });
 
   it('refuses a blank (whitespace-only) password without a request', () => {
@@ -346,7 +346,7 @@ describe('AuthModalComponent', () => {
     component.onLogin();
     httpMock
       .expectOne('/api/v1/auth/login')
-      .flush({ role: 'ROLE_CUSTOMER', username: 'jane@example.com' });
+      .flush({ role: 'ROLE_CUSTOMER', username: 'jane@example.com', emailVerified: true });
 
     expect(authState.username()).toBe('jane@example.com');
   });

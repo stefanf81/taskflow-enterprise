@@ -99,8 +99,11 @@ class AppointmentSelfServiceIntegrationTest {
 
         userRepository.save(new AppUser(
                 "admin@taskflow.com", passwordEncoder.encode("admin-password"), "Admin", "555-0001", "ROLE_ADMIN"));
-        userRepository.save(new AppUser(
-                "jane@taskflow.com", passwordEncoder.encode("Pass1234"), "Jane Doe", "555-0002", "ROLE_CUSTOMER"));
+        AppUser jane = new AppUser(
+                "jane@taskflow.com", passwordEncoder.encode("Pass1234"), "Jane Doe", "555-0002", "ROLE_CUSTOMER");
+        // The customer endpoints need a verified address (ADR-025).
+        jane.markEmailVerified(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        userRepository.save(jane);
 
         adminToken = "Bearer " + login("admin@taskflow.com", "admin-password");
         customerToken = "Bearer " + login("jane@taskflow.com", "Pass1234");

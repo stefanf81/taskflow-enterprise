@@ -355,7 +355,7 @@ describe('AdminEventsService', () => {
         sessionChecks()[0]?.flush(null, { status: 401, statusText: 'Unauthorized' });
         httpTesting
           .expectOne('/api/v1/auth/refresh')
-          .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+          .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
         sessionChecks()[0]?.flush(null);
 
         expect(authState.isLoggedIn()).toBe(true);

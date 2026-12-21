@@ -41,7 +41,7 @@ describe('AuthState (mocked AuthApi)', () => {
     authState.bootstrap().subscribe();
     authState.clear();
 
-    me$.next({ username: 'admin', role: 'ROLE_ADMIN' });
+    me$.next({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
 
     expect(authState.isLoggedIn()).toBe(false);
     expect(authState.role()).toBe('');
@@ -63,7 +63,7 @@ describe('AuthState (mocked AuthApi)', () => {
     authState.bootstrap().subscribe();
     authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
 
-    me$.next({ username: 'admin', role: 'ROLE_ADMIN' });
+    me$.next({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
 
     expect(authState.role()).toBe('ROLE_CUSTOMER');
   });
@@ -191,7 +191,9 @@ describe('AuthState (HTTP + interceptor)', () => {
 
         // The next guarded navigation asks again, and the session is restored.
         authState.bootstrap().subscribe();
-        httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        httpTesting
+          .expectOne('/api/v1/auth/me')
+          .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
         expect(authState.role()).toBe('ROLE_ADMIN');
         expect(authState.isBootstrapDone()).toBe(true);
       },
@@ -210,7 +212,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       authState.bootstrap().subscribe();
       httpTesting
         .expectOne('/api/v1/auth/me')
-        .flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER' });
+        .flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER', emailVerified: true });
 
       expect(authState.role()).toBe('ROLE_CUSTOMER');
       expect(authState.username()).toBe('jane@example.com');
@@ -416,7 +418,7 @@ describe('AuthState (HTTP + interceptor)', () => {
         .flush(null, { status: 401, statusText: 'Unauthorized' });
       const renew = httpTesting.expectOne('/api/v1/auth/refresh');
       expect(renew.request.method).toBe('POST');
-      renew.flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER' });
+      renew.flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER', emailVerified: true });
 
       expect(results).toEqual(['ROLE_CUSTOMER']);
       expect(authState.isLoggedIn()).toBe(true);
@@ -448,7 +450,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/appointments').flush({ content: [] });
 
       expect(bodies).toEqual([{ content: [] }]);
@@ -467,7 +469,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/notifications').flush(null, { status: 401, statusText: 'x' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/appointments').flush([]);
       httpTesting.expectOne('/api/v1/notifications').flush([]);
 
@@ -485,7 +487,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/appointments').flush([]);
 
       // Sent with the old cookie, answered once the renewal is over.
@@ -501,7 +503,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/barbers/admin').flush(null, { status: 401, statusText: 'x' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/barbers/admin').flush([]);
     });
 
@@ -515,7 +517,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/auth/csrf').flush({ token: 't' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/appointments').flush([]);
 
       expect(unauthorizedCalls).toBe(0);
@@ -576,7 +578,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       const done = authState.logoutAndWait();
       httpTesting.expectOne('/api/v1/auth/logout').flush(null);
       await done;
-      renew.flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      renew.flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
 
       httpTesting.expectNone('/api/v1/appointments');
       expect(results).toEqual(['error 401']);
@@ -611,7 +613,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       const renew = httpTesting.expectOne('/api/v1/auth/refresh');
 
       authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
-      renew.flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      renew.flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
 
       httpTesting.expectNone('/api/v1/appointments');
       expect(authState.role()).toBe('ROLE_CUSTOMER');
@@ -628,7 +630,7 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
       httpTesting
         .expectOne('/api/v1/auth/refresh')
-        .flush({ username: 'admin', role: 'ROLE_ADMIN' });
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
 
       expect(unauthorizedCalls).toBe(1);
@@ -682,7 +684,9 @@ describe('AuthState (HTTP + interceptor)', () => {
       expect(sessionEndedCalls).toBe(1);
       expect(authState.isLoggedIn()).toBe(false);
       expect(navigate).toHaveBeenCalledWith('/');
-      httpTesting.expectOne('/api/v1/auth/me').flush({ username: 'admin', role: 'ROLE_ADMIN' });
+      httpTesting
+        .expectOne('/api/v1/auth/me')
+        .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
       expect(authState.role()).toBe('ROLE_ADMIN');
       expect(authState.username()).toBe('admin');
     });

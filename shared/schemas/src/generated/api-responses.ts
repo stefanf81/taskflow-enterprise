@@ -105,12 +105,14 @@ export const calendarExportResponseContract = object({
 });
 
 export const loginResponseContract = object({
+  emailVerified: boolean(),
   role: string(),
   username: string(),
 });
 
 export const mobileLoginResponseContract = object({
   accessToken: string(),
+  emailVerified: boolean(),
   expiresIn: number(),
   refreshToken: optional(string()),
   role: string(),

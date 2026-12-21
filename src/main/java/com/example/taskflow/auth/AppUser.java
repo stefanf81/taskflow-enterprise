@@ -3,6 +3,7 @@ package com.example.taskflow.auth;
 import com.example.taskflow.core.EntityTimestampListener;
 import com.example.taskflow.core.Timestamped;
 import jakarta.persistence.*;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -35,6 +36,24 @@ public class AppUser implements Timestamped {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    /** When the address was proven with an e-mailed code; {@code null} = not yet (V47, ADR-025). */
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    /** SHA-256 hex of the current 6-digit code, never the code itself; {@code null} once verified. */
+    @Column(name = "verification_code_hash", length = 64)
+    private String verificationCodeHash;
+
+    @Column(name = "verification_code_expires_at")
+    private Instant verificationCodeExpiresAt;
+
+    /** Wrong guesses against the current code. */
+    @Column(name = "verification_attempts", nullable = false)
+    private int verificationAttempts;
+
+    @Column(name = "verification_code_sent_at")
+    private Instant verificationCodeSentAt;
 
     @Override
     public void markCreated(LocalDateTime now) {
@@ -69,5 +88,49 @@ public class AppUser implements Timestamped {
 
     public int getTokenVersion() {
         return tokenVersion;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
+    }
+
+    public Instant getEmailVerifiedAt() {
+        return emailVerifiedAt;
+    }
+
+    /** Marks the address proven and forgets the code. */
+    public void markEmailVerified(Instant now) {
+        emailVerifiedAt = now;
+        verificationCodeHash = null;
+        verificationCodeExpiresAt = null;
+        verificationAttempts = 0;
+    }
+
+    /** Replaces the current code (a new code gets a fresh set of attempts). */
+    void issueVerificationCode(String codeHash, Instant expiresAt, Instant sentAt) {
+        verificationCodeHash = codeHash;
+        verificationCodeExpiresAt = expiresAt;
+        verificationCodeSentAt = sentAt;
+        verificationAttempts = 0;
+    }
+
+    void recordWrongVerificationCode() {
+        verificationAttempts++;
+    }
+
+    String getVerificationCodeHash() {
+        return verificationCodeHash;
+    }
+
+    Instant getVerificationCodeExpiresAt() {
+        return verificationCodeExpiresAt;
+    }
+
+    int getVerificationAttempts() {
+        return verificationAttempts;
+    }
+
+    Instant getVerificationCodeSentAt() {
+        return verificationCodeSentAt;
     }
 }
