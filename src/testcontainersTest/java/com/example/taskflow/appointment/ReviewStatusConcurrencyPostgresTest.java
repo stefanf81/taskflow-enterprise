@@ -8,7 +8,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @Tag("testcontainers")
-class ReviewStatusConcurrencyPostgresTest extends ReviewStatusConcurrencyIntegrationTest {
+class ReviewStatusConcurrencyPostgresTest extends AbstractReviewStatusConcurrencyTest {
     @DynamicPropertySource
     static void postgres(DynamicPropertyRegistry registry) throws SQLException {
         String base = PostgresTestServer.jdbcUrl();

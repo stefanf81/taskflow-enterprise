@@ -154,6 +154,19 @@ jar {
 repositories {
 	mavenCentral()
 }
+// Helpers the test suites share: Testcontainers PostgreSQL, Redis connections, TestSecurityConfig,
+// the package-private *TestAccess accessors and the abstract bases the H2/PostgreSQL test pairs
+// extend. A plain source set (not java-test-fixtures, which hands its classes over as a jar):
+// build/classes/java/sharedTest matches ArchUnit's DoNotIncludeTests pattern
+// (`build/classes/.../*Test/`), so ArchitectureTest, ModularityTest and the @ApplicationModuleTest
+// classes keep treating it as test code. Android projects use the same `sharedTest` name.
+sourceSets {
+	sharedTest {
+		compileClasspath += sourceSets.main.output
+		runtimeClasspath += sourceSets.main.output
+	}
+}
+configurations.sharedTestImplementation.extendsFrom(configurations.implementation)
 dependencies {
 	implementation platform(libs.spring.boot.dependencies)
 	annotationProcessor platform(libs.spring.boot.dependencies)
@@ -271,6 +284,12 @@ dependencies {
 	// @ApplicationModuleTest for isolated module bootstrapping.
 	testImplementation libs.spring.modulith.test
 	testRuntimeOnly libs.junit.platform.launcher
+	// Code several test suites share (src/sharedTest, see testing.suites below). It compiles against
+	// the app and its dependencies like the tests do, and every suite sees it through testImplementation.
+	sharedTestImplementation libs.spring.boot.starter.test
+	sharedTestImplementation libs.jackson2.databind
+	sharedTestImplementation libs.testcontainers.postgresql
+	testImplementation sourceSets.sharedTest.output
 	// Static analysis
 	spotbugsPlugins libs.findsecbugs.plugin
 	spotbugsSlf4j libs.slf4j.simple
@@ -299,11 +318,9 @@ tasks.withType(Test).configureEach {
 }
 tasks.named("test") {
 	inputs.property("postgresImage", composePostgresImage)
-	useJUnitPlatform {
-		// container-config guards run in containerConfigTest below, so their
-		// file inputs never invalidate this (Spring-context) suite's cache.
-		excludeTags 'benchmark', 'testcontainers', 'container-config'
-	}
+	// The container-config guards, Testcontainers tests and benchmarks are suites of their own
+	// (testing.suites below), so their file inputs never invalidate this suite's cache.
+	useJUnitPlatform()
 	// Each fork boots its own Spring contexts from a cold JVM (~36s for the
 	// first one on a 4-vCPU CI runner), so fewer forks with C1-only JIT beat
 	// more forks: measured unit suite 92s (3 forks) -> 64s (2 forks + C1).
@@ -380,97 +397,115 @@ tasks.register("checkBomOverrides") {
 }
 tasks.named("check") { dependsOn("checkBomOverrides") }
 
-// File-reading guards on the container configuration (tagged container-config):
-// the Dockerfile's targets, compose, nginx and the image workflows. Kept out of
-// `test` so a Dockerfile-, compose-, nginx-, workflow- or BENCHMARKS.md-only
-// edit re-runs these millisecond checks without re-running the Spring suite.
-// The guards read these files directly, so they are declared as inputs; with
-// --build-cache (CI pull requests) an edit to any of them must not be served
-// FROM-CACHE. Dockerfile.x64 is listed because its absence is asserted.
-tasks.register("containerConfigTest", Test) {
-	group = "verification"
-	dependsOn("checkBomOverrides")
-	description = "Runs the container-config guards (Dockerfile, compose, nginx, image workflows)."
-	useJUnitPlatform {
-		includeTags 'container-config'
-	}
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	// Coverage comes from `test` only; this task's execution data fed no report.
-	jacoco {
-		enabled = false
-	}
-	inputs.files("Dockerfile", "Dockerfile.x64", "docker-compose.yml", "frontend/nginx.conf",
-			"frontend/nginx-main.conf", "frontend/nginx-upstream-server.conf",
-			"frontend/nginx-upstream-server-ci.conf", ".github/workflows/ci.yml", ".github/workflows/pushdockerimage.yml", "docs/BENCHMARKS.md",
-			"scripts/benchmark-cds-startup.sh", "scripts/benchmark-glibc-tuning.sh",
-			// Read by the Redis-password and media-cache guards; undeclared, a change to either left
-			// the task UP-TO-DATE.
-			".env.example", "frontend/src/styles.css")
-			.withPropertyName("containerConfigFiles")
-			.withPathSensitivity(PathSensitivity.RELATIVE)
-	testLogging {
-		showExceptions = true
-		showCauses = true
-		showStackTraces = true
-		events "passed", "skipped", "failed"
+// Test suites (Gradle's JVM Test Suite plugin). Each suite has its own source set and task:
+//   src/test                 unit + Spring-context tests on PostgreSQL (`test`, part of `check`)
+//   src/containerConfigTest  file-reading guards on the container configuration (`check`)
+//   src/testcontainersTest   PostgreSQL/Redis parity tests on Testcontainers (explicit, needs Docker)
+//   src/benchmarkTest        benchmarks (explicit, `benchmark` group)
+//   src/sharedTest           helpers the suites share (a plain source set, see sourceSets above)
+// The folder decides where a test runs; the @Tag annotations stay as labels only.
+testing {
+	suites {
+		// File-reading guards on the container configuration: the Dockerfile's targets, compose,
+		// nginx and the image workflows. Its own suite so a Dockerfile-, compose-, nginx-, workflow-
+		// or BENCHMARKS.md-only edit re-runs these millisecond checks without re-running the Spring
+		// suite. They read files only, so the suite compiles against JUnit alone, not the app.
+		containerConfigTest(JvmTestSuite) {
+			dependencies {
+				implementation platform(libs.spring.boot.dependencies)
+			}
+			targets.configureEach {
+				testTask.configure {
+					description = "Runs the container-config guards (Dockerfile, compose, nginx, image workflows)."
+					dependsOn("checkBomOverrides")
+					// Coverage comes from `test` only; this task's execution data fed no report.
+					jacoco {
+						enabled = false
+					}
+					// The guards read these files directly, so they are declared as inputs; with
+					// --build-cache (CI pull requests) an edit to any of them must not be served
+					// FROM-CACHE. Dockerfile.x64 is listed because its absence is asserted.
+					inputs.files("Dockerfile", "Dockerfile.x64", "docker-compose.yml", "frontend/nginx.conf",
+							"frontend/nginx-main.conf", "frontend/nginx-upstream-server.conf",
+							"frontend/nginx-upstream-server-ci.conf", ".github/workflows/ci.yml", ".github/workflows/pushdockerimage.yml", "docs/BENCHMARKS.md",
+							"scripts/benchmark-cds-startup.sh", "scripts/benchmark-glibc-tuning.sh",
+							// Read by the Redis-password and media-cache guards; undeclared, a change to either left
+							// the task UP-TO-DATE.
+							".env.example", "frontend/src/styles.css")
+							.withPropertyName("containerConfigFiles")
+							.withPathSensitivity(PathSensitivity.RELATIVE)
+					testLogging {
+						showExceptions = true
+						showCauses = true
+						showStackTraces = true
+						events "passed", "skipped", "failed"
+					}
+				}
+			}
+		}
+
+		// PostgreSQL parity suite. The default test task intentionally stays Docker-
+		// independent, while this explicit task runs the Testcontainers tests against the
+		// production database engine and migration dialect.
+		testcontainersTest(JvmTestSuite) {
+			targets.configureEach {
+				testTask.configure {
+					description = "Runs PostgreSQL Testcontainers integration tests."
+					shouldRunAfter(tasks.named("test"))
+					maxParallelForks = 1
+					inputs.property("postgresImage", composePostgresImage)
+					inputs.file("scripts/prepare-booking-time-migration.sh")
+							.withPathSensitivity(PathSensitivity.RELATIVE)
+					// jacocoTestReport/-Verification read `test` only, so the agent here only
+					// slowed every Spring context start (see the `test` task).
+					jacoco {
+						enabled = false
+					}
+					environment "SPRING_SECURITY_PASSWORD", "admin-password"
+					systemProperty "spring.cache.type", "simple"
+					systemProperty "app.schedulers.enabled", "false"
+					testLogging {
+						showExceptions = true
+						showCauses = true
+						showStackTraces = true
+						events "passed", "skipped", "failed"
+					}
+				}
+			}
+		}
+
+		benchmarkTest(JvmTestSuite) {
+			targets.configureEach {
+				testTask.configure {
+					group = "benchmark"
+					description = "Runs the benchmarks (src/benchmarkTest)."
+					maxParallelForks = 1
+					// No coverage for benchmarks: the agent would distort their timings.
+					jacoco {
+						enabled = false
+					}
+					environment "SPRING_SECURITY_PASSWORD", "admin-password"
+					systemProperty "spring.cache.type", "simple"
+					systemProperty "app.schedulers.enabled", "false"
+					testLogging {
+						showStandardStreams = true
+						showExceptions = true
+						showCauses = true
+						showStackTraces = true
+						events "passed", "skipped", "failed"
+					}
+				}
+			}
+		}
 	}
 }
-
-// PostgreSQL parity suite. The default test task intentionally stays Docker-
-// independent, while this explicit task runs the tagged Testcontainers tests
-// against the production database engine and migration dialect.
-tasks.register("testcontainersTest", Test) {
-	group = "verification"
-	description = "Runs PostgreSQL Testcontainers integration tests."
-	useJUnitPlatform {
-		includeTags 'testcontainers'
-	}
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	maxParallelForks = 1
-	inputs.property("postgresImage", composePostgresImage)
-	inputs.file("scripts/prepare-booking-time-migration.sh")
-			.withPathSensitivity(PathSensitivity.RELATIVE)
-	// jacocoTestReport/-Verification read `test` only, so the agent here only
-	// slowed every Spring context start (see the `test` task).
-	jacoco {
-		enabled = false
-	}
-	environment "SPRING_SECURITY_PASSWORD", "admin-password"
-	systemProperty "spring.cache.type", "simple"
-	systemProperty "app.schedulers.enabled", "false"
-	testLogging {
-		showExceptions = true
-		showCauses = true
-		showStackTraces = true
-		events "passed", "skipped", "failed"
-	}
-}
-
-tasks.register("benchmarkTest", Test) {
-	group = "benchmark"
-	description = "Runs benchmark tests (tagged @Tag('benchmark'))."
-	useJUnitPlatform {
-		includeTags 'benchmark'
-	}
-	testClassesDirs = sourceSets.test.output.classesDirs
-	classpath = sourceSets.test.runtimeClasspath
-	maxParallelForks = 1
-	// No coverage for benchmarks: the agent would distort their timings.
-	jacoco {
-		enabled = false
-	}
-	environment "SPRING_SECURITY_PASSWORD", "admin-password"
-	systemProperty "spring.cache.type", "simple"
-	systemProperty "app.schedulers.enabled", "false"
-	testLogging {
-		showStandardStreams = true
-		showExceptions = true
-		showCauses = true
-		showStackTraces = true
-		events "passed", "skipped", "failed"
-	}
+// The Spring suites see the app the way `test` does (main's classes and resources as directories,
+// not a jar) and use the same libraries, src/sharedTest included; the container guards need JUnit
+// only.
+["testcontainersTest", "benchmarkTest"].each { suite ->
+	configurations.named("${suite}Implementation") { extendsFrom(configurations.testImplementation) }
+	configurations.named("${suite}RuntimeOnly") { extendsFrom(configurations.testRuntimeOnly) }
+	dependencies.add("${suite}Implementation", sourceSets.main.output)
 }
 
 jacoco {

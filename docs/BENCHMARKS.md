@@ -1055,7 +1055,7 @@ proxy_set_header Connection "";
 | `rejectedExecutionHandler` | `AbortPolicy` (throws) | **`CallerRunsPolicy`** | Burst applies backpressure to caller instead of silent drop |
 | `waitForTasksToCompleteOnShutdown` | false | **true (30s)** | Drains in-flight notifications on SIGTERM |
 
-**Benchmark:** `src/test/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` — synthetic burst simulating `NotificationOutboxWriter` DB writes (50 ms `Thread.sleep` + 1 KB payload), 500 tasks / 50 caller threads, warm-up 50 tasks. OpenJDK 21, `spring.cache.type=simple`, `@Tag("benchmark")`.
+**Benchmark:** `src/benchmarkTest/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` — synthetic burst simulating `NotificationOutboxWriter` DB writes (50 ms `Thread.sleep` + 1 KB payload), 500 tasks / 50 caller threads, warm-up 50 tasks. OpenJDK 21, `spring.cache.type=simple`, `@Tag("benchmark")`.
 
 | Metric | Value | Notes |
 | :--- | ---: | :--- |
@@ -1086,7 +1086,7 @@ proxy_set_header Connection "";
 
 **Implementation:** `src/main/java/com/example/taskflow/appointment/BarberServiceImpl.java:41` `@Cacheable(value="publicBarbers", sync=true)` / `:48` `@Cacheable(value="barbers", sync=true)` and `src/main/java/com/example/taskflow/catalog/CatalogServiceImpl.java:25` `@Cacheable(value="services", sync=true)`, all with `@CacheEvict(allEntries=true)` on `create/update/delete`. `src/main/java/com/example/taskflow/core/CacheConfig.java:135` `RedisCacheConfiguration` `TTL 10m` (`entryTtl(Duration.ofMinutes(10))`) for each of `barbers`, `publicBarbers`, `services` (and `busySlots 2m`). `sync=true` enables per-key `synchronized` hill-climbing — one thread loads on miss, others block instead of stampeding the DB. Production `spring.cache.type=redis` (shared across replicas, `GenericJackson2JsonRedisSerializer` with explicit allow-list); dev `simple` (ConcurrentHashMap) exercises the same proxy paths.
 
-**Benchmark:** `src/test/java/com/example/taskflow/benchmark/ReferenceDataCacheBenchmarkTest.java` — 200 barbers × 200 services seeded, H2 in-memory, `WARMUP 2_000` / `MEASUREMENT 10_000`. Comparison runs `findAllProjectedBy()` (no cache) vs `barberService.getAllBarbers()` / `catalogService.getAllServices()` (cached, primed).
+**Benchmark:** `src/benchmarkTest/java/com/example/taskflow/benchmark/ReferenceDataCacheBenchmarkTest.java` — 200 barbers × 200 services seeded, H2 in-memory, `WARMUP 2_000` / `MEASUREMENT 10_000`. Comparison runs `findAllProjectedBy()` (no cache) vs `barberService.getAllBarbers()` / `catalogService.getAllServices()` (cached, primed).
 
 | Strategy | Avg | vs No Cache | Ops/sec | Rows |
 | :--- | ---: | ---: | ---: | ---: |
@@ -1132,7 +1132,7 @@ return c
 
 `KEYS[1]=rate_limit:{ip}:{auth|api}` `ARGV[1]=60000` (1-minute fixed window). `DefaultRedisScript<Long>` executed via `StringRedisTemplate.execute()`. Filter runs at `Ordered.HIGHEST_PRECEDENCE + 20` (before Spring Security JWT/BCrypt), skips `/actuator/health/**` probes.
 
-**Benchmark:** `src/test/java/com/example/taskflow/benchmark/RateLimiterBenchmarkTest.java` — Redis `8.10.2-alpine` at `localhost:6379`, `WARMUP 2_000` / `MEASUREMENT 10_000`, distinct keys per op (each `INCR` starts at 1 → `PEXPIRE`).
+**Benchmark:** `src/benchmarkTest/java/com/example/taskflow/benchmark/RateLimiterBenchmarkTest.java` — Redis `8.10.2-alpine` at `localhost:6379`, `WARMUP 2_000` / `MEASUREMENT 10_000`, distinct keys per op (each `INCR` starts at 1 → `PEXPIRE`).
 
 | Strategy | Avg | Throughput | RTT | Correctness |
 | :--- | ---: | ---: | :--- | :--- |
@@ -1171,7 +1171,7 @@ Delta **353 µs saved (1.6× faster)** — primarily one fewer network round-tri
 
 `AppointmentServiceImpl.java:230` catches `DataIntegrityViolationException` `23505` (unique_violation) and maps it to `IllegalArgumentException("Slot already booked... just booked")` — the partial index is the second, database-enforced guard after the application `busySlots` check.
 
-**Benchmark:** `src/test/java/com/example/taskflow/benchmark/SlotContentionBenchmarkTest.java` — H2, 1 barber + 7 daily schedules + 1 service, `DATE 2026-06-15`, `SLOT 10:00`. `@Tag("benchmark")`.
+**Benchmark:** `src/benchmarkTest/java/com/example/taskflow/benchmark/SlotContentionBenchmarkTest.java` — H2, 1 barber + 7 daily schedules + 1 service, `DATE 2026-06-15`, `SLOT 10:00`. `@Tag("benchmark")`.
 
 | Scenario | Result | Latency / Throughput |
 | :--- | :--- | ---: |

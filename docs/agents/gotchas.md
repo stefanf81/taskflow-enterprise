@@ -16,7 +16,7 @@ _Detail moved out of [`AGENTS.md`](../../AGENTS.md); the text is unchanged._
 
 - `./gradlew test` runs on PostgreSQL (BENCHMARKS.md §85): it needs Docker, or
   `TASKFLOW_TEST_POSTGRES_URL` pointing at a server where the user may create
-  databases. `./gradlew testcontainersTest` runs the tagged PostgreSQL suite.
+  databases. `./gradlew testcontainersTest` runs the PostgreSQL/Redis parity suite (`src/testcontainersTest`).
   A test that must run on H2 pins `spring.datasource.url` in
   `@SpringBootTest(properties = …)`.
 - **"Deprecated Gradle features … incompatible with Gradle 10"**: the build prints none since the
@@ -27,8 +27,9 @@ _Detail moved out of [`AGENTS.md`](../../AGENTS.md); the text is unchanged._
 - Full `./verify.sh` also requires `psql` on `PATH` for the migration-preparation script tests. Homebrew's `libpq` is keg-only: use `PATH="$(brew --prefix libpq)/bin:$PATH" ./verify.sh` after installing it.
 - On macOS Rancher Desktop (`unix://…/.rd/docker.sock`), `verify.sh` sets `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` for Ryuk unless already explicitly set. Direct Gradle invocations need that environment override too; do not disable Ryuk or change the host Docker endpoint to fix the VM mount.
 - Refresh `api/openapi.json` only with `npm run api:spec:update` against a running backend (`./gradlew bootRun`). A document dumped from a test context (MockMvc) lists `servers` as `http://localhost` instead of `http://localhost:8080`, and CI's OpenAPI Contract job compares the live document exactly; `verify.sh` does not catch it.
+- **Test suites are folders, not tags** (Gradle JVM test suites in `build.gradle`): `src/test` (`test`), `src/containerConfigTest`, `src/testcontainersTest` and `src/benchmarkTest` each have their own task; a test runs in the suite whose folder it is in, and the `@Tag` annotations are labels only. Code two suites share (Testcontainers PostgreSQL, Redis connections, `TestSecurityConfig`, the `*TestAccess` accessors, the abstract bases the H2/PostgreSQL pairs extend) lives in `src/sharedTest`, a plain source set rather than `java-test-fixtures`: its classes stay a `build/classes/java/sharedTest` directory, which ArchUnit's `DoNotIncludeTests` (used by `ArchitectureTest`, `ModularityTest` and every `@ApplicationModuleTest`) recognises as test code, while a test-fixtures jar would count as production classes.
 - `./gradlew check` does not run OWASP dependency checking. Run `./gradlew dependencyCheckAnalyze` explicitly when needed (fails on CVSS >= 7).
-- Container-config guards (`@Tag("container-config")`: `ContainerImageBenchmarkTest`, `GlibcTuningBenchmarkTest`, `ContainerConfigGuardTest`) are excluded from `test` and run in `containerConfigTest`, which declares the files they read as inputs. A new guard that reads another file must add it to that task's `inputs.files` (and to CI's `container_config` filter, unless another filter that selects the `backend` job already lists it).
+- Container-config guards (`src/containerConfigTest`, package `container`: `ContainerConfigGuardTest`, `ContainerImageBenchmarkTest`, `GlibcTuningBenchmarkTest`, `ProductionImageSmokeTest`) are a test suite of their own, `containerConfigTest`, which declares the files they read as inputs and compiles against JUnit only. A new guard that reads another file must add it to that suite's `inputs.files` (and to CI's `container_config` filter, unless another filter that selects the `backend` job already lists it).
 - The `.env` file (from `.env.example`) is required by docker-compose and is git-ignored — copy `.env.example` to `.env` and adjust as needed. Change default passwords before production use.
 - Frontend `dist/` and `node_modules/` are gitignored. Do not commit build artifacts.
 - E2E tests (`npm run e2e`) start their own dev server — don't run `npm start` separately when running e2e.

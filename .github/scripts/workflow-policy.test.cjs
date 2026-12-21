@@ -621,7 +621,7 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
   // Every file containerConfigTest declares as an input runs the `backend` job, which runs that
   // task: an edit to it would otherwise leave the guards unchecked until the nightly.
   const gradle = fs.readFileSync(path.resolve(root, '..', 'build.gradle'), 'utf8');
-  const task = gradle.slice(gradle.indexOf('tasks.register("containerConfigTest"'));
+  const task = gradle.slice(gradle.indexOf('containerConfigTest(JvmTestSuite)'));
   const inputs = task.slice(task.indexOf('inputs.files('), task.indexOf('.withPropertyName("containerConfigFiles")'));
   const declared = [...inputs.matchAll(/"([^"]+)"/g)].map(([, file]) => file);
   assert.ok(declared.includes('docs/BENCHMARKS.md'), `containerConfigTest inputs not found: ${declared}`);

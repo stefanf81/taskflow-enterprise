@@ -48,7 +48,7 @@ Conditional on `app.rate-limit.enabled` (`@ConditionalOnProperty`, disabled by d
 
 ## Verification
 
-Benchmark: `src/test/java/com/example/taskflow/benchmark/RateLimiterBenchmarkTest.java` (Redis `8.10.2-alpine` at `localhost:6379`, H2 profile, `@Tag("benchmark")`) compares two-step vs Lua path and asserts TTL and burst atomicity, including `RateLimiterConfig.java`'s `EVAL` Lua shape and `HIGHEST_PRECEDENCE+20` ordering.
+Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/RateLimiterBenchmarkTest.java` (Redis `8.10.2-alpine` at `localhost:6379`, H2 profile, `@Tag("benchmark")`) compares two-step vs Lua path and asserts TTL and burst atomicity, including `RateLimiterConfig.java`'s `EVAL` Lua shape and `HIGHEST_PRECEDENCE+20` ordering.
 
 ## Update (2026-10-17)
 

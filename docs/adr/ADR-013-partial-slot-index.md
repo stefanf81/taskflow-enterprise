@@ -65,7 +65,7 @@ Introduce a **partial unique index** that enforces uniqueness only for active st
 
 ## Verification
 
-Benchmark: `src/test/java/com/example/taskflow/benchmark/SlotContentionBenchmarkTest.java` (`@Tag("benchmark")`) covers sequential double-booking, `busySlots` after `PENDING`/`DENIED`, re-book after `DENIED`, 50-way contention, and verifies at runtime (via `EXPLAIN` and `INFORMATION_SCHEMA.INDEX_COLUMNS` queries against H2) that `idx_appointment_slot_active` exists and the old `idx_appointment_slot` does not.
+Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/SlotContentionBenchmarkTest.java` (`@Tag("benchmark")`) covers sequential double-booking, `busySlots` after `PENDING`/`DENIED`, re-book after `DENIED`, 50-way contention, and verifies at runtime (via `EXPLAIN` and `INFORMATION_SCHEMA.INDEX_COLUMNS` queries against H2) that `idx_appointment_slot_active` exists and the old `idx_appointment_slot` does not.
 
 ## Alternatives Considered
 - **Row-level `SELECT … FOR UPDATE` on barber+date:** Serializes correctly but holds locks longer and hurts throughput (Hikari 25-pool contention). Rejected in favor of the declarative partial index.

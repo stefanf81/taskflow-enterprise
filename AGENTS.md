@@ -31,7 +31,8 @@ Surprises are collected in [gotchas](docs/agents/gotchas.md).
 # Backend (root)
 ./gradlew build                 # compile + test
 ./gradlew test                  # unit + PostgreSQL integration tests (Docker or TASKFLOW_TEST_POSTGRES_URL)
-./gradlew testcontainersTest    # tagged PostgreSQL tests (needs Docker)
+./gradlew testcontainersTest    # src/testcontainersTest: PostgreSQL/Redis parity (needs Docker)
+./gradlew benchmarkTest         # src/benchmarkTest: benchmarks (explicit)
 ./gradlew containerConfigTest   # Dockerfile/compose/nginx/workflow guards (part of check)
 ./gradlew check                 # tests, coverage, container guards, SpotBugs, Spotless (not OWASP)
 ./gradlew spotlessApply         # format Java; CI runs spotlessCheck

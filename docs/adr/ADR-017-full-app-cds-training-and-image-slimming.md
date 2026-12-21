@@ -52,7 +52,7 @@ Additionally, the upstream `eclipse-temurin:21-jre-resolute` base image bundled 
 ## Verification
 
 - Benchmark: `BENCHMARKS.md §56` and `scripts/benchmark-cds-startup.sh`.
-- Automated tests: `src/test/java/com/example/taskflow/benchmark/ContainerImageBenchmarkTest.java` verifies CDS archive creation, base image invariants, and absence of vulnerable binaries in the `prod` target; `ContainerConfigGuardTest` verifies the single-Dockerfile layout.
+- Automated tests: `src/containerConfigTest/java/com/example/taskflow/container/ContainerImageBenchmarkTest.java` verifies CDS archive creation, base image invariants, and absence of vulnerable binaries in the `prod` target; `ContainerConfigGuardTest` verifies the single-Dockerfile layout.
 
 ## Update (2026-10-17)
 

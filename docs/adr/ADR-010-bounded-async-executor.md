@@ -45,7 +45,7 @@ awaitTerminationSeconds=30
 
 ## Verification
 
-Benchmark: `src/test/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` (`@Tag("benchmark")`, synthetic burst with 500 tasks, warm-up 50) exercises `AsyncConfig`'s `maxPoolSize=64`, `queueCapacity=100`, and `CallerRunsPolicy` under load.
+Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` (`@Tag("benchmark")`, synthetic burst with 500 tasks, warm-up 50) exercises `AsyncConfig`'s `maxPoolSize=64`, `queueCapacity=100`, and `CallerRunsPolicy` under load.
 
 ## Update (2026-10-17)
 
