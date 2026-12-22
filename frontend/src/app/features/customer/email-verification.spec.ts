@@ -46,8 +46,12 @@ describe('EmailVerification', () => {
     fixture.detectChanges();
   }
 
-  it('names the address the code was sent to', () => {
-    expect(element().textContent).toContain('jane@example.com');
+  it('names the address and says how to get a code, without claiming one was sent', () => {
+    const text = element().querySelector('p')?.textContent?.replace(/\s+/g, ' ');
+    expect(text).toContain('made with jane@example.com, enter the 6-digit code');
+    // An account from before the check was never sent a code (ADR-025).
+    expect(text).toContain('No code yet');
+    expect(text).not.toContain('We sent');
     expect(element().querySelector('#verification-code')?.getAttribute('autocomplete')).toBe(
       'one-time-code',
     );
