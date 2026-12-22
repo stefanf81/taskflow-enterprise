@@ -84,6 +84,16 @@ class ZapSarifTest(unittest.TestCase):
             result['locations'][0]['logicalLocations'][0]['name'] for result in run['results']
         ], urls[-2:])
 
+    def test_path_traversal_on_the_verification_code_is_scoped_to_that_endpoint(self):
+        rules = Path(__file__).resolve().parents[1] / '.zap' / 'api-rules.tsv'
+        urls = [f'http://localhost:8080/api/v1/auth/{path}' for path in (
+            'verify-email', 'verify-email/resend', 'login')]
+        run = self.convert([self.alert('6', url) for url in urls]
+                           + [self.alert('40018', urls[0])], rules)
+        self.assertEqual([
+            (result['ruleId'], result['locations'][0]['logicalLocations'][0]['name']) for result in run['results']
+        ], [('ZAP-6', urls[1]), ('ZAP-6', urls[2]), ('ZAP-40018', urls[0])])
+
     def test_wildcard_and_comma_separated_scopes_match_packaged_scans(self):
         rules = self.directory / 'rules.tsv'
         rules.write_text(
