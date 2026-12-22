@@ -72,7 +72,19 @@ Security overrides live in the root `package.json` `overrides` and are pinned ex
 `rangeStrategy: pin`). npm does not re-resolve a lockfile entry that still satisfies its range when
 an override is added; check `npm ls <package> --all` afterwards, since a nested copy can stay on the
 old version. Re-resolve the overridden packages with `npm update <package>...`: deleting their
-lockfile entries and running `npm install` leaves them missing.
+lockfile entries and running `npm install` leaves them missing. A lockfile that already lost them is
+not repaired by `npm update` either; restore it first (`git checkout origin/main -- package-lock.json`).
+
+Renovate deletes those entries itself, so for overrides it only changes `package.json` (group
+"npm overrides", `skipArtifactsUpdate`), and `Check dependency tree` fails until you finish the pull
+request on its branch:
+
+```bash
+npm update <package>...          # every package the pull request updates
+npm ci && npm run check:dependency-tree
+```
+
+Commit `package-lock.json` to the branch. Renovate then leaves the branch alone.
 
 Two overrides are not security fixes: `rolldown` and `rolldown-plugin-dts`. `@angular/build` 22.3.x
 pins `rolldown-plugin-dts` 0.30.x, which depends on the deprecated `dts-resolver` (an

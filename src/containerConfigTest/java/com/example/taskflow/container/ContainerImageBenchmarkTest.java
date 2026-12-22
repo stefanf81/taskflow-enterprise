@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Tag;
@@ -109,9 +110,11 @@ class ContainerImageBenchmarkTest {
         // succeeds without applying the updates from the repositories it could not reach.
         for (String target : List.of("prod", "local")) {
             String run = DockerfileStages.inheritedInstructions(d, target, "RUN");
-            long refreshes =
-                    Pattern.compile("apt-get update\\b").matcher(run).results().count();
-            long strict = Pattern.compile("apt-get update --error-on=any\\b")
+            long refreshes = Pattern.compile("apt-(?:get|fetch) update\\b")
+                    .matcher(run)
+                    .results()
+                    .count();
+            long strict = Pattern.compile("apt-fetch update --error-on=any\\b")
                     .matcher(run)
                     .results()
                     .count();
@@ -121,7 +124,73 @@ class ContainerImageBenchmarkTest {
 
             assertTrue(refreshes > 0, "the " + target + " target must refresh the package index (tini install)");
             assertEquals(
-                    refreshes, strict, "every apt-get update in the " + target + " target must use --error-on=any");
+                    refreshes,
+                    strict,
+                    "every index refresh in the " + target + " target must use apt-fetch and --error-on=any");
+        }
+    }
+
+    /**
+     * apt leaves a mirror that fails, but not one that trickles: at 25 kB/s it ran a CI build into the
+     * job timeout (BENCHMARKS.md §101). So apt-fetch does the downloads under a time limit, and dpkg
+     * never runs under it.
+     */
+    @Test
+    void apt_downloads_leave_a_slow_mirror() throws Exception {
+        String d = Files.readString(Path.of("Dockerfile"));
+        String run = DockerfileStages.inheritedInstructions(d, "prod", "RUN");
+        assertTrue(run.contains("apt-fetch install -y --no-install-recommends --download-only tini wget"));
+        assertTrue(run.contains("apt-fetch -y upgrade --download-only"));
+        assertEquals(
+                2,
+                Pattern.compile("target=/run/apt-config,rw\\b")
+                        .matcher(run)
+                        .results()
+                        .count(),
+                "apt-fetch edits the mirror lists");
+        for (String command : run.split("&&|\n")) {
+            if (command.contains("apt-fetch")) {
+                assertTrue(
+                        command.contains(" update ") || command.contains("--download-only"),
+                        "apt-fetch may be killed, so it must only download: " + command);
+            }
+        }
+
+        String script = d.substring(d.indexOf("#!/bin/sh\n"), d.indexOf("\nEOF\n") + 1);
+        // The stubbed `timeout` is the slow mirror: it reports the expired limit at once.
+        String log = runAptFetch(script, "http://mirror/ubuntu/\tpriority:1\nhttp://origin/ubuntu/\tpriority:2\n");
+        assertEquals("timeout 30 apt-get update\napt-get update via http://origin/ubuntu/\tpriority:2\n", log);
+        // Without a mirror (releases, compose) there is no limit.
+        assertEquals("apt-get update via \n", runAptFetch(script, null));
+    }
+
+    private static String runAptFetch(String script, String mirrors) throws Exception {
+        Path dir = Files.createTempDirectory("apt-fetch");
+        try {
+            Path log = dir.resolve("log");
+            if (mirrors != null) {
+                Files.writeString(dir.resolve("archive-mirrors.txt"), mirrors);
+                Files.writeString(dir.resolve("security-mirrors.txt"), mirrors);
+            }
+            Files.writeString(dir.resolve("timeout"), "#!/bin/sh\necho \"timeout $*\" >> log\nexit 124\n");
+            Files.writeString(
+                    dir.resolve("apt-get"),
+                    "#!/bin/sh\necho \"apt-get $* via $(cat archive-mirrors.txt 2>/dev/null)\" >> log\n");
+            Files.writeString(dir.resolve("apt-fetch"), script);
+            for (String name : List.of("timeout", "apt-get", "apt-fetch")) {
+                assertTrue(dir.resolve(name).toFile().setExecutable(true));
+            }
+            ProcessBuilder builder = new ProcessBuilder(dir.resolve("apt-fetch").toString(), "update")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD);
+            builder.environment().merge("PATH", dir + ":", (path, prefix) -> prefix + path);
+            assertEquals(0, builder.start().waitFor());
+            return Files.readString(log);
+        } finally {
+            try (var files = Files.walk(dir)) {
+                files.sorted(Comparator.reverseOrder())
+                        .forEach(file -> file.toFile().delete());
+            }
         }
     }
 

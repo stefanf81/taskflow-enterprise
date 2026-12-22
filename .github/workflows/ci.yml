@@ -1344,9 +1344,74 @@ jobs:
           path: build/libs
 
       ##########################################################
+      # Build with the runner's default `docker` builder: no Buildx
+      # container, no GHA layer cache, and the image lands directly
+      # in the daemon for Trivy (no OCI tarball round-trip).
+      #
+      # A GHA layer cache does not pay off for this image. Every
+      # commit produces a new JAR, which invalidates the extractor
+      # and CDS-training layers, and APT_BUST invalidates the apt
+      # layer. Exporting the cache cost ~40s per build (run
+      # 36242878644) for almost no hits, plus ~7s of BuildKit
+      # pre-pull/setup and ~5-9s of tarball load. pushdockerimage.yml
+      # uses no cache at all (`cache-mode: none`).
+      #
+      # The build runs in the background while the steps below
+      # prepare what needs no image: the smoke-test databases and
+      # Trivy with its DBs (BENCHMARKS.md §100). A background
+      # process outlives its step; `Build Image` streams its log
+      # and takes its exit status. Hence the plain `docker buildx
+      # build`: build-push-action cannot run in the background, and
+      # actionlint 1.7.12 rejects GitHub's own `background: true`
+      # steps. `.dockerignore` lets only the JAR into the context,
+      # so the files those steps write cannot reach the build.
+      ##########################################################
+
+      - name: Start image build
+        env:
+          IMAGE: ${{ steps.images.outputs.image }}
+          # Cache-busting: force the runtime apt refresh to run on every CI
+          # build so the image always ships the latest OS security patches.
+          # Without this, a cached refresh layer carries stale OS packages with
+          # known CVEs.
+          APT_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
+          # Both apt steps read the runner's own Azure mirror, with
+          # archive/security.ubuntu.com as the fallback, instead of going to
+          # archive.ubuntu.com directly (the Dockerfile's apt-config stage). That
+          # traffic made this the slowest job of main pushes (Build Image 142-478 s
+          # instead of ~58 s) and failed it four times on 2026-11-30 (BENCHMARKS.md
+          # §88). pushdockerimage.yml does not pass it: releases keep the base
+          # image's sources.
+          UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
+        run: |
+          set -euo pipefail
+          # The production variant of the single backend Dockerfile, built for the
+          # amd64 cluster whatever the runner's architecture. `type=image` stores it
+          # in the daemon like `--load`; uncompressed, because these layers never
+          # leave the runner and gzip only slows the export.
+          build=(
+            docker buildx build --progress plain
+            --file Dockerfile
+            --target prod
+            --platform linux/amd64
+            --tag "${IMAGE}:${IMAGE_TAG}"
+            --tag "${IMAGE}:latest"
+            --output "type=image,compression=uncompressed"
+            --provenance=false
+            --sbom=false
+            --build-arg APT_BUST
+            --build-arg UBUNTU_MIRROR
+            .
+          )
+          # shellcheck disable=SC2016 # expanded by the inner shell
+          nohup bash -c '"$@"; echo "$?" > "$RUNNER_TEMP/image-build.status"' _ "${build[@]}" \
+            > "$RUNNER_TEMP/image-build.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/image-build.pid"
+
+      ##########################################################
       # Production-image smoke test, part 1: PostgreSQL and Redis
-      # start before the image build so they are ready when the
-      # image exists. Network aliases `db`/`redis` and the
+      # start while the image builds so they are ready when it
+      # exists. Network aliases `db`/`redis` and the
       # `postgres` user are the prod profile's defaults.
       ##########################################################
       - name: Start smoke-test dependencies
@@ -1367,54 +1432,81 @@ jobs:
           wait "$db_pid"
           wait "$redis_pid"
 
-      ##########################################################
-      # Build with the runner's default `docker` builder: no Buildx
-      # container, no GHA layer cache, and the image lands directly
-      # in the daemon for Trivy (no OCI tarball round-trip).
-      #
-      # A GHA layer cache does not pay off for this image. Every
-      # commit produces a new JAR, which invalidates the extractor
-      # and CDS-training layers, and APT_BUST invalidates the apt
-      # layer. Exporting the cache cost ~40s per build (run
-      # 36242878644) for almost no hits, plus ~7s of BuildKit
-      # pre-pull/setup and ~5-9s of tarball load. pushdockerimage.yml
-      # uses no cache at all (`cache-mode: none`).
-      ##########################################################
-
-      - name: Build Image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - name: Install Trivy
+        uses: ./.github/actions/install-trivy
         with:
-          context: .
-          file: Dockerfile
-          # The production variant of the single backend Dockerfile, built for
-          # the amd64 cluster whatever the runner's architecture.
-          target: prod
-          platforms: linux/amd64
+          version: ${{ env.TRIVY_VERSION }}
 
-          push: false
-          load: true
+      # Trivy's DBs unpack to 3.5 GB. Written to the runner's disk while the
+      # image builds, they slowed the build's own layers by up to 25 s, so they
+      # stay in memory (16 GB; the size is only a limit). Same path, so the
+      # saved Java DB cache still matches (BENCHMARKS.md §100).
+      - name: Keep the Trivy cache in memory
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.cache/trivy"
+          sudo mount -t tmpfs -o "size=8g,mode=0755,uid=$(id -u),gid=$(id -g)" \
+            tmpfs "$GITHUB_WORKSPACE/.cache/trivy"
 
-          tags: |
-            ${{ steps.images.outputs.image }}:${{ env.IMAGE_TAG }}
-            ${{ steps.images.outputs.image }}:latest
+      # Best effort, like `Refresh Trivy Java DB` below: the scan downloads
+      # whatever is missing. This DB is stale in almost every run and would
+      # otherwise be fetched after the build.
+      - name: Download Trivy vulnerability DB
+        continue-on-error: true
+        run: trivy image --download-db-only --no-progress --cache-dir "$GITHUB_WORKSPACE/.cache/trivy"
 
-          provenance: false
-          sbom: false
+      ##########################################################
+      # Trivy Java DB cache (the action's own cache is disabled)
+      #
+      # trivy-action caches the whole `.cache/trivy` tree under
+      # `cache-trivy-<date>`. That archive can carry a stale `java-db/`, and
+      # because the action restores it *after* any restore we do, it would
+      # overwrite a fresh Java DB and force a ~940 MiB re-download. So the
+      # action runs with `cache: false` and only the Java index DB is cached.
+      #
+      # Trivy re-downloads the Java DB once its NextUpdate has passed and it
+      # was downloaded more than 24 h ago (pkg/javadb/client.go `isNewDB`).
+      # Each download is saved under a key carrying its DownloadedAt and the
+      # newest one is restored by prefix, so a fresh copy is always saved
+      # and a restored one never is. The former 3-day bucket was saved only
+      # by its first run; for the rest of the bucket every run restored a
+      # stale copy (~11 s) and downloaded 940 MiB again (~15 s): runs
+      # 39133236130, 39134179024, 39178129916.
+      #
+      # The vulnerability DB (`cache-trivy-<date>`, which the nightly FS scans
+      # no longer write either) is not restored here: a trivy-db goes stale 6 h after it
+      # was built (NextUpdate), and Trivy logged "Need to update DB" after
+      # that restore in every sampled run, so it cost 4-7 s before the same
+      # ~5 s download.
+      ##########################################################
 
-          # Cache-busting: force the runtime apt refresh to run on every CI
-          # build so the image always ships the latest OS security patches.
-          # Without this, a cached refresh layer carries stale OS packages with
-          # known CVEs.
-          # UBUNTU_MIRROR: both apt steps read the runner's own Azure mirror, with
-          # archive/security.ubuntu.com as the fallback, instead of going to
-          # archive.ubuntu.com directly (the Dockerfile's apt-config stage). That
-          # traffic made this the slowest job of main pushes (Build Image 142-478 s
-          # instead of ~58 s) and failed it four times on 2026-11-30 (BENCHMARKS.md
-          # §88). pushdockerimage.yml does not pass it: releases keep the base
-          # image's sources.
-          build-args: |
-            APT_BUST=${{ github.run_id }}-${{ github.run_attempt }}
-            UBUNTU_MIRROR=http://azure.archive.ubuntu.com/ubuntu/
+      - name: Restore Trivy Java DB cache
+        id: trivy-java-db-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.cache/trivy/java-db
+          # Never an exact hit: the prefix restores the newest download.
+          key: trivy-java-db-${{ env.TRIVY_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            trivy-java-db-${{ env.TRIVY_VERSION }}-
+
+      # No download while the restored copy is fresh.
+      - name: Refresh Trivy Java DB
+        continue-on-error: true
+        run: trivy image --download-java-db-only --no-progress --cache-dir "$GITHUB_WORKSPACE/.cache/trivy"
+
+      # `tail --pid` ends with the build, also when the build was killed before
+      # it could write a status; a missing status fails the step.
+      - name: Build Image
+        run: |
+          set -euo pipefail
+          tail --lines=+1 --follow --sleep-interval=0.2 \
+            --pid="$(cat "$RUNNER_TEMP/image-build.pid")" "$RUNNER_TEMP/image-build.log"
+          status="$(cat "$RUNNER_TEMP/image-build.status" 2>/dev/null || true)"
+          if [[ "$status" != 0 ]]; then
+            echo "::error::docker buildx build failed (exit status: ${status:-none, the build was killed})"
+            exit 1
+          fi
 
       ##########################################################
       # Production-image smoke test, part 2: boot the image just
@@ -1467,46 +1559,6 @@ jobs:
             -e MALLOC_ARENA_MAX=2 \
             -e 'JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=50.0 -Xlog:class+load=info:file=/tmp/class-load.log' \
             "$IMAGE" > /dev/null
-
-      ##########################################################
-      # Trivy Java DB cache (the action's own cache is disabled)
-      #
-      # trivy-action caches the whole `.cache/trivy` tree under
-      # `cache-trivy-<date>`. That archive can carry a stale `java-db/`, and
-      # because the action restores it *after* any restore we do, it would
-      # overwrite a fresh Java DB and force a ~940 MiB re-download. So the
-      # action runs with `cache: false` and only the Java index DB is cached.
-      #
-      # Trivy re-downloads the Java DB once its NextUpdate has passed and it
-      # was downloaded more than 24 h ago (pkg/javadb/client.go `isNewDB`).
-      # Each download is saved under a key carrying its DownloadedAt and the
-      # newest one is restored by prefix, so a fresh copy is always saved
-      # and a restored one never is. The former 3-day bucket was saved only
-      # by its first run; for the rest of the bucket every run restored a
-      # stale copy (~11 s) and downloaded 940 MiB again (~15 s): runs
-      # 39133236130, 39134179024, 39178129916.
-      #
-      # The vulnerability DB (`cache-trivy-<date>`, which the nightly FS scans
-      # no longer write either) is not restored here: a trivy-db goes stale 6 h after it
-      # was built (NextUpdate), and Trivy logged "Need to update DB" after
-      # that restore in every sampled run, so it cost 4-7 s before the same
-      # ~5 s download.
-      ##########################################################
-
-      - name: Restore Trivy Java DB cache
-        id: trivy-java-db-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/trivy/java-db
-          # Never an exact hit: the prefix restores the newest download.
-          key: trivy-java-db-${{ env.TRIVY_VERSION }}-${{ github.run_id }}
-          restore-keys: |
-            trivy-java-db-${{ env.TRIVY_VERSION }}-
-
-      - name: Install Trivy
-        uses: ./.github/actions/install-trivy
-        with:
-          version: ${{ env.TRIVY_VERSION }}
 
       # NOTE ON SEVERITY GATING (intentional asymmetry):
       # This is the HARD GATE — exit-code: 1 fails the build. This scan
