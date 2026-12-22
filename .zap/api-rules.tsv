@@ -30,3 +30,7 @@
 # succeeds. Which of these endpoints it lands on varies from run to run. The names are database
 # values, never paths.
 6	OUTOFSCOPE	^http://localhost:8080/api/v1/(catalog(/products)?|barbers)(/\d+)?$
+# The same check on the e-mail verification code. The scan signs in as the admin, whose address
+# always counts as verified, so any code is answered 204 (ADR-025). The code is only hashed and
+# compared, never used as a path.
+6	OUTOFSCOPE	^http://localhost:8080/api/v1/auth/verify-email$
