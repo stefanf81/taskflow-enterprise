@@ -18,6 +18,7 @@ Key factors for selecting G1GC:
 3. **Container Heap Sizing** — Memory limits managed via `MaxRAMPercentage=50.0` (1 GiB heap on 2 GiB container) with `AlwaysPreTouch` for eager page allocation.
    *Follow-up (BENCHMARKS.md §65):* `AlwaysPreTouch` touches only the **initial** heap, which ergonomics sets to 1/64 of RAM (40 MiB at 2560M), so the eager allocation this decision intended never happened. `docker-compose.yml` therefore also sets `-XX:InitialRAMPercentage=50.0`; the GitOps manifests must mirror it.
    *Follow-up (2026-12-19):* both `AlwaysPreTouch` and `InitialRAMPercentage=50.0` were removed from compose and the GitOps manifest. With them the production pod stayed resident at ~1.15 GiB (local ~1.4 GiB) around the clock, while the measured heap peak is ~221 MiB; the only gain was fewer GC pauses while booting (§65: 54 → 33). The heap now grows on demand up to the same `MaxRAMPercentage=50.0` ceiling, and `-XX:G1PeriodicGCInterval=300000` uncommits it after 5 idle minutes (JEP 346). The production memory request dropped from 1536Mi to 1Gi.
+   *Follow-up (2026-12-21, BENCHMARKS.md §98):* production runs a 1280Mi limit (640 MiB maximum heap at the same 50%) and a 768Mi request. The ~1.15 GiB above was an estimate, not a cluster measurement.
 
 ## Consequences
 

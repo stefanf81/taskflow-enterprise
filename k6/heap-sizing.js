@@ -1,8 +1,9 @@
 // Mixed load for sizing the backend heap (BENCHMARKS.md §98): k6/load.js's public reads plus
 // logged-in customers (me, own bookings, slot lookups, new bookings, re-logins) and admins
 // (paged/searched/filtered listings, calendar week, barber admin, notifications).
-// Run against a local prod-profile backend whose per-IP rate limits are raised (as in the E2E
-// stacks): ADMIN_PW=<SPRING_SECURITY_PASSWORD> [PEAK=1] [HOLD=3m] k6 run k6/heap-sizing.js
+// Run against a local prod-profile backend with raised per-IP rate limits and simulated mail
+// (APP_REQUIRE_NOTIFICATION_DELIVERY=false), as in the E2E stacks:
+// ADMIN_PW=<SPRING_SECURITY_PASSWORD> [PEAK=1] [HOLD=3m] k6 run k6/heap-sizing.js
 // PEAK multiplies every scenario's VUs (1 = 120 public + 30 customers + 10 admins).
 import http from 'k6/http';
 import { check, sleep } from 'k6';
@@ -52,7 +53,6 @@ export const options = {
     'status_codes{status:201}': ['count>=0'],
     'status_codes{status:400}': ['count>=0'],
     'status_codes{status:409}': ['count>=0'],
-    'status_codes{status:422}': ['count>=0'],
   },
 };
 
@@ -63,10 +63,8 @@ const day = (offset) => {
   d.setDate(d.getDate() + offset);
   return d.toISOString().slice(0, 10);
 };
-const slot = () => {
-  const m = 9 * 60 + 30 * Math.floor(Math.random() * 18);
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-};
+// The bookable grid of the seeded barbers; any other time is rejected with 400.
+const SLOTS = ['09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'];
 
 function record(res, ok) {
   statusCount.add(1, { status: String(res.status) });
@@ -135,31 +133,32 @@ export function customer(data) {
   record(http.get(`${BASE}/api/v1/auth/me`, { headers: auth }), [200]);
   record(http.get(`${BASE}/api/v1/customer/appointments?page=0&size=10`, { headers: auth }), [200]);
   const barber = pick(BARBERS);
-  const date = day(1 + Math.floor(Math.random() * 60));
+  const date = day(1 + Math.floor(Math.random() * 85));
   const service = pick(SERVICES);
-  record(
-    http.get(
-      `${BASE}/api/v1/appointments/public/busy-slots?barberName=${encodeURIComponent(barber)}&bookingDate=${date}&serviceType=${encodeURIComponent(service)}`,
-      { headers: auth },
-    ),
-    [200],
+  const busyRes = http.get(
+    `${BASE}/api/v1/appointments/public/busy-slots?barberName=${encodeURIComponent(barber)}&bookingDate=${date}&serviceType=${encodeURIComponent(service)}`,
+    { headers: auth },
   );
-  if (Math.random() < 0.3) {
-    // A taken slot answers 409; outside opening hours or past the window 400/422.
+  record(busyRes, [200]);
+  const free = busyRes.status === 200 ? SLOTS.filter((s) => !busyRes.body.includes(s)) : [];
+  if (free.length > 0 && Math.random() < 0.3) {
+    // A guest booking with its own address: one e-mail may hold only 5 upcoming bookings
+    // (app.booking.max-active-per-email), so reusing the 40 accounts stops the writes within
+    // seconds. Another VU can still take the slot first (400 or 409).
     const res = http.post(
       `${BASE}/api/v1/appointments`,
       JSON.stringify({
         customerName: c.name,
-        customerEmail: c.email,
+        customerEmail: `lt.user.g${__VU}.${__ITER}@example.com`,
         customerPhone: '+32 470 123456',
-        barberName: Math.random() < 0.2 ? 'No Preference' : barber,
+        barberName: Math.random() < 0.2 ? 'No Preference (First Available)' : barber,
         bookingDate: date,
-        bookingTime: slot(),
+        bookingTime: pick(free),
         serviceType: service,
       }),
-      { headers: auth },
+      { headers: json },
     );
-    record(res, [200, 201, 400, 409, 422]);
+    record(res, [201, 400, 409]);
   }
   if (Math.random() < 0.03) login(c.email, PW); // occasional re-login: BCrypt + RSA signing
   sleep(0.5 + Math.random());
