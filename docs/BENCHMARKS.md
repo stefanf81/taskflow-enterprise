@@ -25,6 +25,7 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§86. Java 27: Runtime Only vs Full Toolchain, and the JDK 26/27 Settings](#-86-java-27-runtime-only-vs-full-toolchain-and-the-jdk-2627-settings-2026-11-26)
   - [§87. Java 27's Features, Applied to Java 25](#-87-java-27s-features-applied-to-java-25-2026-11-27)
   - [§98. Backend Heap Sizing Under Mixed Load](#-98-backend-heap-sizing-under-mixed-load-2026-12-21)
+  - [§99. Observation Wrappers, the AOT Cache Layer, Playwright Traces and the Admin List's Clock](#-99-observation-wrappers-the-aot-cache-layer-playwright-traces-and-the-admin-lists-clock-2026-12-22)
 - **🗄️ Database, Hibernate & Connection Pooling**
   - [§5. Database Connection Pooling (HikariCP)](#-5-database-connection-pooling-hikaricp)
   - [§6. Lazy Connection Fetching Under Pool Saturation](#-6-lazy-connection-fetching-under-pool-saturation)
@@ -2336,7 +2337,7 @@ Wall clock 3 m 04 s. The critical path is **Detect Changes (6 s) → Backend bui
 | :--- | :--- | :--- | :--- |
 | Persist Gradle's configuration cache (`cache-encryption-key` on the `backend` and `backend-integration` setup steps) | 9.3 s in each job | ≤ 9 s | **Rejected earlier, not retried.** §53: 4 runs, never restored; §59: setup-gradle v6 does not restore it without a Develocity licence. Check those entries before proposing it again. |
 | Start the Postgres/Redis smoke containers without waiting for their pulls | 7 s in Build Docker (backend) | none: that job ends 11 s before Backend build | Not adopted |
-| Dockerfile: move the AOT `COPY` out of `runtime` so the 9.2 s prod package refresh overlaps the 31 s AOT training | ≈ 9 s in Build Docker (backend) | none (same slack) | Not adopted: touches the Dockerfile that `ContainerConfigGuardTest` and `ContainerImageBenchmarkTest` pin, and only a Docker build can verify it |
+| Dockerfile: move the AOT `COPY` out of `runtime` so the 9.2 s prod package refresh overlaps the 31 s AOT training | ≈ 9 s in Build Docker (backend) | none (same slack) | Not adopted: touches the Dockerfile that `ContainerConfigGuardTest` and `ContainerImageBenchmarkTest` pin, and only a Docker build can verify it. **Adopted later, in §99**: §88 found the slack gone |
 | Shard the unit tests over two runners | ≈ 20 s net (**estimate, not measured**): each runner repeats ≈ 33 s of setup, daemon and compile and a cold-JVM context boot; the JaCoCo gate (computed from `test` only) would need merged coverage data | ≈ 20 s at best | Not adopted: doubles the runner minutes and adds a merge step |
 | Drop the gate jobs' checkout (it only supplies the local `require-job-results` action) | 1–2 s | 1–2 s | Not adopted |
 | Skip Dependency Submission on dispatch and nightly | 37 s of runner time, in parallel | none | Left: the job's `if:` names `schedule` and `workflow_dispatch` on purpose |
@@ -3741,3 +3742,55 @@ No OOM kill, no full GC, no unexpected status code. With ten times the writes th
 
 Watch `container_memory_working_set_bytes` after the change, and raise the limit if it approaches ~1 GiB.
 
+---
+
+## ⏱️ 99. Observation Wrappers, the AOT Cache Layer, Playwright Traces and the Admin List's Clock (2026-12-22)
+
+**Goal:** a performance audit of the backend, both images, CI and the web app. Four changes came out of it.
+
+**Methodology:** one cloud container (4 vCPU, 16 GB).
+
+- **Backend:** prod profile from the boot JAR, Temurin 25.0.5.1, pinned to 2 cores with `ActiveProcessorCount=2`, G1, `-Xmx1280m`. PostgreSQL 16 and Redis run locally, with ~177k appointments and 300k outbox rows. autocannon (32 connections) runs on the other two cores. The metric is JVM CPU time per request (`/proc/<pid>/stat`), because throughput still drifted while the JIT warmed up. Every variant got the same warm-up (5 × 25k requests); 6 s samples alternate between variants.
+- **Image build:** Docker 29.10, `docker build --no-cache --target prod` on an otherwise idle container, no apt mirror, old and new Dockerfile alternated. CI step times are read from the `Build Docker (backend)` logs.
+- **Playwright:** 22 tests against `ng serve`, 2 workers, two runs per setting.
+- **Shop clock:** `shopWallClock` in Node 26.
+
+### Results
+
+| Change | Before | After |
+| :--- | ---: | ---: |
+| Warm `GET /public/busy-slots`, JVM CPU per request (last 4 samples) | 400 / 395 / 416 / 369 µs | **362 / 363 / 364 / 360 µs** (−8%) |
+| — `SecurityObservationSettings.noObservations()` alone | 395 µs average | 376 µs average |
+| — without `LettuceObservationAutoConfiguration` alone | 395 µs average | 378 µs average |
+| Hibernate sessions opened by a warm busy-slots lookup | 1 | **0** |
+| `docker build --target prod`, no cache | 92.6 / 85.0 s | **58.5 / 65.1 / 64.4 s** (−26 s) |
+| Playwright suite, traces for every test → none | 42.0 / 45.7 s | **37.4 / 34.7 s** |
+| Shop-clock reads for a page of 50 pending bookings | 200 (1.27 ms) | **1** (0.01 ms) |
+
+* **`management.observations.enable.*=false` does not remove the instrumentation** (§58, §59). It makes each observation a no-op, but the wrappers stay. With only the property, Spring Security still ran every filter inside `ObservationFilterChainDecorator` and built event objects for observations nobody records, and Lettuce still called its tracing hooks for every command.
+* **The gain is small and only visible on cached reads.** On the catalog endpoint it was lost in the noise (±20%).
+* **The transaction never cost a connection.** With PostgreSQL stopped, a cached busy-slots answer still returned 200, thanks to lazy connection fetching (§59). Dropping it saves a session per request; its CPU saving alone was within the noise (434 against 409 µs, overlapping samples).
+* **The package refresh waited for the training.** The trained archive was the last layer of the shared `runtime` stage, so prod's `apt-get upgrade` on top of it could not start before the training ended. In CI the two steps took 16–32 s and 19–34 s, one after the other. They are independent, and BuildKit now overlaps them.
+
+### Adopted
+
+* **`SecurityObservationConfig`** publishes `SecurityObservationSettings.noObservations()`, and `application.properties` excludes `LettuceObservationAutoConfiguration`. The two `management.observations.enable.*` properties stay as a second line. `ObservationOverheadIntegrationTest` checks both on the running context.
+* **`AppointmentBookingService.getBusySlots`** is no longer `@Transactional`. A miss still reads in `BusySlotsService`'s own read-only transaction. `BusySlotsQueryCountIntegrationTest` checks 0 sessions on a hit and 1 on a miss.
+* **Dockerfile:** `runtime` has no application layers. `prod` copies them after the package refresh and `local` copies the same five. The archive is still validated last, on the final packages and as the runtime user. `ContainerConfigGuardTest` checks the order and that both lists match.
+* **Playwright:** `on-first-retry` in CI, where a failed test is retried twice. The first attempt of a failure keeps its screenshot but no trace. Local runs have no retries, so they keep `retain-on-failure`.
+* **Admin bookings list:** the shop's clock is read once for all rows and changes only with the shop's date. The list also follows `ShopClock.watch` now: before, a dashboard left open past midnight showed yesterday's bookings as not overdue until something else re-rendered it.
+
+### Not adopted
+
+| Option | Measurement | Decision |
+| :--- | :--- | :--- |
+| A bulk approve endpoint | 20 approvals, 4 at a time: 460 ms | Not needed for an owner's click |
+| Merging the booking's queries | 11 main statements, nearly all below 0.1 ms | No visible gain |
+| `fastupdate=off` on the V36 trigram indexes | insert p50 0.86 → 1.35 ms, max 79 → 14 ms; search with a full pending list 3.5 → 0.34 ms | Slower typical booking for a rare spike |
+| TypeScript 7 | — | Angular 22.3's peer range is `>=6.0 <6.1` |
+
+### Limits of this measurement
+
+- PostgreSQL 16 and Redis 7 locally; production runs 19 and 8.
+- The image build was timed on amd64 in a container, not on a GitHub runner. The saving there depends on how long the apt step takes.
+- The Playwright timing used `ng serve`, not the CI stack.
