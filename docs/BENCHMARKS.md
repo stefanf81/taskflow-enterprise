@@ -3813,7 +3813,7 @@ Medians in seconds, range in brackets:
 | Before: everything in sequence | 11 | 124 (88–142) | 69 (49–82) | 46 (32–49) |
 | Build in the background, Trivy DBs on disk | 3 | 104 (93–133) | 77 (59–104) | 23 (20–24) |
 | Same, DBs held back until the AOT training starts | 4 | 102.5 (90–117) | 72 (60–86) | 23.5 (22–24) |
-| **Same, DBs in a tmpfs, not held back** | 4 | **86 (83–94)** | **57.5 (50–67)** | **21.5 (20–24)** |
+| **Same, DBs in a tmpfs, not held back** | 5 | **89 (83–105)** | **58 (50–76)** | **22 (20–24)** |
 
 * **The disk was the bottleneck.** The vulnerability DB unpacks to 2.0 GB and the Java DB to 1.6 GB. Written early in the build, they held up its first small layers (`java-base` took 10–13 s instead of under 1 s in two of three runs). Held back until the AOT training, they slowed the `prod` package refresh instead (51 and 54 s instead of about 30 s in two of four runs).
 * **Uncompressed layers export faster.** Exporting and unpacking the image fell from about 8 s to 2.5 s. gzip only pays off for an image that travels, and this one never leaves the runner.
@@ -3830,6 +3830,6 @@ Medians in seconds, range in brackets:
 
 ### Limits of this measurement
 
-- Four runs per variant or fewer, all on one day.
+- Five runs per variant or fewer, all on one day. The slowest tmpfs run (105 s) got its packages at 5–8 MB/s instead of about 20 MB/s: what is left varies with the mirror.
 - A fifth run of the held-back variant is not in the table: `azure.archive.ubuntu.com` served its packages at about 25 kB/s and the job hit its 20-minute timeout. The mirror also dropped to 337 kB/s in a run of the old workflow that day (51024220119). apt falls back to `archive.ubuntu.com` (§88) only on an error, not on a slow download.
 - Saving a newly downloaded Java DB from the tmpfs was not exercised: no run needed a new copy.
