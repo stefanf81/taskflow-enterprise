@@ -190,7 +190,7 @@ test('full mode runs PostgreSQL then fresh build and E2E, cleaning once', async 
   assert.equal(result.code, 0, result.output);
   assert.match(
     f.calls(),
-    /gradlew testcontainersTest[\s\S]*start-docker.sh[\s\S]*npm --prefix frontend run e2e/,
+    /gradlew testcontainersTest[\s\S]*start-docker\.sh --e2e[\s\S]*npm --prefix frontend run e2e/,
   );
   assert.equal(f.calls().match(/^stop-docker.sh/gm)?.length, 1);
   assert.equal(fs.readFileSync(path.join(f.dir, 'socket-overrides'), 'utf8'), 'unset\nunset\n');
