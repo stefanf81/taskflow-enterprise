@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.taskflow.barber.Barber;
 import com.example.taskflow.barber.internal.BarberRepository;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
  * Both clients send the service with every busy-slots request. Once the catalog and the slot list
  * are cached, answering it must not touch the database: the service's length used to be looked up
  * with a query on every request, so the public endpoint borrowed a connection even on a cache hit.
+ * Nor may it open a transaction: that costs a session per request for an answer already in the cache.
  */
 @SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.schedulers.enabled=false"})
 class BusySlotsQueryCountIntegrationTest {
@@ -43,7 +45,7 @@ class BusySlotsQueryCountIntegrationTest {
     private EntityManagerFactory entityManagerFactory;
 
     @Test
-    void aWarmLookupForAServiceRunsNoStatement() {
+    void aWarmLookupForAServiceRunsNoStatementAndOpensNoSession() {
         String service = anyActiveService();
         String date = LocalDate.now(clock).plusDays(1).toString();
 
@@ -55,9 +57,25 @@ class BusySlotsQueryCountIntegrationTest {
 
         for (String barber : barbers) {
             bookingService.getBusySlots(barber, date, service); // fills the caches
-            assertEquals(0, statementsDuring(() -> bookingService.getBusySlots(barber, date, service)), barber);
+            Work warm = workDuring(() -> bookingService.getBusySlots(barber, date, service));
+            assertEquals(new Work(0, 0), warm, barber);
+            assertEquals(new Work(0, 0), workDuring(() -> bookingService.getBusySlots(barber, date)), barber);
         }
     }
+
+    @Test
+    void aMissReadsInOneTransaction() {
+        Barber barber = barberRepository.findAllByOrderByIdAsc().getFirst();
+        // A date no other test asks for, so the first lookup is not cached.
+        String date = LocalDate.now(clock).plusDays(6).toString();
+
+        Work miss = workDuring(() -> bookingService.getBusySlots(barber.getName(), date));
+
+        assertEquals(1, miss.sessions());
+        assertTrue(miss.statements() > 0);
+    }
+
+    private record Work(long statements, long sessions) {}
 
     private String anyActiveService() {
         List<ServiceItemResponse> services = catalogService.getAllServices();
@@ -69,7 +87,7 @@ class BusySlotsQueryCountIntegrationTest {
                 : services.getFirst().name();
     }
 
-    private long statementsDuring(Runnable action) {
+    private Work workDuring(Runnable action) {
         Statistics statistics =
                 entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         boolean wasEnabled = statistics.isStatisticsEnabled();
@@ -77,7 +95,7 @@ class BusySlotsQueryCountIntegrationTest {
         statistics.clear();
         try {
             action.run();
-            return statistics.getPrepareStatementCount();
+            return new Work(statistics.getPrepareStatementCount(), statistics.getSessionOpenCount());
         } finally {
             statistics.setStatisticsEnabled(wasEnabled);
         }
