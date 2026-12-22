@@ -3708,17 +3708,27 @@ Not changed: the Redis password stays on the command line. Moving it to a Compos
 | 512 MiB | 2× (320 VUs) | 2,152 | 15.1 ms | 31.0 ms | 168 MiB | 181 MiB | 146 MiB | 534 MiB | 796 / 6.5 s / 33 ms |
 | 256 MiB | 1× | 1,094 | 10.1 ms | 25.8 ms | 122 MiB | 133 MiB | 112 MiB | 482 MiB | 828 / 6.5 s / 39 ms |
 
-- **No memory failures:** no full GC, evacuation failure, OutOfMemoryError or unexpected status code in any run. The 0.6–0.7% failed requests are bookings on taken slots (409), which the scenario allows.
+- **No memory failures:** no full GC, evacuation failure, OutOfMemoryError or unexpected status code in any run. The 0.6–0.7% failed requests are rejected bookings (400): the scenario reused 40 accounts, which hit the limit of 5 upcoming bookings per e-mail, and mostly sent times off the bookable grid. Only 105–150 bookings per run succeeded, so these four runs barely exercise the write path; the re-run below does.
 - **Heap stays small:** G1 keeps the heap at 130–180 MiB committed whatever the maximum. The live set after GC stays at or below 146 MiB, even at 2,150 req/s, which is about 18× the 118 req/s top of the PERFORMANCE.md §2.4 pool benchmark.
 - **Off-heap dominates RSS:** RSS is 480–540 MiB in every run. ~190 MiB of it is non-heap (metaspace plus code cache), and the rest is thread stacks, direct buffers and malloc. A smaller maximum heap therefore barely changes RSS; it changes what the pod may grow to.
 - **Where a smaller heap starts to cost:** 256 MiB still works, but GC runs more often (828 pauses, max 39 ms) and p95 rises by ~2 ms. 512 MiB is indistinguishable from 1 GiB.
 
+### Re-run with working bookings, at the shipped size (2026-12-22)
+
+`k6/heap-sizing.js` now books like a client: it reads the busy slots, picks a free one and uses a new guest address each time. Run once at 2× load against `868d0665`, with the production flags at `MaxRAMPercentage=50` and the JVM in a memory cgroup limited to 1280 MiB (640 MiB maximum heap).
+
+| Bookings created / rejected | req/s | p95 | p99 | Heap used, peak | Heap after GC, peak | RSS, peak | Cgroup working set, peak | GC pauses (count / total / max) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,529 / 2 | 2,074 | 27.7 ms | 48.4 ms | 188 MiB | 168 MiB | 567 MiB | 552 MiB | 866 / 8.0 s / 38 ms |
+
+No OOM kill, no full GC, no unexpected status code. With ten times the writes the heap peaks ~20 MiB higher, and the working set stays below half the limit and within the 768Mi request. The latencies are not comparable with the 2× row above: the scenario, the backend version and the cgroup differ.
+
 ### Adopted
 
-- **Recommended for `homelab/TF` `backend.yaml`:**
-  - Limit 2Gi → 1280Mi. `MaxRAMPercentage=50.0` is unchanged, so the heap becomes 640 MiB: ~3.8× the peak heap used and 4.4× the live set at 2× load.
+- **Recommended for `homelab/TF` `backend.yaml`** (deployed 2026-12-21):
+  - Limit 2Gi → 1280Mi. `MaxRAMPercentage=50.0` is unchanged, so the heap becomes 640 MiB: ~3.4× the peak heap used and 3.8× the live set of the re-run.
   - That leaves ~640 MiB for off-heap memory, against the ~370 MiB measured (RSS minus committed heap).
-  - Request 1Gi → 768Mi, which covers the ~540 MiB RSS peak here and the 588Mi working-set peak reviewed on 2026-11-03.
+  - Request 1Gi → 768Mi, which covers the ~570 MiB RSS peak here and the 588Mi working-set peak reviewed on 2026-11-03.
   - The direct-memory and metaspace caps stay.
 
 ### Limits of this measurement
@@ -3726,7 +3736,7 @@ Not changed: the Redis password stays on the command line. Moving it to a Compos
 - PostgreSQL 16 and Redis 7.0 locally; production runs 19 and 8.12.
 - No admin SSE streams, and simulated notifications (no SMTP).
 - The load is synthetic.
-- RSS is measured per process, not as the cgroup working set, which also counts page cache.
+- Only the re-run measured the cgroup working set, which also counts page cache; the table above has process RSS.
 - k6 shared the four CPUs with the backend.
 
 Watch `container_memory_working_set_bytes` after the change, and raise the limit if it approaches ~1 GiB.
