@@ -140,10 +140,14 @@ class AccountTokenRevocationIntegrationTest {
                 .andExpect(status().isNoContent());
         assertEquals(401, customerListStatus(token));
         assertTrue(revokedTokens.existsById(jti), "the revocation is stored in revoked_tokens");
+        java.time.Instant now = java.time.Instant.now();
+        assertTrue(persistent.isRevoked(jti, now), "read directly while Redis is down");
+        assertEquals(false, persistent.isRevoked("unknown-" + jti, now));
+        assertEquals(false, persistent.isRevoked(jti, now.plusSeconds(864_000)), "an expired entry denies nothing");
 
         TokenRevocationList restarted = new TokenRevocationList(null, null, persistent, TokenProvider.TOKEN_CLOCK);
-        assertEquals(false, restarted.isRevoked(jti), "an empty denylist knows nothing");
+        assertEquals(false, restarted.rejects(jti), "an empty denylist knows nothing");
         assertTrue(restarted.restore(persistent.active(java.time.Instant.now())) >= 1);
-        assertTrue(restarted.isRevoked(jti), "the restored denylist rejects the logged-out token again");
+        assertTrue(restarted.rejects(jti), "the restored denylist rejects the logged-out token again");
     }
 }

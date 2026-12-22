@@ -7,7 +7,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Failure bookkeeping for best-effort Redis use with an in-memory fallback.
+ * Failure bookkeeping for best-effort Redis use with a fallback (in memory, or PostgreSQL for the
+ * token denylist).
  *
  * <p>After a Redis error the caller skips Redis for {@code backoffMillis}, so an outage costs one
  * command timeout per interval instead of one per request (paying it on every request would turn a
@@ -95,7 +96,7 @@ public final class RedisBackoff {
         if (!degraded) {
             degraded = true;
             log.warn(
-                    "{}: Redis unavailable, using the per-JVM fallback and retrying every {} ms: {}",
+                    "{}: Redis unavailable, using the fallback and retrying every {} ms: {}",
                     component,
                     backoffMillis,
                     LogSanitizer.safeMessage(e));

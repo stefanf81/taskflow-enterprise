@@ -82,17 +82,17 @@ abstract class AbstractRedisSecurityStateTest {
         TokenRevocationList replicaA = new TokenRevocationList(null, new RedisTokenRevocationStore(redisA));
         TokenRevocationList replicaB = new TokenRevocationList(null, new RedisTokenRevocationStore(redisB));
         String jti = freshJti();
-        assertFalse(replicaB.isRevoked(jti));
+        assertFalse(replicaB.rejects(jti));
 
         replicaA.revoke(jti, Instant.now().plusSeconds(120));
 
-        assertTrue(replicaB.isRevoked(jti), "visible to the other replica");
-        assertFalse(replicaB.isRevoked(freshJti()), "other tokens unaffected");
+        assertTrue(replicaB.rejects(jti), "visible to the other replica");
+        assertFalse(replicaB.rejects(freshJti()), "other tokens unaffected");
         Long ttl = redisA.getExpire(RedisTokenRevocationStore.key(jti), TimeUnit.MILLISECONDS);
         assertNotNull(ttl);
         assertTrue(ttl > 110_000 && ttl <= 120_000, "TTL = remaining token lifetime: " + ttl);
         // A restarted replica (fresh in-memory state) still denies it.
-        assertTrue(new TokenRevocationList(null, new RedisTokenRevocationStore(redisB)).isRevoked(jti));
+        assertTrue(new TokenRevocationList(null, new RedisTokenRevocationStore(redisB)).rejects(jti));
     }
 
     /**
@@ -106,7 +106,7 @@ abstract class AbstractRedisSecurityStateTest {
         TokenRevocationList replicaB = new TokenRevocationList(null, new RedisTokenRevocationStore(redisB));
         replicaB.readGenerationWith(Runnable::run);
         String jti = freshJti();
-        assertFalse(replicaB.isRevoked(jti));
+        assertFalse(replicaB.rejects(jti));
         assertEquals(1, replicaB.notRevokedCount(), "cached under the current generation");
         String before = redisA.opsForValue().get(RedisTokenRevocationStore.GENERATION_KEY);
 
@@ -115,7 +115,7 @@ abstract class AbstractRedisSecurityStateTest {
         long bumped = Long.parseLong(redisA.opsForValue().get(RedisTokenRevocationStore.GENERATION_KEY));
         assertEquals((before == null ? 0 : Long.parseLong(before)) + 1, bumped, "one increment per write");
         Thread.sleep(TokenRevocationList.GENERATION_READ_MILLIS + 50);
-        assertTrue(replicaB.isRevoked(jti));
+        assertTrue(replicaB.rejects(jti));
     }
 
     @Test
@@ -131,9 +131,9 @@ abstract class AbstractRedisSecurityStateTest {
         assertTrue(restarted.restore(stored) == stored.size());
 
         TokenRevocationList other = new TokenRevocationList(null, new RedisTokenRevocationStore(redisB));
-        assertTrue(other.isRevoked(stored.getFirst().getJti()), "first batch written");
+        assertTrue(other.rejects(stored.getFirst().getJti()), "first batch written");
         assertTrue(
-                other.isRevoked(
+                other.rejects(
                         stored.get(RedisTokenRevocationStore.WRITE_BATCH + 5).getJti()),
                 "second batch written");
         Long ttl =

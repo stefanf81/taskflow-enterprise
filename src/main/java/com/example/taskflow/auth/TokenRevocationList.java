@@ -1,6 +1,8 @@
 package com.example.taskflow.auth;
 
+import com.example.taskflow.core.LogSanitizer;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +10,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -40,10 +45,11 @@ import org.springframework.stereotype.Component;
  * {@code PTTL} round trip on every authenticated request: 11-13% of throughput with the CPU
  * saturated (BENCHMARKS.md §81, §82).
  *
- * <p><b>Redis failures</b> never reject tokens wholesale and never throw out of the decoder: lookups
- * fall back to the local map only (revocations made on this replica keep working; ones made on other
- * replicas are not seen until Redis answers again). A revocation that could not be written is kept in
- * a bounded pending map and written (and announced) on the next successful Redis call.
+ * <p><b>Redis failures.</b> While Redis cannot answer, the durable copy in PostgreSQL decides (one
+ * primary-key read per request, never cached), so a Redis outage signs nobody out and a logout on any
+ * replica still applies everywhere. Only if PostgreSQL cannot answer either is the token rejected. A
+ * revocation that could not be written to Redis is kept in a bounded pending map and written (and
+ * announced) when Redis is available again.
  *
  * <p><b>Durability.</b> Every revocation is also written to PostgreSQL ({@link PersistentTokenRevocations},
  * V39), and {@link TokenRevocationRestorer} loads the unexpired ones back ({@link #restore}) at startup
@@ -60,6 +66,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class TokenRevocationList {
+
+    private static final Logger logger = LoggerFactory.getLogger(TokenRevocationList.class);
+    private static final Duration WARN_INTERVAL = Duration.ofSeconds(30);
 
     /** Caps the local map; beyond it, Redis hits are no longer cached locally (they stay in Redis). */
     static final int MAX_LOCAL_ENTRIES = 100_000;
@@ -106,6 +115,8 @@ class TokenRevocationList {
     private final PersistentTokenRevocations persistent;
     /** Token expiries are judged by {@link TokenProvider#TOKEN_CLOCK}, like the decoder judges them. */
     private final Clock clock;
+
+    private final AtomicReference<Instant> lastWarning = new AtomicReference<>(Instant.EPOCH);
 
     @Autowired
     public TokenRevocationList(
@@ -170,11 +181,8 @@ class TokenRevocationList {
         publishLocally(jti);
     }
 
-    /**
-     * Never throws: a Redis problem degrades to the local map rather than failing (or rejecting)
-     * every authenticated request.
-     */
-    public boolean isRevoked(String jti) {
+    /** Rejects revoked tokens, and tokens whose status neither Redis nor PostgreSQL can tell. */
+    boolean rejects(String jti) {
         if (jti == null) {
             return false;
         }
@@ -194,7 +202,7 @@ class TokenRevocationList {
         // Taken before the lookup: a revocation between the two changes the generation later and so
         // invalidates the answer cached below.
         long knownGeneration = trustedGeneration(nowMillis);
-        if (knownGeneration != NO_GENERATION) {
+        if (knownGeneration != NO_GENERATION && shared.isAvailable()) {
             NotRevoked cached = notRevoked.get(jti);
             if (cached != null && cached.generation() == knownGeneration && cached.untilMillis() > nowMillis) {
                 return false;
@@ -211,19 +219,39 @@ class TokenRevocationList {
                 cacheLocally(jti, now.plusMillis(NO_TTL_CACHE_MILLIS), now);
                 return true;
             }
-            if (remaining == RedisTokenRevocationStore.NOT_REVOKED && knownGeneration != NO_GENERATION) {
-                cacheNotRevoked(jti, knownGeneration, nowMillis);
+            if (remaining == RedisTokenRevocationStore.NOT_REVOKED) {
+                if (knownGeneration != NO_GENERATION) {
+                    cacheNotRevoked(jti, knownGeneration, nowMillis);
+                }
+                return false;
             }
-            return false; // not revoked, or Redis unavailable: the local answer stands
         } catch (RuntimeException e) {
-            return false;
+            // like an unavailable Redis: the durable copy decides
+        }
+        return rejectsByDurableCopy(jti, now);
+    }
+
+    private boolean rejectsByDurableCopy(String jti, Instant now) {
+        if (persistent == null) {
+            return true;
+        }
+        try {
+            return persistent.isRevoked(jti, now);
+        } catch (RuntimeException e) {
+            Instant last = lastWarning.get();
+            if (now.isAfter(last.plus(WARN_INTERVAL)) && lastWarning.compareAndSet(last, now)) {
+                logger.warn(
+                        "Access token rejected, neither Redis nor the database could tell whether it is revoked: {}",
+                        LogSanitizer.safeMessage(e));
+            }
+            return true;
         }
     }
 
     /** The generation a cached "not revoked" may be trusted for now, or NO_GENERATION. */
     private long trustedGeneration(long nowMillis) {
         long known = generation;
-        return known != NO_GENERATION && nowMillis - generationReadAt <= GENERATION_MAX_AGE_MILLIS
+        return known != NO_GENERATION && nowMillis - generationReadAt < GENERATION_MAX_AGE_MILLIS
                 ? known
                 : NO_GENERATION;
     }

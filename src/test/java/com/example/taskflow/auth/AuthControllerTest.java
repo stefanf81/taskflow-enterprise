@@ -532,8 +532,8 @@ class AuthControllerTest {
 
         authController.logout(authentication, null, null, response);
 
-        assertTrue(tokenRevocationList.isRevoked("jti-1"));
-        assertFalse(tokenRevocationList.isRevoked("some-other-token"));
+        assertTrue(tokenRevocationList.rejects("jti-1"));
+        assertFalse(tokenRevocationList.rejects("some-other-token"));
         // The token's whole session family ends with it.
         verify(refreshSessions).revokeSession("sid-9");
     }

@@ -17,6 +17,8 @@ Redis holds the Spring caches (catalog, barbers, busy slots, stats), the rate-li
 3. **One probe per interval.** `RedisBackoff.allowRequest()` lets exactly one caller try Redis when an interval ends; everyone else keeps the fallback until that probe succeeds or fails. `isAvailable()` stays a non-claiming peek. The rate limiter uses `RedisBackoff` instead of its inline copy.
 4. **`spring.data.redis.timeout=250ms` in production.** The commands are sub-millisecond when Redis is healthy; the timeout only decides how long a request waits before its fallback.
 
+5. **The token denylist falls back to PostgreSQL** *(amended 2026-12-22)*. While Redis cannot answer, `TokenRevocationList` looks the token up in `revoked_tokens` (V39), which every logout writes first. A token is rejected only if that read fails too. Before this the denylist fell back to the local map and accepted tokens revoked on another replica. The account and session checks (`AccountTokenCheck`, `RefreshSessionService`), which read PostgreSQL and not Redis, likewise reject a token once their 10 s cache has expired and PostgreSQL cannot be read.
+
 ## Consequences
 
 ### Positive
@@ -30,7 +32,12 @@ Redis holds the Spring caches (catalog, barbers, busy slots, stats), the rate-li
 - **Per-JVM limits during an outage:** unchanged from before. With N replicas the rate and login limits become up to N × the configured value while Redis is unavailable.
 - **A slow but healthy Redis** (commands over 250 ms) is now treated as failing. That is intended: such latency on every request is worse than the fallback.
 
+- **One primary-key read per authenticated request during a Redis outage** *(since the 2026-12-22 amendment)*. The `/auth/me` figures above were measured before it and have not been repeated.
+- **PostgreSQL is needed to authenticate:** with it down, tokens are rejected within 10 s, also while Redis is healthy. A logout then cannot authenticate its token either.
+- **A revocation PostgreSQL could not store** (the write is best effort) is unknown to other replicas while Redis is down, unless they had already heard of it.
+
 ## Verification
 
+- `TokenRevocationListRedisTest` (the durable copy decides while Redis is down, rejection only when both fail, a logout during an outage).
 - `FailOpenCacheErrorHandlerTest` (a `@Cacheable(sync = true)` method keeps answering with a throwing cache), `RedisBackoffCacheManagerTest`, `RedisBackoffTest` (one probe per interval), `AppointmentStatsServiceTest` (store failure vs query failure).
 - The real-Redis suites (`TASKFLOW_TEST_REDIS_URL`) and the outage measurements in BENCHMARKS.md §58.

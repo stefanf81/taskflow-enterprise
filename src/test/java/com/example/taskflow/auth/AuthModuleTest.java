@@ -21,10 +21,10 @@ class AuthModuleTest {
     @Test
     void revokingATokenIdMakesItRevoked() {
         String jti = UUID.randomUUID().toString();
-        assertFalse(revocations.isRevoked(jti));
+        assertFalse(revocations.rejects(jti));
 
         revocations.revoke(jti, Instant.now().plusSeconds(60));
 
-        assertTrue(revocations.isRevoked(jti));
+        assertTrue(revocations.rejects(jti));
     }
 }

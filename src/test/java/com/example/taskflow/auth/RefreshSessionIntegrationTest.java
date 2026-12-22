@@ -24,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -206,25 +207,33 @@ class RefreshSessionIntegrationTest {
     }
 
     @Test
-    void theSessionCheckIsCachedAndFailsOpenWhenTheDatabaseCannotBeRead() {
+    void theSessionCheckRejectsTokensWithoutFreshSessionState() {
         MutableClock clock = new MutableClock();
         RefreshSessionService real = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
         RefreshSessionService.Issued login = real.create(CUSTOMER);
 
-        JdbcTemplate failing = mock(JdbcTemplate.class, invocation -> {
-            throw new DataAccessResourceFailureException("database down");
+        AtomicBoolean down = new AtomicBoolean(true);
+        var delegate = org.mockito.AdditionalAnswers.delegatesTo(jdbc);
+        JdbcTemplate database = mock(JdbcTemplate.class, invocation -> {
+            if (down.get()) {
+                throw new DataAccessResourceFailureException("database down");
+            }
+            return delegate.answer(invocation);
         });
-        RefreshSessionService unreachable =
-                new RefreshSessionService(failing, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService verifier =
+                new RefreshSessionService(database, new RefreshProperties(3600, 3600, 30), clock);
 
-        // No cached state: accept rather than sign everybody out during an outage (ADR-018).
-        assertFalse(unreachable.validate(tokenOf(login)).hasErrors());
-        // The real service caches its read for a short while.
-        assertFalse(real.validate(tokenOf(login)).hasErrors());
+        assertTrue(verifier.validate(tokenOf(login)).hasErrors(), "no cached state during an outage");
+        down.set(false);
+        assertFalse(verifier.validate(tokenOf(login)).hasErrors());
+        down.set(true);
         jdbc.update("UPDATE refresh_sessions SET revoked = TRUE WHERE id = ?", login.id());
-        assertFalse(real.validate(tokenOf(login)).hasErrors(), "a direct DB change applies after the cache TTL");
-        clock.advance(RefreshSessionService.CACHE_TTL.plusSeconds(1));
-        assertTrue(real.validate(tokenOf(login)).hasErrors());
+        clock.advance(RefreshSessionService.CACHE_TTL.minusMillis(1));
+        assertFalse(verifier.validate(tokenOf(login)).hasErrors(), "the session cache is still fresh");
+        clock.advance(Duration.ofMillis(1));
+        assertTrue(verifier.validate(tokenOf(login)).hasErrors(), "the outage does not extend the cache lifetime");
+        down.set(false);
+        assertTrue(verifier.validate(tokenOf(login)).hasErrors(), "recovery reads the revocation");
         assertEquals(Optional.empty(), real.rotate(login.refreshToken()));
     }
 
