@@ -21,8 +21,9 @@ import { Button } from '../../core/ui/button';
       <div class="space-y-1">
         <h2 id="verify-heading" class="text-white font-bold text-lg">Confirm your email address</h2>
         <p class="text-sm text-zinc-400 font-light">
-          We sent a 6-digit code to <strong class="text-zinc-200">{{ auth.username() }}</strong>.
-          Enter it to see and manage the bookings made with this address.
+          To see and manage the bookings made with
+          <strong class="text-zinc-200">{{ auth.username() }}</strong>, enter the 6-digit code from
+          our email. No code yet, or is it more than 15 minutes old? Choose “Send a new code”.
         </p>
       </div>
 
