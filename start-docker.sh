@@ -19,6 +19,14 @@ export COMPOSE_DOCKER_CLI_BUILD=1
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 cd "$SCRIPT_DIR"
 
+compose=(docker compose)
+if [ "$#" -eq 1 ] && [ "$1" = "--e2e" ]; then
+    compose+=(-f docker-compose.yml -f docker-compose.e2e.yml)
+elif [ "$#" -ne 0 ]; then
+    echo "Usage: $0 [--e2e]" >&2
+    exit 2
+fi
+
 echo "============================================"
 echo "🚀 Starting TaskFlow Full-Stack App in Docker"
 echo "============================================"
@@ -67,7 +75,7 @@ fi
 npm --prefix frontend run build:release
 
 echo "📦 Building images..."
-docker compose build
+"${compose[@]}" build
 
 # =========================================================================================
 # 3. Shift-Left Security: Static Lints
@@ -90,7 +98,7 @@ echo "✅ Security scans complete!"
 # and enforce read-only filesystems and dropped capabilities as defined in the yaml.
 # =========================================================================================
 echo "🚀 Spinning up containers..."
-docker compose up -d
+"${compose[@]}" up -d
 
 echo ""
 echo "================================================="

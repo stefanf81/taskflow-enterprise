@@ -179,7 +179,7 @@ export APP_RATE_LIMIT_AUTH_MAX_REQUESTS_PER_MINUTE="${APP_RATE_LIMIT_AUTH_MAX_RE
 export APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE="${APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE:-1000}"
 # Set ownership before startup so even a partially failed Compose up is cleaned.
 OWN_STACK=true
-run_step 'fresh application build and startup' ./start-docker.sh
+run_step 'fresh application build and startup' ./start-docker.sh --e2e
 
 wait_for_ingress() {
   local timeout="${VERIFY_READY_TIMEOUT_SECONDS:-120}"

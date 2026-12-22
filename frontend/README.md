@@ -156,7 +156,7 @@ Full-stack E2E testing is powered by **Playwright**.
   ```bash
   npm run e2e:docker
   ```
-  _Note: Automatically starts the full-stack Docker environment via `./start-docker.sh` and registers an exit hook (`./stop-docker.sh`) to tear down containers upon completion._
+  _Note: Automatically starts the full-stack Docker environment via `./start-docker.sh --e2e` and registers an exit hook (`./stop-docker.sh`) to tear down containers upon completion._
 
 ---
 

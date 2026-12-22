@@ -546,6 +546,16 @@ test('the DAST web scan with the AJAX spider must reach the backend like one', (
   assert.match(web, /^\s+min-served: \$\{\{ env\.ENABLE_AJAX_SPIDER == 'true' && '\d{4,}' \|\| '\d+' \}\}$/m);
 });
 
+test('the Java vulnerability scan uses protected credentials and preserves failed-scan reports', () => {
+  const workflow = fs.readFileSync(path.join(workflowDir, 'security.yml'), 'utf8');
+  const job = workflow.match(/^ {2}java-dependency-check:\n(?:^ {4}.*\n|^$\n)*/m)?.[0];
+  assert.ok(job, 'the nightly workflow runs Dependency-Check');
+  assert.match(job, /if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+  assert.match(job, /--no-configuration-cache dependencyCheckUpdate[\s\S]*--no-configuration-cache dependencyCheckAnalyze/);
+  assert.doesNotMatch(job, /continue-on-error:/);
+  assert.match(job, /!cancelled\(\) && hashFiles\('build\/reports\/dependency-check-report\.\*'\) != ''/);
+});
+
 test('the dependency audit writes its issue from main, once a week', () => {
   // A dispatch from any branch rewrote the tracking issue with that branch's results, and
   // every Renovate run dispatched on a Monday started another full audit.

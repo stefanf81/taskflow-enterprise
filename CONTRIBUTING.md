@@ -112,7 +112,7 @@ Install the browser required by Playwright once per machine:
 ### Full-Stack Docker
 
 ```bash
-./start-docker.sh        # Builds and starts all services via docker-compose
+./start-docker.sh        # Builds and starts all services via docker-compose (set a unique SPRING_SECURITY_PASSWORD in .env)
 ./stop-docker.sh         # Stops all docker-compose services
 ./verify.sh              # Full verification on a fresh stack it starts and always tears down
 ```
