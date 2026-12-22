@@ -1,7 +1,9 @@
 // Text-level guards for the workflow rules in docs/agents/ci.md. Workflows use
 // two-space indentation, so a job's own keys sit at four spaces.
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 
@@ -751,4 +753,57 @@ test('required CI contexts include the applicable security and lint checks', () 
   }
   assert.match(backend, /required: .*'changes secret-scan'/);
   assert.match(ci, /^  frontend-gate:\n    name: Frontend\n    needs: \[changes, frontend, frontend-bundle, docker-frontend\]$/m);
+});
+
+test('the backend image builds in the background and its failure still fails the job', () => {
+  // The build overlaps the smoke databases and the Trivy setup (BENCHMARKS.md §100), so its exit
+  // status reaches the job only through `Build Image`. A killed build never writes a status.
+  const lines = jobBlock(fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8'), 'docker-backend');
+  const at = (name) => {
+    const i = lines.indexOf(`      - name: ${name}`);
+    assert.notEqual(i, -1, `docker-backend needs the step ${name}`);
+    return i;
+  };
+  const order = ['Download Backend JAR', 'Start image build', 'Start smoke-test dependencies',
+    'Restore Trivy Java DB cache', 'Install Trivy', 'Download Trivy DBs', 'Build Image',
+    'Start production image', 'Scan Docker Image'].map(at);
+  assert.deepEqual(order, [...order].sort((x, y) => x - y));
+
+  // From a key of the step: stepBlock stops at a line indented less than the one it is given.
+  const step = stepBlock(lines, at('Build Image') + 1);
+  assert.doesNotMatch(step.join('\n'), /^ {8}(if|continue-on-error):/m);
+  const script = step.slice(step.indexOf('        run: |') + 1).join('\n');
+  const run = (build) => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'image-build-'));
+    try {
+      const start = 'bash -c "$BUILD" > "$RUNNER_TEMP/image-build.log" 2>&1 &\necho "$!" > "$RUNNER_TEMP/image-build.pid"\n';
+      return spawnSync('bash', ['-c', start + script], {
+        encoding: 'utf8', timeout: 20_000, env: { ...process.env, RUNNER_TEMP: temp, BUILD: build },
+      });
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  const status = (code) => `echo building; sleep 0.3; echo done; echo ${code} > "$RUNNER_TEMP/image-build.status"`;
+  const passed = run(status(0));
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /building\ndone\n/, 'the build log is streamed');
+  assert.equal(run(status(1)).status, 1);
+  assert.equal(run('kill -9 $$').status, 1, 'a build killed before it wrote a status fails the step');
+});
+
+test('Renovate leaves the lockfile alone for npm overrides', () => {
+  // Renovate deletes the updated packages' lockfile entries and npm never adds an overridden
+  // package back (PRs 299 and 318). The lockfile is skipped only if every update on the branch
+  // asks for it, so the rule needs its own group, below every rule that sets another one.
+  const { packageRules } = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const at = packageRules.findIndex((rule) => rule.groupSlug === 'npm-overrides');
+  assert.notEqual(at, -1, 'the npm overrides group exists');
+  const rule = packageRules[at];
+  assert.deepEqual(rule.matchDepTypes, ['overrides']);
+  assert.equal(rule.skipArtifactsUpdate, true);
+  assert.equal(rule.automerge, false);
+  for (const later of packageRules.slice(at + 1)) {
+    assert.ok(!later.groupName && later.automerge !== true, `${later.groupName} must stay above the npm overrides rule`);
+  }
 });

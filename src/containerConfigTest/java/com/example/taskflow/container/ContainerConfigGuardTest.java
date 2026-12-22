@@ -524,8 +524,8 @@ class ContainerConfigGuardTest {
         boolean onlyBuildPlatform = !d.contains("ARG PLATFORM")
                 && platformFroms.equals(List.of("FROM --platform=$BUILDPLATFORM ${JAVA_IMAGE} AS extractor"));
         boolean composeLocal = compose.contains("target: local");
-        boolean workflowsProd = ci.contains("target: prod")
-                && ci.contains("platforms: linux/amd64")
+        boolean workflowsProd = ci.contains("--target prod")
+                && ci.contains("--platform linux/amd64")
                 && push.contains("&& 'prod'")
                 && push.contains("&& 'linux/amd64'");
 
