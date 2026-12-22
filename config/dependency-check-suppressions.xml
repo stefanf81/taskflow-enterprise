@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Reviewed exceptions for the OWASP Dependency-Check scan (build.gradle, security.yml).
+     Name the CVE and the package in every entry, and say why it does not apply. -->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <!-- Bound to the bundled version, so a changed copy is reported again; expires for a new review. -->
+    <suppress until="2027-06-30Z">
+        <notes><![CDATA[
+        DOMPurify inside the swagger-ui 5.36.0 webjar (the newest release on 2026-12-22, no fixed one yet).
+        Both CVEs need the SAFE_FOR_TEMPLATES option. Swagger UI never sets it and also forbids the <form>
+        elements the bypass uses. Swagger UI is disabled in the prod profile and ADMIN-only elsewhere.
+        Remove this entry once swagger-ui bundles DOMPurify 3.5.0 or newer.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:javascript/DOMPurify@3\.4\.17$</packageUrl>
+        <cve>CVE-2026-144292</cve>
+        <cve>CVE-2026-140391</cve>
+    </suppress>
+    <suppress>
+        <notes><![CDATA[
+        False positive: CVE-2026-54285 is in opentelemetry-js (@opentelemetry/core before 2.8.0), matched to the
+        Java libraries by product name only. The Java counterpart is CVE-2026-45292, fixed in 1.62.0.
+        ]]></notes>
+        <packageUrl regex="true">^pkg:maven/io\.opentelemetry/opentelemetry-[a-z-]+@.*$</packageUrl>
+        <cve>CVE-2026-54285</cve>
+    </suppress>
+</suppressions>

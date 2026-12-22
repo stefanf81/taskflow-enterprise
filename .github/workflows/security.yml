@@ -103,14 +103,14 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-configuration-cache dependencyCheckAnalyze
-          test -s build/reports/dependency-check-report.json
+          test -s build/reports/dependency-check/dependency-check-report.json
 
       - name: Upload dependency vulnerability reports
-        if: ${{ !cancelled() && hashFiles('build/reports/dependency-check-report.*') != '' }}
+        if: ${{ !cancelled() && hashFiles('build/reports/dependency-check/dependency-check-report.*') != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-dependency-check
-          path: build/reports/dependency-check-report.*
+          path: build/reports/dependency-check/dependency-check-report.*
           if-no-files-found: error
           retention-days: 30
 
