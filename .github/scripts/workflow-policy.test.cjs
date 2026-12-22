@@ -553,7 +553,7 @@ test('the Java vulnerability scan uses protected credentials and preserves faile
   assert.match(job, /if: github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
   assert.match(job, /--no-configuration-cache dependencyCheckUpdate[\s\S]*--no-configuration-cache dependencyCheckAnalyze/);
   assert.doesNotMatch(job, /continue-on-error:/);
-  assert.match(job, /!cancelled\(\) && hashFiles\('build\/reports\/dependency-check-report\.\*'\) != ''/);
+  assert.match(job, /!cancelled\(\) && hashFiles\('build\/reports\/dependency-check\/dependency-check-report\.\*'\) != ''/);
 });
 
 test('the dependency audit writes its issue from main, once a week', () => {

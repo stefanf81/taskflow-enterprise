@@ -50,7 +50,8 @@ For a local scan, export `NVD_API_KEY` and run:
 ./gradlew --no-configuration-cache dependencyCheckAnalyze
 ```
 
-Reports are written to `build/reports/`. Ordinary build and test commands keep
+Reports are written to `build/reports/dependency-check/`. Reviewed exceptions, each
+with its reason, are in `config/dependency-check-suppressions.xml`. Ordinary build and test commands keep
 the configuration cache enabled. Optionally set `SONATYPE_GUIDE_TOKEN` in
 your environment or as a repository Actions secret to include OSS Index
 results alongside NVD results.
