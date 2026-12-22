@@ -537,7 +537,16 @@ tasks.named("check") {
 }
 dependencyCheck {
 	failBuildOnCVSS = 7.0f
+	failOnError = true
 	formats = ['HTML', 'JSON']
+	nvd.apiKey = providers.environmentVariable('NVD_API_KEY').orNull
+
+	def sonatypeToken = providers.environmentVariable('SONATYPE_GUIDE_TOKEN').orNull
+	analyzers.ossIndex.enabled = !!sonatypeToken
+	analyzers.ossIndex.password = sonatypeToken
+}
+tasks.named("dependencyCheckAnalyze") {
+	notCompatibleWithConfigurationCache("OWASP Dependency-Check resolves project configurations during task execution")
 }
 tasks.named("dependencyUpdates") {
 	// Gradle 10 will enforce stricter configuration-cache rules that break the

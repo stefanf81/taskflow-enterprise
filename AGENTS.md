@@ -36,7 +36,7 @@ Surprises are collected in [gotchas](docs/agents/gotchas.md).
 ./gradlew containerConfigTest   # Dockerfile/compose/nginx/workflow guards (part of check)
 ./gradlew check                 # tests, coverage, container guards, SpotBugs, Spotless (not OWASP)
 ./gradlew spotlessApply         # format Java; CI runs spotlessCheck
-./gradlew dependencyCheckAnalyze  # explicit OWASP scan (fails on CVSS >= 7)
+./gradlew --no-configuration-cache dependencyCheckAnalyze  # explicit OWASP scan; set NVD_API_KEY
 ./gradlew bootRun               # run locally on H2
 
 # Frontend (frontend/)
