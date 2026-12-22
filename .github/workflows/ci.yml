@@ -1438,20 +1438,16 @@ jobs:
         with:
           version: ${{ env.TRIVY_VERSION }}
 
-      # The next steps write 3.5 GB (vulnerability DB 2 GB, Java DB 1.6 GB).
-      # Early in the build that held up its small first layers (`java-base`
-      # 13 s instead of under 1 s), which everything else waits for, so let it
-      # reach its long AOT training and apt steps first (BENCHMARKS.md §100).
-      # Only a matter of speed: go on after 60 s or when the build has ended.
-      - name: Let the image build reach AOT training
+      # Trivy's DBs unpack to 3.5 GB. Written to the runner's disk while the
+      # image builds, they slowed the build's own layers by up to 25 s, so they
+      # stay in memory (16 GB; the size is only a limit). Same path, so the
+      # saved Java DB cache still matches (BENCHMARKS.md §100).
+      - name: Keep the Trivy cache in memory
         run: |
           set -euo pipefail
-          pid="$(cat "$RUNNER_TEMP/image-build.pid")"
-          for _ in {1..120}; do
-            grep -qF '[cds-training 5/5]' "$RUNNER_TEMP/image-build.log" && break
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 0.5
-          done
+          mkdir -p "$GITHUB_WORKSPACE/.cache/trivy"
+          sudo mount -t tmpfs -o "size=8g,mode=0755,uid=$(id -u),gid=$(id -g)" \
+            tmpfs "$GITHUB_WORKSPACE/.cache/trivy"
 
       # Best effort, like `Refresh Trivy Java DB` below: the scan downloads
       # whatever is missing. This DB is stale in almost every run and would

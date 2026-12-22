@@ -759,21 +759,13 @@ test('the backend image builds in the background and its failure still fails the
   // The build overlaps the smoke databases and the Trivy setup (BENCHMARKS.md §100), so its exit
   // status reaches the job only through `Build Image`. A killed build never writes a status.
   const lines = jobBlock(fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8'), 'docker-backend');
-  // The wait step looks for this stage step in the build log; a renamed or added one would only
-  // cost its 60 s timeout, silently.
-  const training = fs.readFileSync(path.resolve(root, '..', 'Dockerfile'), 'utf8')
-    .split(/^FROM /m).find((stage) => /^\S+ AS cds-training$/m.test(stage));
-  const count = [...training.matchAll(/^(?:COPY|RUN|ADD|WORKDIR) /gm)].length;
-  assert.match(training.trimEnd().split(/^(?=(?:COPY|RUN|ADD|WORKDIR) )/m).at(-1), /AOTCacheOutput/);
-  assert.ok(lines.some((line) => line.includes(`grep -qF '[cds-training ${count}/${count}]'`)));
-
   const at = (name) => {
     const i = lines.indexOf(`      - name: ${name}`);
     assert.notEqual(i, -1, `docker-backend needs the step ${name}`);
     return i;
   };
   const order = ['Download Backend JAR', 'Start image build', 'Start smoke-test dependencies',
-    'Install Trivy', 'Let the image build reach AOT training', 'Download Trivy vulnerability DB',
+    'Install Trivy', 'Keep the Trivy cache in memory', 'Download Trivy vulnerability DB',
     'Restore Trivy Java DB cache', 'Refresh Trivy Java DB', 'Build Image',
     'Start production image', 'Scan Docker Image'].map(at);
   assert.deepEqual(order, [...order].sort((x, y) => x - y));
