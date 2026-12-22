@@ -150,20 +150,22 @@ class AccountTokenCheckTest {
         verify(events, never()).publishEvent(any());
     }
 
-    /** A database outage must not sign every user out (fail open, like the Redis denylist). */
     @Test
-    void aDatabaseFailureFallsBackToTheLastKnownStateOrAccepts() {
+    void aDatabaseFailureRejectsTokensWithoutFreshAccountState() {
         when(users.findTokenState("new@x.test")).thenThrow(new DataAccessResourceFailureException("down"));
-        assertFalse(check.validate(token("new@x.test", "ROLE_CUSTOMER", 0)).hasErrors());
+        assertTrue(check.validate(token("new@x.test", "ROLE_CUSTOMER", 0)).hasErrors());
 
-        account("jane@x.test", 4, "ROLE_CUSTOMER");
-        check.validate(token("jane@x.test", "ROLE_CUSTOMER", 4));
-        clock.advance(AccountTokenCheck.CACHE_TTL.plusSeconds(1));
+        Jwt admin = token("jane@x.test", "ROLE_ADMIN", 4);
+        account("jane@x.test", 4, "ROLE_ADMIN");
+        assertFalse(check.validate(admin).hasErrors());
         when(users.findTokenState("jane@x.test")).thenThrow(new DataAccessResourceFailureException("down"));
-        assertTrue(
-                check.validate(token("jane@x.test", "ROLE_CUSTOMER", 3)).hasErrors(),
-                "the stale state still rejects a revoked version");
-        assertFalse(check.validate(token("jane@x.test", "ROLE_CUSTOMER", 4)).hasErrors());
+        clock.advance(AccountTokenCheck.CACHE_TTL.minusMillis(1));
+        assertFalse(check.validate(admin).hasErrors(), "the account cache is still fresh");
+        clock.advance(Duration.ofMillis(1));
+        assertTrue(check.validate(admin).hasErrors(), "the outage does not extend the cache lifetime");
+
+        org.mockito.Mockito.doReturn(Optional.empty()).when(users).findTokenState("jane@x.test");
+        assertTrue(check.validate(admin).hasErrors(), "recovery reads the current state");
     }
 
     @Test

@@ -520,10 +520,10 @@ class SecurityConfig {
             org.springframework.security.oauth2.core.OAuth2TokenValidator<org.springframework.security.oauth2.jwt.Jwt>
                     audienceValidator = new org.springframework.security.oauth2.jwt.JwtClaimValidator<List<String>>(
                             "aud", aud -> aud != null && aud.contains(jwtAudience));
-            // Tokens revoked at logout are rejected for the rest of their lifetime.
-            OAuth2TokenValidator<Jwt> notRevoked = jwt -> revocationList.isRevoked(jwt.getId())
-                    ? OAuth2TokenValidatorResult.failure(
-                            new OAuth2Error("invalid_token", "The token has been revoked.", null))
+            // A token must also have a verifiable revocation status.
+            OAuth2TokenValidator<Jwt> notRevoked = jwt -> revocationList.rejects(jwt.getId())
+                    ? OAuth2TokenValidatorResult.failure(new OAuth2Error(
+                            "invalid_token", "The token's revocation status does not allow access.", null))
                     : OAuth2TokenValidatorResult.success();
             // Tokens of a deleted or demoted account, or of an account whose tokens were all
             // revoked (token version raised), are rejected too (AccountTokenCheck, #218).

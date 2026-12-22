@@ -1,6 +1,5 @@
 package com.example.taskflow.auth;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -105,7 +104,7 @@ class TokenRevocationListRedisTest {
     void aLocallyRevokedTokenIsAnsweredWithoutRedis() {
         list.revoke("jti-1", Instant.now().plusSeconds(60));
 
-        assertTrue(list.isRevoked("jti-1"));
+        assertTrue(list.rejects("jti-1"));
         verify(redis, never()).execute(any(RedisCallback.class));
     }
 
@@ -114,8 +113,8 @@ class TokenRevocationListRedisTest {
     void aRevocationMadeOnAnotherReplicaIsFoundInRedisAndThenCachedLocally() {
         redisTtlIs(30_000L);
 
-        assertTrue(list.isRevoked("jti-elsewhere"));
-        assertTrue(list.isRevoked("jti-elsewhere"));
+        assertTrue(list.rejects("jti-elsewhere"));
+        assertTrue(list.rejects("jti-elsewhere"));
         verify(redis, times(1)).execute(any(RedisCallback.class));
     }
 
@@ -123,25 +122,25 @@ class TokenRevocationListRedisTest {
     void aTokenUnknownToRedisIsNotRevoked() {
         redisTtlIs(-2L);
 
-        assertFalse(list.isRevoked("jti-fresh"));
+        assertFalse(list.rejects("jti-fresh"));
     }
 
     @Test
     void aKeyWithoutTtlStillCountsAsRevoked() {
         redisTtlIs(-1L);
 
-        assertTrue(list.isRevoked("jti-odd"));
+        assertTrue(list.rejects("jti-odd"));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void aRedisOutageNeitherThrowsNorRejectsEveryTokenAndIsNotRetriedOnEveryRequest() {
+    void aRedisOutageRejectsUnverifiedTokensWithoutRetryingEveryRequest() {
         list.revoke("jti-local", Instant.now().plusSeconds(60)); // written before the outage
         redisLookupFails();
 
-        assertDoesNotThrow(() -> assertFalse(list.isRevoked("jti-other")), "fails open to the local list");
-        assertFalse(list.isRevoked("jti-other2"));
-        assertTrue(list.isRevoked("jti-local"), "local revocations keep working");
+        assertTrue(list.rejects("jti-other"), "Redis could not confirm the token's status");
+        assertTrue(list.rejects("jti-other2"));
+        assertTrue(list.rejects("jti-local"), "local revocations keep working");
         verify(redis, times(1)).execute(any(RedisCallback.class)); // the second lookup was in the back-off
     }
 
@@ -152,7 +151,7 @@ class TokenRevocationListRedisTest {
 
         list.revoke("jti-1", Instant.now().plusSeconds(600));
 
-        assertTrue(list.isRevoked("jti-1"), "denied locally right away");
+        assertTrue(list.rejects("jti-1"), "denied locally right away");
         assertEquals(1, list.pendingCount());
         verify(events).publishEvent(new TokenRevokedEvent("jti-1"));
         verify(redis, never()).convertAndSend(anyString(), anyString());
@@ -162,7 +161,7 @@ class TokenRevocationListRedisTest {
         org.mockito.Mockito.clearInvocations(redis);
         clock.addAndGet(5_001);
         redisTtlIs(-2L);
-        assertFalse(list.isRevoked("jti-2"));
+        assertFalse(list.rejects("jti-2"));
 
         writtenTtlMillis("jti-1");
         verify(redis).convertAndSend(eq(RedisTokenRevocationStore.CHANNEL), anyString());
@@ -183,9 +182,9 @@ class TokenRevocationListRedisTest {
         org.mockito.Mockito.clearInvocations(redis);
         clock.addAndGet(5_001);
         redisTtlIs(-2L);
-        list.isRevoked("x");
+        list.rejects("x");
         assertEquals(50, list.pendingCount(), "one request writes at most " + TokenRevocationList.MAX_FLUSH_PER_CALL);
-        list.isRevoked("y");
+        list.rejects("y");
         assertEquals(0, list.pendingCount());
         verify(redis, times(150)).execute(eq(RedisTokenRevocationStore.WRITE_SCRIPT), anyList(), any());
     }
@@ -196,7 +195,7 @@ class TokenRevocationListRedisTest {
 
         list.onRemoteRevocation("other-instance|" + exp + "|jti-remote");
 
-        assertTrue(list.isRevoked("jti-remote"));
+        assertTrue(list.rejects("jti-remote"));
         verify(events).publishEvent(new TokenRevokedEvent("jti-remote"));
         verify(redis, never()).execute(eq(RedisTokenRevocationStore.WRITE_SCRIPT), anyList(), any());
         verify(redis, never()).convertAndSend(anyString(), anyString());
@@ -216,7 +215,7 @@ class TokenRevocationListRedisTest {
         list.onRemoteRevocation(null);
 
         verify(events, never()).publishEvent(any(Object.class));
-        assertFalse(list.isRevoked("jti-own"));
+        assertFalse(list.rejects("jti-own"));
         assertNull(store.parse(store.instanceId() + "|1|x"));
     }
 
@@ -238,7 +237,7 @@ class TokenRevocationListRedisTest {
         verify(redis, never()).execute(eq(RedisTokenRevocationStore.WRITE_SCRIPT), anyList(), any());
         verify(redis, never()).convertAndSend(anyString(), anyString());
         verify(events, never()).publishEvent(any());
-        assertTrue(list.isRevoked("jti-9"));
+        assertTrue(list.rejects("jti-9"));
     }
 
     /** One round trip per batch: 1,200 revocations are three pipelines, not 1,200 commands. */
@@ -270,8 +269,8 @@ class TokenRevocationListRedisTest {
         assertEquals(1_200, applied);
         verify(redis, times(1)).executePipelined(any(RedisCallback.class));
         redisLookupFails();
-        assertTrue(list.isRevoked("j0"));
-        assertTrue(list.isRevoked("j1199"));
+        assertTrue(list.rejects("j0"));
+        assertTrue(list.rejects("j1199"));
     }
 
     // ---- "not revoked" answers, cached under the revocation generation (BENCHMARKS.md §82) ----
@@ -320,11 +319,11 @@ class TokenRevocationListRedisTest {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
 
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
         tokenClock.millis += 400;
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
         tokenClock.millis += 400; // a new read, the same generation
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         verifyLookups(1);
         verify(values, times(2)).get(RedisTokenRevocationStore.GENERATION_KEY);
@@ -339,13 +338,13 @@ class TokenRevocationListRedisTest {
     void anotherReplicasRevocationIsFoundAtTheNextGenerationReadEvenWithoutItsAnnouncement() {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         generationIs("6");
         redisTtlIs(600_000L);
         tokenClock.millis += TokenRevocationList.GENERATION_READ_MILLIS;
 
-        assertTrue(caching.isRevoked("jti-1"));
+        assertTrue(caching.rejects("jti-1"));
         assertEquals(0, caching.notRevokedCount());
     }
 
@@ -353,12 +352,12 @@ class TokenRevocationListRedisTest {
     void anAnnouncedRevocationIsDeniedAtOnceDespiteACachedAnswer() {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         caching.onRemoteRevocation(
                 "other-replica|" + tokenClock.instant().plusSeconds(600).toEpochMilli() + "|jti-1");
 
-        assertTrue(caching.isRevoked("jti-1"));
+        assertTrue(caching.rejects("jti-1"));
     }
 
     @Test
@@ -366,23 +365,23 @@ class TokenRevocationListRedisTest {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
         writesSucceed();
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         caching.revoke("jti-1", tokenClock.instant().plusSeconds(600));
 
-        assertTrue(caching.isRevoked("jti-1"));
+        assertTrue(caching.rejects("jti-1"));
     }
 
     @Test
     void withoutAFreshGenerationEveryRequestAsksRedis() {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
         caching.readGenerationWith(task -> {}); // reads stop arriving
 
         tokenClock.millis += TokenRevocationList.GENERATION_MAX_AGE_MILLIS + 1;
-        assertFalse(caching.isRevoked("jti-1"));
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         verifyLookups(3);
     }
@@ -391,18 +390,83 @@ class TokenRevocationListRedisTest {
     void aFailedGenerationReadDropsTheCachedAnswers() {
         TokenRevocationList caching = cachingList("5");
         redisTtlIs(-2L);
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
         assertEquals(1, caching.notRevokedCount());
 
         when(values.get(RedisTokenRevocationStore.GENERATION_KEY))
                 .thenThrow(new RedisConnectionFailureException("down"));
         tokenClock.millis += TokenRevocationList.GENERATION_READ_MILLIS;
-        assertFalse(caching.isRevoked("jti-1"));
+        assertTrue(caching.rejects("jti-1"));
 
         assertEquals(0, caching.notRevokedCount());
-        // The failure also opened the store's back-off: like any Redis outage, the request is then
-        // answered from the local map only (fail open), without a lookup.
+        // The failure opened the store's back-off, so no additional Redis command was attempted.
         verifyLookups(1);
+    }
+
+    private TokenRevocationList listWith(PersistentTokenRevocations persistent) {
+        return new TokenRevocationList(events, store, persistent, TokenProvider.TOKEN_CLOCK);
+    }
+
+    @Test
+    void whileRedisIsDownTheDurableCopyDecides() {
+        PersistentTokenRevocations persistent = mock(PersistentTokenRevocations.class);
+        when(persistent.isRevoked(eq("jti-revoked-elsewhere"), any())).thenReturn(true);
+        TokenRevocationList durable = listWith(persistent);
+        redisLookupFails();
+
+        assertFalse(durable.rejects("jti-valid"), "a Redis outage signs nobody out");
+        assertFalse(durable.rejects("jti-valid"), "nor during the back-off");
+        assertTrue(durable.rejects("jti-revoked-elsewhere"));
+        verifyLookups(1);
+    }
+
+    @Test
+    void aTokenIsRejectedOnlyWhenRedisAndTheDatabaseBothFail() {
+        PersistentTokenRevocations persistent = mock(PersistentTokenRevocations.class);
+        when(persistent.isRevoked(anyString(), any()))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("down"));
+        TokenRevocationList durable = listWith(persistent);
+        redisLookupFails();
+
+        assertTrue(durable.rejects("jti-1"));
+    }
+
+    @Test
+    void aHealthyRedisIsNeverSecondGuessedByTheDatabase() {
+        PersistentTokenRevocations persistent = mock(PersistentTokenRevocations.class);
+        redisTtlIs(-2L);
+
+        assertFalse(listWith(persistent).rejects("jti-1"));
+        verify(persistent, never()).isRevoked(anyString(), any());
+    }
+
+    @Test
+    void aLogoutDuringARedisOutageIsStoredDurablyAndKeptForRedis() {
+        PersistentTokenRevocations persistent = mock(PersistentTokenRevocations.class);
+        TokenRevocationList durable = listWith(persistent);
+        writesFail();
+        Instant expiry = Instant.now().plusSeconds(600);
+
+        durable.revoke("jti-1", expiry);
+
+        verify(persistent).save("jti-1", expiry);
+        assertEquals(1, durable.pendingCount());
+        assertTrue(durable.rejects("jti-1"));
+    }
+
+    @Test
+    void anOutageCannotExtendTheFreshnessOfTheLastSuccessfulGeneration() {
+        TokenRevocationList caching = cachingList("5");
+        redisTtlIs(-2L);
+        assertFalse(caching.rejects("jti-1"));
+        caching.readGenerationWith(task -> {}); // no new generation result arrives
+        redisLookupFails();
+
+        tokenClock.millis += TokenRevocationList.GENERATION_MAX_AGE_MILLIS - 1;
+        assertFalse(caching.rejects("jti-1"), "the last generation is still fresh");
+        tokenClock.millis++;
+        assertTrue(caching.rejects("jti-1"), "Redis is required once the generation is stale");
+        verifyLookups(2);
     }
 
     @Test
@@ -410,7 +474,7 @@ class TokenRevocationListRedisTest {
         TokenRevocationList caching = cachingList("5");
         redisLookupFails();
 
-        assertFalse(caching.isRevoked("jti-1"), "fails open, as before");
+        assertTrue(caching.rejects("jti-1"));
 
         assertEquals(0, caching.notRevokedCount());
     }
@@ -421,7 +485,7 @@ class TokenRevocationListRedisTest {
         redisTtlIs(-2L);
 
         for (int i = 0; i < 50; i++) {
-            caching.isRevoked("jti-" + i);
+            caching.rejects("jti-" + i);
             tokenClock.millis += 5;
         }
 
@@ -434,11 +498,11 @@ class TokenRevocationListRedisTest {
         // read side: a generation that went back to 0 (Redis lost its data) is a change too.
         TokenRevocationList caching = cachingList("7");
         redisTtlIs(-2L);
-        assertFalse(caching.isRevoked("jti-1"));
+        assertFalse(caching.rejects("jti-1"));
 
         generationIs(null);
         tokenClock.millis += TokenRevocationList.GENERATION_READ_MILLIS;
-        caching.isRevoked("jti-2");
+        caching.rejects("jti-2");
 
         assertEquals(1, caching.notRevokedCount(), "only the answer cached under generation 0");
     }

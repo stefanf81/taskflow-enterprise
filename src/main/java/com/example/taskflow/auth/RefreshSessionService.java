@@ -41,9 +41,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>Every access token carries its family id ({@value #SESSION_CLAIM}); {@link #validate} rejects
  * it once the family is revoked or expired. That check is cached per JVM for {@link #CACHE_TTL}
- * and fails open on a database error, like {@link AccountTokenCheck}: a revocation applies at
- * once on the replica that made it and within that interval elsewhere, and a database outage
- * does not sign everybody out.
+ * and fails closed if there is no fresh state and the database cannot be read. A revocation applies at
+ * once on the replica that made it and within that interval elsewhere.
  *
  * <p>A used credential presented again within {@code app.auth.refresh.reuse-grace-seconds} gets a
  * further credential of the same family (two tabs renewing at once, a retry after a lost
@@ -212,12 +211,9 @@ class RefreshSessionService {
         try {
             state = current(id);
         } catch (DataAccessException | TransactionException e) {
-            Cached stale = cache.get(id);
-            if (stale == null) {
-                warnRateLimited(e);
-                return OAuth2TokenValidatorResult.success();
-            }
-            state = stale.state();
+            warnRateLimited(e);
+            return OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "The session could not be verified.", null));
         }
         boolean active = state.isPresent()
                 && !state.get().revoked()
@@ -313,8 +309,7 @@ class RefreshSessionService {
         Instant now = Instant.now(clock);
         Instant last = lastWarning.get();
         if (now.isAfter(last.plus(WARN_INTERVAL)) && lastWarning.compareAndSet(last, now)) {
-            logger.warn(
-                    "Refresh session check skipped, the session could not be read: {}", LogSanitizer.safeMessage(e));
+            logger.warn("Access token rejected, the session could not be read: {}", LogSanitizer.safeMessage(e));
         }
     }
 

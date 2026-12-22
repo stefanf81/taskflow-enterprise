@@ -36,9 +36,8 @@ import org.springframework.transaction.TransactionException;
  * {@link #revokeAllTokens} applies at once on this replica; a change made elsewhere (another replica,
  * or straight in the database) applies within that interval.
  *
- * <p>A database failure does not reject tokens: the last cached state is used, or the token is
- * accepted when there is none, like the Redis-backed denylist (ADR-018). Rejecting would sign every
- * user out during a brief outage, and with the database down the requests fail anyway.
+ * <p>If there is no fresh cached state and the database cannot be read, authentication fails.
+ * An outage never extends the cache lifetime.
  */
 @Component
 class AccountTokenCheck {
@@ -126,12 +125,8 @@ class AccountTokenCheck {
         try {
             state = current(username);
         } catch (DataAccessException | TransactionException e) {
-            Cached stale = cache.get(key(username));
-            if (stale == null) {
-                warnRateLimited(e);
-                return OAuth2TokenValidatorResult.success();
-            }
-            state = stale.state();
+            warnRateLimited(e);
+            return failure("The account could not be verified.");
         }
         if (state.isEmpty()) {
             return failure("The account no longer exists.");
@@ -212,7 +207,7 @@ class AccountTokenCheck {
         Instant now = Instant.now(clock);
         Instant last = lastWarning.get();
         if (now.isAfter(last.plus(WARN_INTERVAL)) && lastWarning.compareAndSet(last, now)) {
-            logger.warn("Account token check skipped, the account could not be read: {}", LogSanitizer.safeMessage(e));
+            logger.warn("Account token rejected, the account could not be read: {}", LogSanitizer.safeMessage(e));
         }
     }
 }

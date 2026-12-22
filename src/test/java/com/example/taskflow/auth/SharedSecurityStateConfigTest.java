@@ -52,12 +52,12 @@ class SharedSecurityStateConfigTest {
 
             TokenRevocationList list = context.getBean(TokenRevocationList.class);
             list.revoke("jti", Instant.now().plusSeconds(60));
-            assertTrue(list.isRevoked("jti"));
+            assertTrue(list.rejects("jti"));
         });
     }
 
     @Test
-    void theRedisStoreStartsWithoutRedisAndDegradesToTheInMemoryFallbacks() {
+    void theRedisStoreStartsWithoutRedisButCannotVerifyTokens() {
         runner.withPropertyValues("app.state.store=redis").run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(RedisTokenRevocationStore.class);
@@ -69,8 +69,8 @@ class SharedSecurityStateConfigTest {
 
             TokenRevocationList list = context.getBean(TokenRevocationList.class);
             assertDoesNotThrow(() -> list.revoke("jti", Instant.now().plusSeconds(60)));
-            assertTrue(list.isRevoked("jti"), "revocation still enforced on this replica");
-            assertFalse(list.isRevoked("other"), "other tokens are not rejected wholesale");
+            assertTrue(list.rejects("jti"), "revocation still enforced on this replica");
+            assertTrue(list.rejects("other"), "the shared denylist could not be read");
             assertTrue(list.pendingCount() == 1, "kept for a later Redis write");
 
             LoginAttemptLimiter limiter = context.getBean(LoginAttemptLimiter.class);

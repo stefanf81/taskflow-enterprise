@@ -16,8 +16,8 @@ import org.springframework.stereotype.Component;
  * <p>{@link TokenRevocationList} writes every revocation here as well as to Redis (or its per-JVM map),
  * and {@link TokenRevocationRestorer} loads the unexpired ones back at startup and every minute. Without
  * it, a revocation made during a Redis outage lived only in the revoking replica's memory, and a Redis
- * restart without persistence forgot them all. Requests never read this table; they keep using the
- * Redis/local fast path.
+ * restart without persistence forgot them all. Requests read this table ({@link #isRevoked}) only while
+ * Redis cannot answer; otherwise they use the Redis/local fast path.
  */
 @Component
 class PersistentTokenRevocations {
@@ -50,6 +50,20 @@ class PersistentTokenRevocations {
                     "Token revocation could not be stored durably (still enforced in Redis/memory): {}",
                     LogSanitizer.safeMessage(e));
         }
+    }
+
+    /**
+     * Whether the token is revoked, by primary key. Unlike {@link #save} this throws when the database
+     * cannot be read: the caller must not mistake that for "not revoked".
+     */
+    boolean isRevoked(String jti, Instant now) {
+        if (jti.length() > MAX_JTI_LENGTH) {
+            return true; // never stored, so its status cannot be known; we do not issue such ids
+        }
+        return repository
+                .findById(jti)
+                .filter(stored -> stored.getExpiresAt().isAfter(now))
+                .isPresent();
     }
 
     List<RevokedToken> active(Instant now) {

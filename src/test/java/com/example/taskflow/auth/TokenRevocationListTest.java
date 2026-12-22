@@ -17,8 +17,8 @@ class TokenRevocationListTest {
         list.revoke("current", now.plusSeconds(60));
         list.revoke("expired", now.minusSeconds(1));
 
-        assertTrue(list.isRevoked("current"));
-        assertFalse(list.isRevoked("expired"), "already expired by the token clock: nothing to deny");
+        assertTrue(list.rejects("current"));
+        assertFalse(list.rejects("expired"), "already expired by the token clock: nothing to deny");
     }
 
     @Test
@@ -26,8 +26,8 @@ class TokenRevocationListTest {
         TokenRevocationList list = new TokenRevocationList();
         list.revoke("jti-1", Instant.now().plusSeconds(60));
 
-        assertTrue(list.isRevoked("jti-1"));
-        assertFalse(list.isRevoked("jti-2"));
+        assertTrue(list.rejects("jti-1"));
+        assertFalse(list.rejects("jti-2"));
     }
 
     @Test
@@ -35,7 +35,7 @@ class TokenRevocationListTest {
         TokenRevocationList list = new TokenRevocationList();
         list.revoke("old", Instant.now().minusSeconds(1));
 
-        assertFalse(list.isRevoked("old"));
+        assertFalse(list.rejects("old"));
     }
 
     @Test
@@ -45,8 +45,8 @@ class TokenRevocationListTest {
         assertDoesNotThrow(() -> list.revoke(null, Instant.now().plusSeconds(60)));
         assertDoesNotThrow(() -> list.revoke("  ", Instant.now().plusSeconds(60)));
         assertDoesNotThrow(() -> list.revoke("no-expiry", null));
-        assertFalse(list.isRevoked(null));
-        assertFalse(list.isRevoked("no-expiry"));
+        assertFalse(list.rejects(null));
+        assertFalse(list.rejects("no-expiry"));
     }
 
     @Test
@@ -55,9 +55,9 @@ class TokenRevocationListTest {
         list.revoke("short", Instant.now().plusMillis(30));
         Thread.sleep(60);
 
-        assertFalse(list.isRevoked("short"), "expired entries no longer deny");
+        assertFalse(list.rejects("short"), "expired entries no longer deny");
         list.revoke("next", Instant.now().plusSeconds(60));
-        assertTrue(list.isRevoked("next"));
+        assertTrue(list.rejects("next"));
     }
 
     @Test
@@ -96,7 +96,7 @@ class TokenRevocationListTest {
                 new RevokedToken("live", now.plusSeconds(300)), new RevokedToken("dead", now.minusSeconds(1))));
 
         assertEquals(1, applied);
-        assertTrue(list.isRevoked("live"));
-        assertFalse(list.isRevoked("dead"));
+        assertTrue(list.rejects("live"));
+        assertFalse(list.rejects("dead"));
     }
 }
