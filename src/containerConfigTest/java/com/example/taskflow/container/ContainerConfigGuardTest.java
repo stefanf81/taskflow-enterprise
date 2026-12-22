@@ -628,10 +628,12 @@ class ContainerConfigGuardTest {
                 .toList();
         assertFalse(ports.isEmpty(), "expected published ports in docker-compose.yml");
         for (String port : ports) {
-            assertTrue(
-                    port.startsWith("- \"127.0.0.1:") || port.equals("- \"4200:8080\""),
-                    "only the frontend may be published beyond loopback, found " + port);
+            assertTrue(port.startsWith("- \"127.0.0.1:"), "Compose ports must be published on loopback, found " + port);
         }
+        assertTrue(composeService(yml, "frontend").contains("\"127.0.0.1:4200:8080\""));
+        assertTrue(composeService(yml, "backend").contains("- APP_REQUIRE_STRONG_ADMIN_PASSWORD=true"));
+        String e2e = Files.readString(Path.of("docker-compose.e2e.yml"));
+        assertTrue(composeService(e2e, "backend").contains("APP_REQUIRE_STRONG_ADMIN_PASSWORD: \"false\""));
     }
 
     /**

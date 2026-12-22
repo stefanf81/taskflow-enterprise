@@ -60,12 +60,16 @@ Backend and web without Docker (H2 database, throwaway JWT keys):
 
 Default development credentials are `admin` / `admin-password`.
 
-Full stack (PostgreSQL, Redis, backend and Nginx) in Docker:
+Full stack (PostgreSQL, Redis, backend and Nginx) in Docker: set a unique
+`SPRING_SECURITY_PASSWORD` in `.env`. The frontend binds to `127.0.0.1:4200`.
 
 ```bash
 ./start-docker.sh              # web on http://localhost:4200
 ./stop-docker.sh               # stops the stack, keeps the volumes
 ```
+
+`./verify.sh` and `npm run e2e:docker` (from `frontend/`) select a dedicated
+Compose override for Playwright's development credentials.
 
 The mobile app runs against the same backend (`./gradlew bootRun` or the Docker stack); see its
 own repository for the native setup.

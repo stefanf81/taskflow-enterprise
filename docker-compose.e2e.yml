@@ -1,0 +1,6 @@
+# Use only for the local Playwright stack. The frontend stays bound to loopback.
+services:
+  backend:
+    environment:
+      APP_REQUIRE_STRONG_ADMIN_PASSWORD: "false"
+      SPRING_SECURITY_PASSWORD: admin-password

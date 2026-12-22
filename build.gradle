@@ -425,7 +425,7 @@ testing {
 					// The guards read these files directly, so they are declared as inputs; with
 					// --build-cache (CI pull requests) an edit to any of them must not be served
 					// FROM-CACHE. Dockerfile.x64 is listed because its absence is asserted.
-					inputs.files("Dockerfile", "Dockerfile.x64", "docker-compose.yml", "frontend/nginx.conf",
+					inputs.files("Dockerfile", "Dockerfile.x64", "docker-compose.yml", "docker-compose.e2e.yml", "frontend/nginx.conf",
 							"frontend/nginx-main.conf", "frontend/nginx-upstream-server.conf",
 							"frontend/nginx-upstream-server-ci.conf", ".github/workflows/ci.yml", ".github/workflows/pushdockerimage.yml", "docs/BENCHMARKS.md",
 							"scripts/benchmark-cds-startup.sh", "scripts/benchmark-glibc-tuning.sh",
