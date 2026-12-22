@@ -1,3 +1,4 @@
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
@@ -62,7 +63,20 @@ describe('AdminAppointmentsTab', () => {
     },
   };
 
+  // The shop's clock: advance `clock` and bump `tick`, as ShopClock.watch does every minute.
+  let clock: Date;
+  let tick: WritableSignal<number>;
+  let readClock: ReturnType<typeof vi.fn>;
+  let watchClock: ReturnType<typeof vi.fn>;
+
   beforeEach(async () => {
+    clock = new Date();
+    tick = signal(0);
+    readClock = vi.fn(() => {
+      tick();
+      return clock;
+    });
+    watchClock = vi.fn();
     await TestBed.configureTestingModule({
       imports: [AdminAppointmentsTab],
       providers: [
@@ -71,7 +85,7 @@ describe('AdminAppointmentsTab', () => {
         provideRouter([]),
         AppointmentsApi,
         AppointmentStore,
-        { provide: ShopClock, useValue: { now: () => new Date() } },
+        { provide: ShopClock, useValue: { now: readClock, watch: watchClock } },
       ],
     }).compileComponents();
 
@@ -208,6 +222,26 @@ describe('AdminAppointmentsTab', () => {
     expect(component.isOverdue({ bookingDate: '2020-01-01' })).toBe(true);
     expect(component.isOverdue({ bookingDate: '2099-01-01' })).toBe(false);
     expect(component.isOverdue({})).toBe(false);
+  });
+
+  it('reads the shop clock once for the whole list, however often it renders', () => {
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.appt-row')).toHaveLength(2);
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+
+    expect(readClock).toHaveBeenCalledTimes(1);
+  });
+
+  it('flags a booking as overdue once the shop reaches the next day', () => {
+    clock = new Date(2026, 7, 3, 23, 59);
+    tick.update((n) => n + 1);
+    expect(component.isOverdue({ bookingDate: '2026-08-03' })).toBe(false);
+
+    clock = new Date(2026, 7, 4, 0, 0);
+    tick.update((n) => n + 1);
+    expect(component.isOverdue({ bookingDate: '2026-08-03' })).toBe(true);
+    expect(watchClock).toHaveBeenCalledOnce();
   });
 
   describe('cancelled bookings and errors', () => {

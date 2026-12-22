@@ -25,7 +25,6 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -414,14 +413,16 @@ class AppointmentBookingService {
                                 + "'. Please select a barber from the list."));
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Not transactional, like the overload below: a cached answer needs no session, and a miss runs
+     * in {@link BusySlotsService}'s own read-only transaction.
+     */
     public List<String> getBusySlots(String barberName, String bookingDate) {
         List<String> unbookable = busyOutsideBookingWindow(barberName, bookingDate);
         return unbookable != null ? unbookable : busySlotsService.getBusySlots(barberName, bookingDate);
     }
 
     /** Busy slots for booking {@code serviceType} (null/blank = ignore the service's length). */
-    @Transactional(readOnly = true)
     public List<String> getBusySlots(String barberName, String bookingDate, String serviceType) {
         List<String> unbookable = busyOutsideBookingWindow(barberName, bookingDate);
         if (unbookable != null) {

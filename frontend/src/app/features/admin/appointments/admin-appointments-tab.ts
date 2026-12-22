@@ -16,7 +16,12 @@ import { AdminStats } from './admin-stats';
 import { AppointmentActions } from '../appointment-actions';
 import { AppointmentStore } from '../appointment.store';
 import { ShopClock } from '../../../core/shop-clock';
-import { formatTime12Hour, formatLocalDate, isOverdue } from '../../../core/time-utils';
+import {
+  formatTime12Hour,
+  formatLocalDate,
+  isOverdue,
+  toLocalDateString,
+} from '../../../core/time-utils';
 
 /** Owner dashboard · appointments tab (list, filter, search, approve/deny/cancel, bulk approve). */
 @Component({
@@ -72,9 +77,21 @@ export class AdminAppointmentsTab {
     x: xIcon,
   };
 
+  /**
+   * The shop's clock, read once for all rows: a reading formats the shop's time zone, and the
+   * template asks up to four times per row. It changes only with the shop's date, which is all
+   * {@link isOverdue} looks at, so the clock's minute ticks do not re-render the list.
+   */
+  private readonly shopNow = computed(() => this.shopClock.now(), {
+    equal: (a, b) => toLocalDateString(a) === toLocalDateString(b),
+  });
+
   constructor() {
+    const destroyRef = inject(DestroyRef);
     // The list and its stats load, and follow the event stream, only while this section is shown.
-    this.store.show(inject(DestroyRef));
+    this.store.show(destroyRef);
+    // Without the ticks a tab left open would keep yesterday's date.
+    this.shopClock.watch(destroyRef);
   }
 
   setFilter(filter: string): void {
@@ -164,7 +181,7 @@ export class AdminAppointmentsTab {
 
   isOverdue(appt: { bookingDate?: string } | string): boolean {
     // "Before today" in the shop's calendar, as the server's OVERDUE filter decides it.
-    return isOverdue(appt, this.shopClock.now());
+    return isOverdue(appt, this.shopNow());
   }
 
   formatTime12Hour(time24: string): string {
