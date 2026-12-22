@@ -34,11 +34,11 @@ export default defineConfig({
     // `localhost` keeps the browser Origin aligned with the prod default
     // `http://localhost:4200`. docker-compose also whitelists 127.0.0.1.
     baseURL: 'http://localhost:4200',
-    // Traces are recorded for every attempt but kept only for failed ones. Keeping
-    // them for passing tests put ~48 MB in each CI report (run 37227733839) and
-    // cost local runs the same writes; a failure (including CI retries) still
-    // leaves its full trace.
-    trace: 'retain-on-failure',
+    // CI retries a failed test twice, so it records a trace on the first retry only:
+    // recording every attempt and discarding the passing ones made the suite 11-24% slower
+    // (BENCHMARKS.md §99). Local runs have no retry to record, so they record every test
+    // and keep the failed ones.
+    trace: process.env['CI'] ? 'on-first-retry' : 'retain-on-failure',
     screenshot: 'only-on-failure',
     // Playwright injects inline automation scripts into the page context.
     // When the frontend is served through the Docker nginx reverse proxy
