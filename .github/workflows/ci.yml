@@ -1356,16 +1356,15 @@ jobs:
       # pre-pull/setup and ~5-9s of tarball load. pushdockerimage.yml
       # uses no cache at all (`cache-mode: none`).
       #
-      # The build (~68 s) runs in the background while the steps
-      # below prepare what needs no image: the smoke-test databases
-      # and Trivy with its DBs (~19 s, serial before; BENCHMARKS.md
-      # §100). A background process outlives its step; `Build Image`
-      # streams its log and takes its exit status. Hence the plain
-      # `docker buildx build`: build-push-action cannot run in the
-      # background, and actionlint 1.7.12 rejects GitHub's own
-      # `background: true` steps. `.dockerignore` lets only the JAR
-      # into the context, so the files those steps write cannot
-      # reach the build.
+      # The build runs in the background while the steps below
+      # prepare what needs no image: the smoke-test databases and
+      # Trivy with its DBs (BENCHMARKS.md §100). A background
+      # process outlives its step; `Build Image` streams its log
+      # and takes its exit status. Hence the plain `docker buildx
+      # build`: build-push-action cannot run in the background, and
+      # actionlint 1.7.12 rejects GitHub's own `background: true`
+      # steps. `.dockerignore` lets only the JAR into the context,
+      # so the files those steps write cannot reach the build.
       ##########################################################
 
       - name: Start image build
