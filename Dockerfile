@@ -15,9 +15,10 @@
 #                            `docker build .` yields an image the compose
 #                            healthcheck (wget) works with.
 #
-# Everything above the two targets (JAR extraction, AOT cache training, tini, the
-# runtime layers and the launch command) is shared, so the variants cannot
-# drift apart.
+# Everything above the two targets (JAR extraction, AOT cache training, tini and
+# the launch command) is shared. Each target copies the same application layers
+# itself, because prod's package refresh must not wait for the AOT training
+# (BENCHMARKS.md §99); ContainerConfigGuardTest keeps the two lists identical.
 #
 # The target architecture comes from the builder, not from this file: compose
 # builds for the host (`docker compose build`), the workflows pass
@@ -124,14 +125,15 @@ RUN --network=none set -eu; \
       fi; \
     fi
 
-# Shared runtime: tini, application layers, the trained archive and the launch
-# command. A complete, runnable image; the targets below add only the prod
-# package refresh, the runtime user, the archive validation under that final
-# identity and (local) the HEALTHCHECK.
+# Shared runtime: tini, the diagnostics directory and the launch command. It has
+# no application layers: the trained archive is one of them, and a RUN on top of
+# it would wait for the training. The targets below add the prod package refresh,
+# the application layers, the runtime user, the archive validation under that
+# final identity and (local) the HEALTHCHECK.
 FROM java-base AS runtime
 
 # tini (/usr/bin/tini on the Ubuntu-based Temurin image) is the ENTRYPOINT
-# below, so it is installed here, before the application layers: a new JAR
+# below, so it is installed here, without the application layers: a new JAR
 # then reuses this cached layer instead of re-running apt (and needing network)
 # on every local rebuild. No `apt-get upgrade` here; the prod target refreshes
 # packages on top. tini itself is not version-pinned, so a build without this
@@ -153,17 +155,9 @@ RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config 
 # user: with a read-only root they need a volume, and a new named volume copies
 # this directory's ownership, so the non-root JVM can write to it. tmpfs would
 # charge a heap-sized dump to the memory limit and lose it when the container
-# stops. A layer of its own, before the application layers, so neither apt nor
+# stops. A layer of its own, below the application layers, so neither apt nor
 # a JAR change re-runs it.
 RUN install -d -o 10001 -g 10001 -m 0750 /var/log/taskflow
-
-# Stable dependencies first; root-owned application files are readable but not
-# writable by the runtime user, including outside a read-only deployment.
-COPY --link --from=extractor --chown=0:0 /app/extracted/dependencies/ ./
-COPY --link --from=extractor --chown=0:0 /app/extracted/spring-boot-loader/ ./
-COPY --link --from=extractor --chown=0:0 /app/extracted/snapshot-dependencies/ ./
-COPY --link --from=extractor --chown=0:0 /app/extracted/application/ ./
-COPY --link --from=cds-training --chown=0:0 --chmod=0444 /tmp/application.aot ./application.aot
 
 # The Ubuntu base sets its own title and description labels, which every image
 # built on it inherits; replace them with this image's identity.
@@ -228,6 +222,16 @@ RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config 
     && rm -rf /var/lib/pebble \
     && find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
+# The application layers come after the package refresh, so BuildKit runs the
+# refresh (16-32 s in CI) while the cds-training stage trains the cache.
+# Stable dependencies first; root-owned application files are readable but not
+# writable by the runtime user, including outside a read-only deployment.
+COPY --link --from=extractor --chown=0:0 /app/extracted/dependencies/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/spring-boot-loader/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/snapshot-dependencies/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/application/ ./
+COPY --link --from=cds-training --chown=0:0 --chmod=0444 /tmp/application.aot ./application.aot
+
 USER 10001:10001
 
 # Validate the cache after the package refresh, under the final identity and
@@ -259,7 +263,13 @@ FROM runtime AS local
 # Local development: no package layer of its own (tini and wget come from the
 # shared runtime stage). `apt-get upgrade` is intentionally omitted so local
 # rebuilds stay cache-friendly and fast, and wget stays installed for the
-# HEALTHCHECK below.
+# HEALTHCHECK below. The application layers are the same as in prod.
+COPY --link --from=extractor --chown=0:0 /app/extracted/dependencies/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/spring-boot-loader/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/snapshot-dependencies/ ./
+COPY --link --from=extractor --chown=0:0 /app/extracted/application/ ./
+COPY --link --from=cds-training --chown=0:0 --chmod=0444 /tmp/application.aot ./application.aot
+
 USER 10001:10001
 
 # Validate the cache under the final identity and classpath by booting the

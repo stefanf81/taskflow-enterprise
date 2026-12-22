@@ -512,12 +512,11 @@ class ContainerConfigGuardTest {
                 && "runtime".equals(DockerfileStages.parent(d, "local"));
         boolean sharedTraining = DockerfileStages.instructions(d, "cds-training", "RUN")
                 .contains("-XX:AOTCacheOutput=/tmp/application.aot");
-        // tini is installed once, in the shared runtime stage, before the application layers:
+        // tini is installed once, in the shared runtime stage, which has no application layers:
         // a new JAR must not invalidate the apt layer (local rebuilds stay cached and offline).
         List<String> runtime = DockerfileStages.instructions(d, "runtime");
         int tiniInstall = indexOf(runtime, i -> i.startsWith("RUN ") && i.contains("install") && i.contains("tini"));
-        int firstCopy = indexOf(runtime, i -> i.startsWith("COPY "));
-        boolean tiniBeforeLayers = tiniInstall >= 0 && firstCopy >= 0 && tiniInstall < firstCopy;
+        boolean tiniBeforeLayers = tiniInstall >= 0 && indexOf(runtime, i -> i.startsWith("COPY ")) < 0;
         boolean localNoApt = !DockerfileStages.instructions(d, "local", "RUN").contains("apt-get");
         boolean localIsDefault = "local".equals(DockerfileStages.finalStage(d));
         List<String> platformFroms =
@@ -547,7 +546,7 @@ class ContainerConfigGuardTest {
         assertTrue(sharedTraining, "AOT cache training must happen once, in the shared cds-training stage");
         assertTrue(
                 tiniBeforeLayers,
-                "install tini in the runtime stage before the COPY layers, " + "or every JAR change re-runs apt");
+                "install tini in the runtime stage and copy no layers there, or every JAR change re-runs apt");
         assertTrue(localNoApt, "the local target must not run apt (cached, offline rebuilds)");
         assertTrue(
                 localIsDefault,
@@ -809,6 +808,35 @@ class ContainerConfigGuardTest {
         assertTrue(
                 Files.readString(Path.of("docker-compose.yml")).contains("\nname: taskflow\n"),
                 "docker-compose.yml must pin the project name");
+    }
+
+    /**
+     * BuildKit runs independent stages in parallel, but a RUN waits for everything below it. With the
+     * trained archive in the shared runtime stage, prod's apt upgrade started only after the training
+     * (BENCHMARKS.md §99), so both targets copy the application layers themselves, on top.
+     */
+    @Test
+    void prod_package_refresh_does_not_wait_for_the_aot_training() throws Exception {
+        String d = Files.readString(Path.of("Dockerfile"));
+        List<String> prod = DockerfileStages.instructions(d, "prod");
+        int refresh = indexOf(prod, i -> i.startsWith("RUN ") && i.contains("apt-get -y upgrade"));
+        int firstCopy = indexOf(prod, i -> i.startsWith("COPY "));
+        int archive = indexOf(prod, i -> i.startsWith("COPY ") && i.contains("--from=cds-training"));
+        int user = indexOf(prod, i -> i.equals("USER 10001:10001"));
+        int validation = indexOf(prod, i -> i.startsWith("RUN ") && i.contains("-XX:AOTMode=on"));
+
+        assertTrue(
+                DockerfileStages.instructions(d, "runtime", "COPY").isEmpty()
+                        && DockerfileStages.instructions(d, "java-base", "COPY").isEmpty(),
+                "the stages below prod's package refresh must copy no application layer");
+        assertTrue(refresh >= 0 && refresh < firstCopy, "prod must refresh packages before the application layers");
+        assertTrue(
+                firstCopy < archive && archive < user && user < validation && validation == prod.size() - 1,
+                "prod must validate the archive last, on the final packages and layers, as the runtime user");
+        assertEquals(
+                DockerfileStages.instructions(d, "prod", "COPY"),
+                DockerfileStages.instructions(d, "local", "COPY"),
+                "prod and local must ship the same application layers");
     }
 
     private static int indexOf(List<String> instructions, java.util.function.Predicate<String> match) {
