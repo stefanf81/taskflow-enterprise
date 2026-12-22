@@ -1433,6 +1433,33 @@ jobs:
           wait "$db_pid"
           wait "$redis_pid"
 
+      - name: Install Trivy
+        uses: ./.github/actions/install-trivy
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+
+      # The next steps write 3.5 GB (vulnerability DB 2 GB, Java DB 1.6 GB).
+      # Early in the build that held up its small first layers (`java-base`
+      # 13 s instead of under 1 s), which everything else waits for, so let it
+      # reach its long AOT training and apt steps first (BENCHMARKS.md §100).
+      # Only a matter of speed: go on after 60 s or when the build has ended.
+      - name: Let the image build reach AOT training
+        run: |
+          set -euo pipefail
+          pid="$(cat "$RUNNER_TEMP/image-build.pid")"
+          for _ in {1..120}; do
+            grep -qF '[cds-training 5/5]' "$RUNNER_TEMP/image-build.log" && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.5
+          done
+
+      # Best effort, like `Refresh Trivy Java DB` below: the scan downloads
+      # whatever is missing. This DB is stale in almost every run and would
+      # otherwise be fetched after the build.
+      - name: Download Trivy vulnerability DB
+        continue-on-error: true
+        run: trivy image --download-db-only --no-progress --cache-dir "$GITHUB_WORKSPACE/.cache/trivy"
+
       ##########################################################
       # Trivy Java DB cache (the action's own cache is disabled)
       #
@@ -1468,21 +1495,10 @@ jobs:
           restore-keys: |
             trivy-java-db-${{ env.TRIVY_VERSION }}-
 
-      - name: Install Trivy
-        uses: ./.github/actions/install-trivy
-        with:
-          version: ${{ env.TRIVY_VERSION }}
-
-      # Best effort: the scan downloads whatever is missing. A fresh DB costs
-      # nothing here; a stale one (the vulnerability DB in almost every run)
-      # would otherwise be fetched after the build.
-      - name: Download Trivy DBs
+      # No download while the restored copy is fresh.
+      - name: Refresh Trivy Java DB
         continue-on-error: true
-        run: |
-          set -euo pipefail
-          cache_dir="$GITHUB_WORKSPACE/.cache/trivy" # trivy-action's default cache-dir
-          trivy image --download-db-only --no-progress --cache-dir "$cache_dir"
-          trivy image --download-java-db-only --no-progress --cache-dir "$cache_dir"
+        run: trivy image --download-java-db-only --no-progress --cache-dir "$GITHUB_WORKSPACE/.cache/trivy"
 
       # `tail --pid` ends with the build, also when the build was killed before
       # it could write a status; a missing status fails the step.
