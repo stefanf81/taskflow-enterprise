@@ -27,6 +27,7 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§98. Backend Heap Sizing Under Mixed Load](#-98-backend-heap-sizing-under-mixed-load-2026-12-21)
   - [§99. Observation Wrappers, the AOT Cache Layer, Playwright Traces and the Admin List's Clock](#-99-observation-wrappers-the-aot-cache-layer-playwright-traces-and-the-admin-lists-clock-2026-12-22)
   - [§100. The Backend Image Job Prepares Its Scan While the Image Builds](#-100-the-backend-image-job-prepares-its-scan-while-the-image-builds-2026-12-22)
+  - [§101. Leaving a Slow Ubuntu Mirror](#-101-leaving-a-slow-ubuntu-mirror-2026-12-22)
 - **🗄️ Database, Hibernate & Connection Pooling**
   - [§5. Database Connection Pooling (HikariCP)](#-5-database-connection-pooling-hikaricp)
   - [§6. Lazy Connection Fetching Under Pool Saturation](#-6-lazy-connection-fetching-under-pool-saturation)
@@ -3831,5 +3832,36 @@ Medians in seconds, range in brackets:
 ### Limits of this measurement
 
 - Five runs per variant or fewer, all on one day. The slowest tmpfs run (105 s) got its packages at 5–8 MB/s instead of about 20 MB/s: what is left varies with the mirror.
-- A fifth run of the held-back variant is not in the table: `azure.archive.ubuntu.com` served its packages at about 25 kB/s and the job hit its 20-minute timeout. The mirror also dropped to 337 kB/s in a run of the old workflow that day (51024220119). apt falls back to `archive.ubuntu.com` (§88) only on an error, not on a slow download.
+- A fifth run of the held-back variant is not in the table: `azure.archive.ubuntu.com` served its packages at about 25 kB/s and the job hit its 20-minute timeout. The mirror also dropped to 337 kB/s in a run of the old workflow that day (51024220119). apt falls back to `archive.ubuntu.com` (§88) only on an error, not on a slow download. Fixed in §101.
 - Saving a newly downloaded Java DB from the tmpfs was not exercised: no run needed a new copy.
+
+---
+
+## 🐢 101. Leaving a Slow Ubuntu Mirror (2026-12-22)
+
+**Goal:** keep a slow `azure.archive.ubuntu.com` from stalling the backend image build. The fallback of §88 only starts when the mirror fails. On 2026-12-22 it answered but trickled in two builds: 337 kB/s in run 51024220119, and about 25 kB/s in run 51042964532, which hit the job's 20-minute timeout. The median of 57 sampled downloads was 21 MB/s, and the slowest ordinary one about 5 MB/s.
+
+**Methodology:** the `runtime` and `prod` apt layers, built without cache on the pinned Temurin base in a cloud container (Docker 29.10). A local proxy in front of the Azure mirror throttles each connection to 25 kB/s.
+
+### Results
+
+| Mirror | `runtime` layer | `prod` layer | Outcome |
+| :--- | ---: | ---: | :--- |
+| None, old Dockerfile | 10.4 s | 24.6 s | |
+| None, new Dockerfile | 11.7 s | 24.6 s | same packages, no leftovers |
+| 25 kB/s for everything, old Dockerfile | > 110 s | not reached | stopped by hand in the first index |
+| 25 kB/s for everything, new Dockerfile | 40.6 s | 53.7 s | leaves the mirror after 30 s |
+| Fast index, packages at 25 kB/s, new Dockerfile | 41.1 s | 59.0 s | same packages as without a mirror |
+
+* **apt has no minimum speed.** `Acquire::http::Timeout` only ends a connection that sends nothing.
+* **30 s is about 1 MB/s** for the largest download (29 MB of indexes), so an ordinary slow day does not trigger it.
+
+### Adopted
+
+* **Dockerfile:** the `apt-config` stage also provides `apt-fetch`. It runs a download-only apt command with 30 s for the mirror, then drops the mirror for the rest of that `RUN` and downloads from the original host without a limit. A partial download is resumed. A bad mirror costs about 30 s per layer, and never more than 60 s (an index just inside the limit, then packages over it).
+* Packages are downloaded first (`--download-only`) and installed by a plain `apt-get`, so the limit never kills dpkg halfway.
+* Without `UBUNTU_MIRROR` (releases, compose) nothing is limited.
+
+### Limits
+
+- If `archive.ubuntu.com` is slow as well (§88), the build is slow: there is no third source.

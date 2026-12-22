@@ -106,7 +106,8 @@ RUN --network=none env -i PATH="$PATH" LANG="$LANG" LC_ALL="$LC_ALL" \
 # 2026-11-30 (archive unreachable); BENCHMARKS.md §88. With UBUNTU_MIRROR empty
 # (pushdockerimage.yml, compose) apt.conf stays empty and the base image's own
 # sources are used, as they are for a base whose sources name other hosts
-# (ports.ubuntu.com on arm64).
+# (ports.ubuntu.com on arm64). A mirror that answers but trickles is apt-fetch's
+# job, below.
 FROM ${JAVA_IMAGE} AS apt-config
 ARG UBUNTU_MIRROR=""
 RUN --network=none set -eu; \
@@ -124,6 +125,25 @@ RUN --network=none set -eu; \
         printf 'Dir::Etc::SourceParts "/run/apt-config/sources.list.d/";\n' >> /apt-config/apt.conf; \
       fi; \
     fi
+
+# apt-fetch runs an apt-get command that only downloads. apt leaves a mirror that
+# fails, but not one that trickles: at 25 kB/s the Azure mirror kept a CI build
+# busy until the job's 20-minute timeout (BENCHMARKS.md §101). So the mirror gets
+# 30 s per download (~29 MB, 2-6 s normally); after that apt-fetch drops it for
+# the rest of the RUN and downloads from the original host, without a limit.
+# Only downloads go through it: `timeout` must never kill dpkg halfway. The RUNs
+# mount /run/apt-config `rw` for the edit; BuildKit discards what they write.
+COPY --chmod=0755 <<'EOF' /apt-config/apt-fetch
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if grep -qs 'priority:1$' archive-mirrors.txt; then
+  if timeout 30 apt-get "$@"; then exit 0; fi
+  echo "apt-fetch: the mirror failed or took over 30 s; using the original host" >&2
+  sed -i '/priority:1$/d' archive-mirrors.txt security-mirrors.txt
+fi
+exec apt-get "$@"
+EOF
 
 # Shared runtime: tini, the diagnostics directory and the launch command. It has
 # no application layers: the trained archive is one of them, and a RUN on top of
@@ -145,9 +165,10 @@ FROM java-base AS runtime
 # --error-on=any: by default a transient download failure is only a warning
 # and `apt-get update` still succeeds; fail the build instead.
 # /run/apt-config: retries and the optional CI mirror (see the apt-config stage).
-RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config \
+RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config,rw \
     export APT_CONFIG=/run/apt-config/apt.conf \
-    && apt-get update --error-on=any \
+    && /run/apt-config/apt-fetch update --error-on=any \
+    && /run/apt-config/apt-fetch install -y --no-install-recommends --download-only tini wget \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tini wget \
     && rm -rf /var/lib/apt/lists/*
 
@@ -211,11 +232,12 @@ FROM runtime AS prod
 # --error-on=any: without it, a failed index download is only a warning and the
 # upgrade below can succeed without checking every repository.
 ARG APT_BUST=stable
-RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config \
+RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config,rw \
     : "${APT_BUST}" \
     && export APT_CONFIG=/run/apt-config/apt.conf \
-    && apt-get update --error-on=any \
+    && /run/apt-config/apt-fetch update --error-on=any \
     && DEBIAN_FRONTEND=noninteractive apt-get purge -y --auto-remove curl wget gnupg \
+    && /run/apt-config/apt-fetch -y upgrade --download-only \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /usr/bin/pebble \
