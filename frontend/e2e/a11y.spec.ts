@@ -254,6 +254,8 @@ test.describe('Accessibility (axe-core, WCAG 2.x AA)', () => {
       await expect(page.locator('.modal-overlay')).toContainText('Reservation Requested!');
       await expectNoBlockingViolations(page, 'booking receipt', requestsInFlight);
       await page.locator('button', { hasText: 'Got It, Thanks!' }).click();
+      // The button that opened the receipt is gone: the focus goes to the wizard, not the page top.
+      await expect(page.getByRole('heading', { name: 'Booking Assistant' })).toBeFocused();
       await expect(page.locator('.modal-overlay')).toHaveCount(0);
     });
 

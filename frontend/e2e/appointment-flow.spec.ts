@@ -371,6 +371,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
     await expect(alert).toContainText('Appointment not found or unauthorized.');
+    await expect(alert).toBeInViewport();
   });
 
   test('should reject a review submission for an unknown or not-completed booking code', async ({
@@ -390,6 +391,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
     await expect(alert).toContainText('Appointment not found or not available for review.');
+    await expect(alert).toBeInViewport();
   });
 
   test('should reject an unauthenticated POST to a protected admin API', async ({ page }) => {

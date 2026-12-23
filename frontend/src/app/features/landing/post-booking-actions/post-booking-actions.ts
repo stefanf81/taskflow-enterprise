@@ -1,11 +1,22 @@
-import { Component, signal, inject, linkedSignal, DestroyRef } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { email, form, max, min, required, FormField } from '@angular/forms/signals';
+import { merge } from 'rxjs';
 import { AppointmentsApi } from '../../../core/api/appointments-api';
 import { ReviewsApi } from '../../../core/api/reviews-api';
 import { extractApiError } from '../../../core/api/extract-api-error';
 import { normalizePublicId } from '@taskflow/domain';
-import { FlashMessages } from '../../../core/ui/flash-messages';
+import { SessionEvents } from '../../../core/session-events';
+import { Alert } from '../../../core/ui/alert';
 import { ReschedulePicker, RescheduleSelection } from '../../../core/ui/reschedule-picker';
 import { ReviewStore } from '../../../core/reviews/review.store';
 import { formatLocalDate, formatTime12Hour } from '../../../core/time-utils';
@@ -29,6 +40,14 @@ interface ReviewFormModel {
   comment: string;
 }
 
+type FormName = 'cancel' | 'reschedule' | 'review';
+
+/** What a form's last attempt led to. */
+interface FormResult {
+  tone: 'error' | 'success';
+  message: string;
+}
+
 /**
  * Standalone Post-Booking Actions component.
  *
@@ -43,10 +62,13 @@ interface ReviewFormModel {
  * Field-level touched/invalid state now comes from the FieldTree signal
  * accessors (`form.field().invalid()`, `form.field().touched()`) instead of
  * the `ngForm.controls['name']?.invalid` template ref dance.
+ *
+ * Each form shows its own result: the app-wide banner (`FlashMessages`) is rendered in the booking
+ * wizard, far above these forms and off screen.
  */
 @Component({
   selector: 'app-post-booking-actions',
-  imports: [FormField, ReschedulePicker, Icon, Button],
+  imports: [FormField, ReschedulePicker, Icon, Button, Alert],
   template: `
     <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
       <!-- Interactive secure self-service cancellation portal -->
@@ -122,6 +144,9 @@ interface ReviewFormModel {
               </span>
             </div>
           </div>
+          @if (results().cancel; as result) {
+            <app-alert id="cancel-result" [tone]="result.tone">{{ result.message }}</app-alert>
+          }
           <div class="flex justify-end pt-2">
             <button
               type="submit"
@@ -205,8 +230,13 @@ interface ReviewFormModel {
             [saving]="isRescheduling()"
             [recheck]="recheckSlots()"
             (confirmed)="onReschedule($event)"
-            (cancelled)="rescheduleTarget.set(null)"
+            (cancelled)="closePicker()"
           />
+        }
+        @if (results().reschedule; as result) {
+          <app-alert id="reschedule-result" [tone]="result.tone" class="mt-4">{{
+            result.message
+          }}</app-alert>
         }
       </section>
 
@@ -319,6 +349,9 @@ interface ReviewFormModel {
               ></textarea>
             </div>
           </div>
+          @if (results().review; as result) {
+            <app-alert id="review-result" [tone]="result.tone">{{ result.message }}</app-alert>
+          }
           <div class="flex justify-end pt-2">
             <button type="submit" appButton class="w-full sm:w-auto" [disabled]="isReviewing()">
               {{ isReviewing() ? 'Submitting...' : 'Submit Review' }}
@@ -337,9 +370,13 @@ export class PostBookingActionsComponent {
   };
   private readonly appointmentsApi = inject(AppointmentsApi);
   private readonly reviewsApi = inject(ReviewsApi);
-  private readonly flash = inject(FlashMessages);
   private readonly reviewStore = inject(ReviewStore);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /** The result shown in each form until its next attempt. */
+  protected readonly results = signal<Partial<Record<FormName, FormResult>>>({});
 
   // One in-flight flag per form. Both used to share the booking wizard's submitting flag, so a
   // review in flight relabelled the wizard's button and whichever request finished first
@@ -391,17 +428,25 @@ export class PostBookingActionsComponent {
     max(f.rating, 5);
   });
 
+  constructor() {
+    // A result belongs to the visitor who caused it (as in FlashMessages).
+    const session = inject(SessionEvents);
+    merge(session.sessionEnded, session.sessionStarted)
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.results.set({}));
+  }
+
   onCancel(): void {
     if (this.isCancelling()) return;
     const publicId = normalizePublicId(this.cancelModel().publicId);
     const email = this.cancelModel().email.trim();
     if (!publicId || !email || this.cancelForm().invalid()) {
       this.cancelForm().markAsTouched();
-      this.flash.errorMessage.set('Enter your Booking Code and a valid booking email.');
+      this.showResult('cancel', 'error', 'Enter your Booking Code and a valid booking email.');
       return;
     }
 
-    this.flash.errorMessage.set(null);
+    this.clearResult('cancel');
     this.isCancelling.set(true);
     this.appointmentsApi
       .publicCancelAppointment(publicId, email)
@@ -409,13 +454,17 @@ export class PostBookingActionsComponent {
       .subscribe({
         next: () => {
           this.isCancelling.set(false);
-          this.flash.showSuccess(
+          this.showResult(
+            'cancel',
+            'success',
             'Reservation successfully cancelled. Your time slot has been released.',
           );
           this.cancelForm().reset({ publicId: '', email: '' });
         },
         error: (err) => {
-          this.flash.errorMessage.set(
+          this.showResult(
+            'cancel',
+            'error',
             extractApiError(err, 'Verification failed. Please check your Booking Code and Email.'),
           );
           this.isCancelling.set(false);
@@ -428,22 +477,29 @@ export class PostBookingActionsComponent {
     const email = this.rescheduleModel().email.trim();
     if (!publicId || !email || email.length > 100 || this.rescheduleForm().invalid()) {
       this.rescheduleForm().markAsTouched();
-      this.flash.errorMessage.set(
+      this.showResult(
+        'reschedule',
+        'error',
         email.length > 100
           ? 'Customer email must not exceed 100 characters.'
           : 'Enter your Booking Code and the email you booked with.',
       );
       return;
     }
-    this.flash.errorMessage.set(null);
+    this.clearResult('reschedule');
     this.rescheduleTarget.set({ publicId, email });
+  }
+
+  protected closePicker(): void {
+    this.rescheduleTarget.set(null);
+    this.clearResult('reschedule');
   }
 
   onReschedule(slot: RescheduleSelection): void {
     const target = this.rescheduleTarget();
     if (!target || this.isRescheduling()) return;
 
-    this.flash.errorMessage.set(null);
+    this.clearResult('reschedule');
     this.isRescheduling.set(true);
     this.appointmentsApi
       .publicRescheduleAppointment(target.publicId, { email: target.email, ...slot })
@@ -453,7 +509,9 @@ export class PostBookingActionsComponent {
           this.isRescheduling.set(false);
           // Also closes the picker (see rescheduleTarget).
           this.rescheduleForm().reset({ publicId: '', email: '' });
-          this.flash.showSuccess(
+          this.showResult(
+            'reschedule',
+            'success',
             `Booking moved to ${formatLocalDate(moved.bookingDate)} at ${formatTime12Hour(moved.bookingTime)}. The shop will confirm it again.`,
           );
         },
@@ -461,7 +519,9 @@ export class PostBookingActionsComponent {
           this.isRescheduling.set(false);
           // Most often the slot was taken meanwhile: show the day as it is now.
           this.recheckSlots.update((n) => n + 1);
-          this.flash.errorMessage.set(
+          this.showResult(
+            'reschedule',
+            'error',
             extractApiError(
               err,
               'The booking could not be moved. Check your Booking Code and Email, or pick another time.',
@@ -477,13 +537,15 @@ export class PostBookingActionsComponent {
     const email = this.reviewModel().email.trim();
     if (!publicId || !email || this.reviewForm().invalid()) {
       this.reviewForm().markAsTouched();
-      this.flash.errorMessage.set(
+      this.showResult(
+        'review',
+        'error',
         'Enter your Booking Code, a valid booking email and a rating from 1 to 5.',
       );
       return;
     }
 
-    this.flash.errorMessage.set(null);
+    this.clearResult('review');
     this.isReviewing.set(true);
     this.reviewsApi
       .submitReview(publicId, {
@@ -495,13 +557,19 @@ export class PostBookingActionsComponent {
       .subscribe({
         next: () => {
           this.isReviewing.set(false);
-          this.flash.showSuccess('Thank you for your review! We appreciate your feedback.');
+          this.showResult(
+            'review',
+            'success',
+            'Thank you for your review! We appreciate your feedback.',
+          );
           this.reviewStore.refreshRatings();
           this.reviewForm().reset({ publicId: '', email: '', rating: 5, comment: '' });
         },
         error: (err) => {
           this.isReviewing.set(false);
-          this.flash.errorMessage.set(
+          this.showResult(
+            'review',
+            'error',
             extractApiError(
               err,
               'Failed to submit review. Ensure the code is correct and the appointment is completed.',
@@ -509,5 +577,21 @@ export class PostBookingActionsComponent {
           );
         },
       });
+  }
+
+  /** Shows a form's result and brings it on screen: a closing picker or a long form can hide it. */
+  private showResult(form: FormName, tone: FormResult['tone'], message: string): void {
+    this.results.update((all) => ({ ...all, [form]: { tone, message } }));
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector(`#${form}-result`)
+          ?.scrollIntoView?.({ block: 'nearest' }),
+      { injector: this.injector },
+    );
+  }
+
+  private clearResult(form: FormName): void {
+    this.results.update((all) => ({ ...all, [form]: undefined }));
   }
 }

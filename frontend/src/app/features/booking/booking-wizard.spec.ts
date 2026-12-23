@@ -226,6 +226,34 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     });
   });
 
+  describe('focus when the focused element goes away', () => {
+    const heading = (level: string) => el().querySelector<HTMLElement>(level);
+
+    it('moves to the step heading on Next and Back', () => {
+      el().querySelector<HTMLButtonElement>('.wizard-next-btn')!.click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(document.activeElement).toBe(heading('h3'));
+      expect(heading('h3')?.textContent).toContain('2. ');
+
+      heading('h3')?.blur();
+      el().querySelector<HTMLButtonElement>('.wizard-back-btn')!.click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(document.activeElement).toBe(heading('h3'));
+      expect(heading('h3')?.textContent).toContain('1. ');
+    });
+
+    it('stays on a step tab that was activated', () => {
+      tab(1).focus();
+      tab(1).click();
+      fixture.detectChanges();
+      TestBed.tick();
+      expect(store.activeStep()).toBe(2);
+      expect(document.activeElement).toBe(tab(1));
+    });
+  });
+
   describe('step 4 contact field messages', () => {
     const input = (id: string) => el().querySelector<HTMLInputElement>(`#${id}`)!;
     const submit = async () => {
@@ -332,6 +360,7 @@ describe('BookingWizard when the receipt chunk cannot be loaded', () => {
     store.showReceiptModal.set(true);
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
+    document.body.appendChild(root);
 
     const [receipt] = await fixture.getDeferBlocks();
     await receipt!.render(DeferBlockState.Error);
@@ -343,6 +372,9 @@ describe('BookingWizard when the receipt chunk cannot be loaded', () => {
     fixture.detectChanges();
     expect(store.showReceiptModal()).toBe(false);
     expect(root.querySelector('.receipt-fallback')).toBeNull();
+    TestBed.tick();
+    expect(document.activeElement).toBe(root.querySelector('h2'));
+    root.remove();
     TestBed.inject(HttpTestingController).match(() => true);
   });
 });

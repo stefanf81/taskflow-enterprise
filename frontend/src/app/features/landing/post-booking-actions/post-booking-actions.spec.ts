@@ -4,13 +4,24 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { PostBookingActionsComponent } from './post-booking-actions';
-import { FlashMessages } from '../../../core/ui/flash-messages';
+import { SessionEvents } from '../../../core/session-events';
 
 describe('PostBookingActionsComponent', () => {
   let fixture: ComponentFixture<PostBookingActionsComponent>;
   let component: PostBookingActionsComponent;
   let httpMock: HttpTestingController;
-  let flash: FlashMessages;
+
+  /** The message shown in the section with this form, or null. */
+  const result = (form: string, tone: 'error' | 'success'): string | null => {
+    fixture.detectChanges();
+    const alert = (fixture.nativeElement as HTMLElement).querySelector(`#${form}-result`);
+    const field = { cancel: 'cancelEmail', reschedule: 'rescheduleEmail', review: 'reviewEmail' }[
+      form
+    ];
+    if (!alert?.classList.contains(`alert-${tone}`)) return null;
+    expect(alert.closest('section')?.querySelector(`#${field}`)).not.toBeNull();
+    return alert.textContent!.trim();
+  };
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -20,7 +31,6 @@ describe('PostBookingActionsComponent', () => {
     fixture = TestBed.createComponent(PostBookingActionsComponent);
     component = fixture.componentInstance;
     httpMock = TestBed.inject(HttpTestingController);
-    flash = TestBed.inject(FlashMessages);
     fixture.detectChanges();
   });
 
@@ -31,7 +41,7 @@ describe('PostBookingActionsComponent', () => {
     (email) => {
       component.cancelModel.set({ publicId: 'code', email });
       component.onCancel();
-      expect(flash.errorMessage()).toBe('Enter your Booking Code and a valid booking email.');
+      expect(result('cancel', 'error')).toBe('Enter your Booking Code and a valid booking email.');
       httpMock.expectNone((req) => req.url.includes('/appointments/public/cancel/'));
       expect(component['cancelForm'].email().touched()).toBe(true);
     },
@@ -40,7 +50,7 @@ describe('PostBookingActionsComponent', () => {
   it.each([0, 6])('explains an invalid review rating (%s) without a request', (rating) => {
     component.reviewModel.set({ publicId: 'code', email: 'a@x.com', rating, comment: '' });
     component.onReview();
-    expect(flash.errorMessage()).toContain('a rating from 1 to 5');
+    expect(result('review', 'error')).toContain('a rating from 1 to 5');
     httpMock.expectNone((req) => req.url.includes('/reviews/public/'));
     expect(component['reviewForm'].rating().touched()).toBe(true);
   });
@@ -125,7 +135,9 @@ describe('PostBookingActionsComponent', () => {
       component.onChooseNewTime();
       fixture.detectChanges();
 
-      expect(flash.errorMessage()).toBe('Enter your Booking Code and the email you booked with.');
+      expect(result('reschedule', 'error')).toBe(
+        'Enter your Booking Code and the email you booked with.',
+      );
       expect(fixture.nativeElement.querySelector('app-reschedule-picker')).toBeNull();
     });
 
@@ -144,7 +156,9 @@ describe('PostBookingActionsComponent', () => {
       req.flush(moved);
       fixture.detectChanges();
 
-      expect(flash.successMessage()).toContain('Booking moved to May 16, 2030 at 10:00 AM');
+      expect(result('reschedule', 'success')).toContain(
+        'Booking moved to May 16, 2030 at 10:00 AM',
+      );
       expect(component.rescheduleModel().publicId).toBe('');
       expect(fixture.nativeElement.querySelector('app-reschedule-picker')).toBeNull();
     });
@@ -160,7 +174,9 @@ describe('PostBookingActionsComponent', () => {
         );
       fixture.detectChanges();
 
-      expect(flash.errorMessage()).toBe('The selected slot is already booked or unavailable.');
+      expect(result('reschedule', 'error')).toBe(
+        'The selected slot is already booked or unavailable.',
+      );
       expect(fixture.nativeElement.querySelector('app-reschedule-picker')).not.toBeNull();
       // ...and the picker asks again, so the slot just taken is no longer offered.
       TestBed.tick();
@@ -178,7 +194,7 @@ describe('PostBookingActionsComponent', () => {
     expect(req.request.method).toBe('PUT');
     req.flush(null);
 
-    expect(flash.successMessage()).toBe(
+    expect(result('cancel', 'success')).toBe(
       'Reservation successfully cancelled. Your time slot has been released.',
     );
     expect(component.cancelModel().publicId).toBe('');
@@ -213,7 +229,7 @@ describe('PostBookingActionsComponent', () => {
       .expectOne('/api/v1/appointments/public/cancel/bad-id')
       .error(new ProgressEvent('error'), { status: 404, statusText: 'Not Found' });
 
-    expect(flash.errorMessage()).toBe(
+    expect(result('cancel', 'error')).toBe(
       'Verification failed. Please check your Booking Code and Email.',
     );
   });
@@ -236,7 +252,9 @@ describe('PostBookingActionsComponent', () => {
     });
     req.flush(null);
 
-    expect(flash.successMessage()).toBe('Thank you for your review! We appreciate your feedback.');
+    expect(result('review', 'success')).toBe(
+      'Thank you for your review! We appreciate your feedback.',
+    );
     expect(component.reviewModel().rating).toBe(5);
   });
 
@@ -253,7 +271,7 @@ describe('PostBookingActionsComponent', () => {
       .expectOne('/api/v1/reviews/public/bad-id')
       .error(new ProgressEvent('error'), { status: 400, statusText: 'Bad Request' });
 
-    expect(flash.errorMessage()).toBe(
+    expect(result('review', 'error')).toBe(
       'Failed to submit review. Ensure the code is correct and the appointment is completed.',
     );
   });
@@ -282,5 +300,22 @@ describe('PostBookingActionsComponent', () => {
     expect(button('Submit Review').disabled).toBe(false);
     // Neither ratings view has requested the list, so there's nothing to refresh yet.
     httpMock.expectNone('/api/v1/reviews/public/barber-ratings');
+  });
+
+  it('drops a result on the next attempt and when the session changes', () => {
+    component.onCancel();
+    component.onReview();
+    expect(result('cancel', 'error')).not.toBeNull();
+
+    component.cancelModel.set({ publicId: 'c-id', email: 'c@example.com' });
+    component.onCancel();
+    expect(result('cancel', 'error')).toBeNull();
+    expect(result('review', 'error')).not.toBeNull();
+    httpMock.expectOne('/api/v1/appointments/public/cancel/c-id').flush(null);
+    expect(result('cancel', 'success')).not.toBeNull();
+
+    TestBed.inject(SessionEvents).notifySessionStarted();
+    expect(result('cancel', 'success')).toBeNull();
+    expect(result('review', 'error')).toBeNull();
   });
 });

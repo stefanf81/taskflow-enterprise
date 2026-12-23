@@ -10,7 +10,7 @@ export const SUCCESS_BANNER_MS = 4500;
 /**
  * The app-wide alert banner: one dismissible error and one transient success message.
  *
- * Written by the booking wizard, the guest cancel/review forms, the landing page's sign-in
+ * Written by the booking wizard, the landing page's sign-in
  * hand-off and both dashboards; rendered by the wizard (guest page and `/customer/book`), the
  * owner dashboard and the customer portal. A message belongs to the visitor who caused it, so
  * the banner is wiped when an authenticated session ends and when someone signs in. Both happen
