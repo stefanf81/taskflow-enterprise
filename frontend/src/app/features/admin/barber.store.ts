@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject, effect, DestroyRef } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom, merge, Observable } from 'rxjs';
+import { firstValueFrom, map, merge, Observable } from 'rxjs';
 import { AuthState } from '../../core/auth/auth.state';
 import {
   Barber,
@@ -100,12 +100,18 @@ export class BarberStore {
     this.scheduleResource.error() ? 'Could not load the weekly schedule.' : null,
   );
 
+  readonly barbersLoading = this.barbersResource.isLoading;
+  readonly barbersError = computed(() =>
+    this.barbersResource.error() ? 'Could not load barbers.' : null,
+  );
+
   readonly isLoading = computed(
     () => this.barbersResource.isLoading() || this.timeOffsResource.isLoading(),
   );
 
   readonly errorMessage = computed(() => {
-    if (this.barbersResource.error()) return 'Could not load barbers.';
+    const barbersError = this.barbersError();
+    if (barbersError) return barbersError;
     if (this.timeOffsResource.error()) return 'Could not load time off.';
     return null;
   });
@@ -201,6 +207,23 @@ export class BarberStore {
       refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
     }
     return true;
+  }
+
+  /** Returns true only when the server removed the entry. */
+  async removeTimeOff(timeOffId: number): Promise<boolean> {
+    const barberId = this.selectedBarberId();
+    if (!barberId || this.isSaving()) return false;
+    const removed = await this.runTimeOffAction(
+      barberId,
+      this.barbersApi.deleteTimeOff(barberId, timeOffId).pipe(map(() => true)),
+      'Failed to remove time off. Please try again.',
+    );
+    if (this.selectedBarberId() === barberId) {
+      if (removed) this.actionSuccessMessage.set('Time off removed.');
+      // After a refusal too: it may have been removed elsewhere (404).
+      refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
+    }
+    return removed === true;
   }
 
   private async runTimeOffAction<T>(

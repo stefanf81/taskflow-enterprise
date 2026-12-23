@@ -14,6 +14,7 @@ import {
 import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
 import { ShopClock } from '../../../core/shop-clock';
 import { formatLocalDate, formatTime12Hour } from '../../../core/time-utils';
+import { Alert } from '../../../core/ui/alert';
 import { Button } from '../../../core/ui/button';
 import { EmptyState } from '../../../core/ui/empty-state';
 import { Icon } from '../../../core/ui/icon';
@@ -63,7 +64,7 @@ interface CalendarColumn {
  */
 @Component({
   selector: 'app-admin-calendar-tab',
-  imports: [Button, EmptyState, Icon, SegmentedControl, StatusBadge],
+  imports: [Alert, Button, EmptyState, Icon, SegmentedControl, StatusBadge],
   templateUrl: './admin-calendar-tab.html',
 })
 export class AdminCalendarTab {
@@ -85,13 +86,26 @@ export class AdminCalendarTab {
   protected readonly barberFilter = signal(ALL_BARBERS);
 
   private readonly today = computed(() => toLocalDateString(this.shopClock.now()));
+  protected readonly rosterLoading = this.barberStore.barbersLoading;
+  protected readonly rosterError = this.barberStore.barbersError;
+
+  /**
+   * The loaded bookings that fall in the range on screen. The store keeps the previous range's rows
+   * until the new ones arrive: without this, Tuesday's bookings stood under Wednesday's title.
+   */
+  private readonly inRange = computed(() => {
+    const { from, to } = this.store.range();
+    return this.store
+      .appointments()
+      .filter(({ bookingDate }) => bookingDate >= from && bookingDate <= to);
+  });
   /**
    * The roster, plus any barber that only appears in a booking that holds a slot (left the shop
    * since). A denied or cancelled booking is not drawn, so it adds no column and no filter entry.
    */
   protected readonly barberNames = computed(() => {
     const names = new Set(this.barberStore.barbers().map((barber) => barber.name));
-    for (const appointment of this.store.appointments()) {
+    for (const appointment of this.inRange()) {
       names.add(appointment.barberName);
     }
     return [...names].sort((a, b) => a.localeCompare(b));
@@ -106,7 +120,7 @@ export class AdminCalendarTab {
   /** Bookings that hold a slot, in the barber filter (week view). */
   private readonly shown = computed(() => {
     const filter = this.view() === 'week' ? this.activeBarber() : ALL_BARBERS;
-    const appointments = this.store.appointments();
+    const appointments = this.inRange();
     return filter === ALL_BARBERS
       ? appointments
       : appointments.filter((appointment) => appointment.barberName === filter);
@@ -267,6 +281,10 @@ export class AdminCalendarTab {
 
   protected retry(): void {
     this.store.refresh();
+  }
+
+  protected retryRoster(): void {
+    this.barberStore.loadBarbers();
   }
 
   /** The week view's day columns open that day in the day view. */

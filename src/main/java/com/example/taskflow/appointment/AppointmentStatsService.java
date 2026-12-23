@@ -86,6 +86,10 @@ class AppointmentStatsService {
             try {
                 return cache.get(key, loader);
             } catch (Cache.ValueRetrievalException e) {
+                // The query's own error, so a database outage is answered 503 and not 500.
+                if (e.getCause() instanceof RuntimeException queryFailure) {
+                    throw queryFailure;
+                }
                 throw e;
             } catch (RuntimeException e) {
                 log.warn("Stats cache unavailable, computing without it: {}", LogSanitizer.safeMessage(e));

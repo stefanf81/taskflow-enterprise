@@ -80,7 +80,8 @@ class BarberController {
             value = {
                 @ApiResponse(responseCode = "200", description = "Conflict count and revision"),
                 @ApiResponse(responseCode = "400", description = "Invalid time-off data"),
-                @ApiResponse(responseCode = "404", description = "Barber not found")
+                @ApiResponse(responseCode = "404", description = "Barber not found"),
+                @ApiResponse(responseCode = "409", description = "The same time off already exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public SchedulePreviewResponse previewTimeOff(
@@ -103,7 +104,8 @@ class BarberController {
                 @ApiResponse(responseCode = "404", description = "Barber not found"),
                 @ApiResponse(
                         responseCode = "409",
-                        description = "Booking cancellations not confirmed or preview changed")
+                        description =
+                                "Booking cancellations not confirmed, preview changed, or the same time off exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<BarberTimeOffResponse> addTimeOff(
@@ -111,6 +113,23 @@ class BarberController {
             @Valid @RequestBody BarberTimeOffRequest request) {
         validateTimeOffStart(request);
         return new ResponseEntity<>(barberService.addTimeOff(barberId, request), HttpStatus.CREATED);
+    }
+
+    @DeleteMapping("/{barberId}/time-off/{timeOffId}")
+    @Operation(
+            summary = "Remove time-off of a barber",
+            description = "The dates become bookable again. Bookings the time off cancelled stay cancelled.")
+    @ApiResponses(
+            value = {
+                @ApiResponse(responseCode = "204", description = "Time-off period removed"),
+                @ApiResponse(responseCode = "404", description = "Barber or time-off period not found")
+            })
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteTimeOff(
+            @Parameter(description = "Barber database ID") @PathVariable Long barberId,
+            @Parameter(description = "Time-off database ID") @PathVariable Long timeOffId) {
+        barberService.deleteTimeOff(barberId, timeOffId);
+        return ResponseEntity.noContent().build();
     }
 
     private void validateTimeOffStart(BarberTimeOffRequest request) {

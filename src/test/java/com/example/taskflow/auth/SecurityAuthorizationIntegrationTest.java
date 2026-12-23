@@ -169,6 +169,9 @@ class SecurityAuthorizationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(timeOff))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/barbers/1/time-off/1").with(csrf())).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/barbers/1/time-off/1").header("Authorization", customerToken))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/barbers/1/schedule").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/barbers/1/schedule/preview")

@@ -1,4 +1,4 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpRequest, provideHttpClient, withInterceptors } from '@angular/common/http';
 import {
   HttpTestingController,
   TestRequest,
@@ -454,6 +454,26 @@ describe('AuthState (HTTP + interceptor)', () => {
       httpTesting.expectOne('/api/v1/appointments').flush({ content: [] });
 
       expect(bodies).toEqual([{ content: [] }]);
+      expect(unauthorizedCalls).toBe(0);
+      expect(authState.isLoggedIn()).toBe(true);
+    });
+
+    it('renews again when the same request object meets a second expired cookie', () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      setHint();
+      const http = TestBed.inject(HttpClient);
+      // What httpResource.reload() does: a list that stays open sends one request object for hours.
+      const request = new HttpRequest('GET', '/api/v1/appointments');
+
+      for (let expiry = 0; expiry < 2; expiry++) {
+        http.request(request).subscribe();
+        httpTesting.expectOne('/api/v1/appointments').flush(null, { status: 401, statusText: 'x' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
+        httpTesting.expectOne('/api/v1/appointments').flush([]);
+      }
+
       expect(unauthorizedCalls).toBe(0);
       expect(authState.isLoggedIn()).toBe(true);
     });

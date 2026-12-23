@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 
 /**
@@ -217,14 +218,13 @@ class AppointmentStatsServiceTest {
     }
 
     @Test
-    void failingQuery_stillPropagates() {
+    void failingQuery_propagatesAsItsOwnError() {
         when(cacheManager.getCache(AppointmentStatsService.STATS_CACHE)).thenReturn(statsCache);
-        Cache.ValueRetrievalException failure = new Cache.ValueRetrievalException(
-                LocalDate.of(2026, 10, 12), () -> null, new IllegalStateException("db"));
+        var outage = new DataAccessResourceFailureException("db"); // GlobalExceptionHandler answers 503
         when(statsCache.get(any(), ArgumentMatchers.<Callable<AppointmentStatsSnapshot>>any()))
-                .thenThrow(failure);
+                .thenThrow(new Cache.ValueRetrievalException(LocalDate.of(2026, 10, 12), () -> null, outage));
 
-        assertSame(failure, assertThrows(Cache.ValueRetrievalException.class, () -> service.getStatsCached()));
+        assertSame(outage, assertThrows(DataAccessResourceFailureException.class, () -> service.getStatsCached()));
         verify(appointmentRepository, never()).getAppointmentStats(any());
     }
 

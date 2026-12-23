@@ -271,6 +271,15 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
       'Time off added successfully.',
     );
 
+    // Remove it again: the same dates cannot be added twice, so a retry of this test needs it gone.
+    page.once('dialog', (dialog) => void dialog.accept());
+    await schedulesContainer
+      .locator('div.flex', { hasText: 'Annual Summer Vacation' })
+      .getByRole('button', { name: 'Remove time off' })
+      .first()
+      .click();
+    await expect(schedulesContainer.locator('.alert-success')).toContainText('Time off removed.');
+
     // Nav Tab 3: Appointments List, Filter, Search, Deny & Approve
     await page.getByRole('link', { name: 'Appointments', exact: true }).click();
 

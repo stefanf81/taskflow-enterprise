@@ -26,4 +26,7 @@ public interface BarberService {
     SchedulePreviewResponse previewTimeOff(Long barberId, BarberTimeOffRequest request);
 
     BarberTimeOffResponse addTimeOff(Long barberId, BarberTimeOffRequest request);
+
+    /** Makes the period bookable again. Bookings it cancelled stay cancelled. */
+    void deleteTimeOff(Long barberId, Long timeOffId);
 }

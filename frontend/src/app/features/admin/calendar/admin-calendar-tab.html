@@ -13,7 +13,7 @@
       <span>
         @if (isLoading()) {
           Loading bookings…
-        } @else {
+        } @else if (!loadError()) {
           {{ bookingCount() }} {{ bookingCount() === 1 ? 'booking' : 'bookings' }}
         }
       </span>
@@ -72,12 +72,11 @@
     <select
       id="calendar-barber"
       class="form-control w-auto py-2"
-      [value]="activeBarber()"
       (change)="setBarber($any($event.target).value)"
     >
-      <option [value]="allBarbers">All barbers</option>
+      <option [value]="allBarbers" [selected]="activeBarber() === allBarbers">All barbers</option>
       @for (name of barberNames(); track name) {
-        <option [value]="name">{{ name }}</option>
+        <option [value]="name" [selected]="activeBarber() === name">{{ name }}</option>
       }
     </select>
   }
@@ -92,11 +91,22 @@
     <p class="text-sm text-zinc-400 mb-3">{{ notice }}</p>
   }
 
+  @if (rosterError(); as message) {
+    <app-alert tone="error" class="mb-3">
+      {{ message }}
+      <button type="button" appButton="secondary" alertAction (click)="retryRoster()">Retry</button>
+    </app-alert>
+  }
+
   @if (columns().length === 0) {
-    <app-empty-state
-      title="No barbers yet"
-      description="Add a barber under Schedules & Time-Off to see their column."
-    />
+    @if (rosterLoading()) {
+      <p class="text-sm text-zinc-400" role="status">Loading barbers…</p>
+    } @else if (!rosterError()) {
+      <app-empty-state
+        title="No barbers yet"
+        description="Add a barber under Schedules & Time-Off to see their column."
+      />
+    }
   } @else {
     @if (selected(); as appt) {
       <section
@@ -167,7 +177,7 @@
       </section>
     }
 
-    <!-- aria-busy while a range loads: the rows already shown stay until the new ones arrive -->
+    <!-- aria-busy while a range loads: rows already loaded for the shown dates stay until then -->
     <div class="overflow-x-auto rounded-xl border border-white/10" [attr.aria-busy]="isLoading()">
       <table class="w-full border-collapse text-left">
         <caption class="sr-only">

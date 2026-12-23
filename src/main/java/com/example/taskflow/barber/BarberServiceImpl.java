@@ -157,9 +157,36 @@ class BarberServiceImpl implements BarberService {
         return BarberTimeOffResponse.fromEntity(saved);
     }
 
+    @Override
+    @Transactional
+    public void deleteTimeOff(Long barberId, Long timeOffId) {
+        Barber barber = barberRepository
+                .findByIdForUpdate(barberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Barber not found with id: " + barberId));
+        BarberTimeOff timeOff = timeOffRepository
+                .findByIdAndBarberId(timeOffId, barberId)
+                .orElseThrow(() -> new ResourceNotFoundException("Time off not found with id: " + timeOffId));
+        timeOffRepository.delete(timeOff);
+        eventPublisher.publishEvent(
+                AvailabilityChangedEvent.range(barber.getName(), timeOff.getStartDate(), timeOff.getEndDate()));
+        logger.info(
+                "Time off of barber id {} from {} to {} removed.",
+                barberId,
+                timeOff.getStartDate(),
+                timeOff.getEndDate());
+    }
+
     private List<BarberBookings.BookedSlot> timeOffConflicts(Barber barber, BarberTimeOffRequest request) {
         if (!request.isDateRangeValid()) {
             throw new IllegalArgumentException("End date must not be before start date.");
+        }
+        if (request.isTooLong()) {
+            throw new IllegalArgumentException(
+                    "Time off must not be longer than " + BarberTimeOffRequest.MAX_DAYS + " days.");
+        }
+        if (timeOffRepository.existsByBarberIdAndStartDateAndEndDate(
+                barber.getId(), request.startDate(), request.endDate())) {
+            throw new ConflictException("This barber already has time off for exactly these dates.");
         }
         return bookings.upcoming(barber.getName(), request.startDate(), request.endDate());
     }

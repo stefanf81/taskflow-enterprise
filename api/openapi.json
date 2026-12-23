@@ -2759,10 +2759,57 @@
                 }
               }
             },
-            "description": "Booking cancellations not confirmed or preview changed"
+            "description": "Booking cancellations not confirmed, preview changed, or the same time off exists"
           }
         },
         "summary": "Add time-off for a barber",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/time-off/{timeOffId}": {
+      "delete": {
+        "description": "The dates become bookable again. Bookings the time off cancelled stay cancelled.",
+        "operationId": "deleteTimeOff",
+        "parameters": [
+          {
+            "description": "Barber database ID",
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Time-off database ID",
+            "in": "path",
+            "name": "timeOffId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Time-off period removed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber or time-off period not found"
+          }
+        },
+        "summary": "Remove time-off of a barber",
         "tags": [
           "Barber Management"
         ]
@@ -2823,6 +2870,16 @@
               }
             },
             "description": "Barber not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The same time off already exists"
           }
         },
         "summary": "Preview the upcoming bookings a time-off period would cancel",

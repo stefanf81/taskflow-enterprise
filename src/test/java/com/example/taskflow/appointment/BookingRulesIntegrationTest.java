@@ -722,6 +722,46 @@ class BookingRulesIntegrationTest {
         assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
     }
 
+    @Test
+    void timeOffCanBeRemovedOnceAndNotAddedTwiceOrForYears() throws Exception {
+        long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
+        String url = "/api/v1/barbers/" + barberId + "/time-off";
+        postTimeOff(url, TUE, WED).andExpect(status().isCreated());
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+
+        postTimeOff(url, TUE, WED).andExpect(status().isConflict());
+        postTimeOff(url, TUE, TUE.plusDays(366)).andExpect(status().isBadRequest());
+        // An overlapping period is allowed: extending a sick leave.
+        postTimeOff(url, WED, THU).andExpect(status().isCreated());
+
+        long id = barberTimeOffRepository.findByBarberId(barberId).stream()
+                .filter(timeOff -> timeOff.getStartDate().equals(TUE))
+                .findFirst()
+                .orElseThrow()
+                .getId();
+        // Only under its own barber.
+        long other = ensureBarber("Other Barber").getId();
+        deleteTimeOff("/api/v1/barbers/" + other + "/time-off/" + id).andExpect(status().isNotFound());
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+
+        deleteTimeOff(url + "/" + id).andExpect(status().isNoContent());
+        assertEquals(List.of(), busySlots(BARBER, TUE), "removing it frees the cached day at once");
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, WED), "the other period still covers it");
+        deleteTimeOff(url + "/" + id).andExpect(status().isNotFound());
+    }
+
+    private ResultActions postTimeOff(String url, LocalDate start, LocalDate end) throws Exception {
+        return mockMvc.perform(post(url)
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        Map.of("startDate", start.toString(), "endDate", end.toString()))));
+    }
+
+    private ResultActions deleteTimeOff(String url) throws Exception {
+        return mockMvc.perform(delete(url).header("Authorization", adminToken));
+    }
+
     private String previewTimeOff(String url, Map<String, String> request, int count) throws Exception {
         String json = mockMvc.perform(post(url + "/preview")
                         .header("Authorization", adminToken)
