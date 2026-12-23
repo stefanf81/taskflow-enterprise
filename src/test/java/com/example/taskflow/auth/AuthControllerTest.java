@@ -366,7 +366,8 @@ class AuthControllerTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"))
                 .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"))
-                .thenReturn(authentication);
+                .thenReturn(authentication)
+                .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
 
         assertThrows(
                 org.springframework.security.authentication.BadCredentialsException.class,
@@ -378,7 +379,12 @@ class AuthControllerTest {
                 HttpStatus.OK,
                 authController.authenticateUser(request, response).getStatusCode());
 
-        // Counter was reset by the success, so three more failures are allowed again.
+        // Counter was reset by the success: without it, the first of these would be the third failure.
+        for (int i = 0; i < 2; i++) {
+            assertThrows(
+                    org.springframework.security.authentication.BadCredentialsException.class,
+                    () -> authController.authenticateUser(request, response));
+        }
         assertDoesNotThrow(() -> loginAttemptLimiter.checkAllowed("user@test.com"));
     }
 

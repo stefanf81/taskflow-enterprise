@@ -2,9 +2,11 @@ package com.example.taskflow.auth;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.taskflow.auth.internal.UserRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,19 @@ public class JwtSecurityBenchmarkTest {
     @Autowired
     private JwtDecoder jwtDecoder;
 
+    @Autowired
+    private UserRepository users;
+
+    /** Decoding also checks the token's account: it must exist, with this role. */
+    @BeforeEach
+    void createAccount() {
+        if (users.findByEmailIgnoreCase(SUBJECT).isEmpty()) {
+            users.save(new AppUser(SUBJECT, "not-a-password-hash", "Benchmark", "555-0100", "ROLE_CUSTOMER"));
+        }
+    }
+
+    private static final String SUBJECT = "benchmark@example.com";
+
     private static final int ITERATIONS = 1000; // Total ops to execute
     private static final double MAX_PARSE_LATENCY_MS = 1.0; // SLA: token validation must be < 1.0ms
 
@@ -52,7 +67,8 @@ public class JwtSecurityBenchmarkTest {
                     .audience(java.util.List.of("taskflow-api"))
                     .issuedAt(now)
                     .expiresAt(now.plusSeconds(3600))
-                    .subject("benchmark-user")
+                    .subject(SUBJECT)
+                    .claim("scope", "ROLE_CUSTOMER")
                     .build();
             tokens.add(jwtEncoder.encode(JwtEncoderParameters.from(claims)).getTokenValue());
         }
@@ -64,7 +80,7 @@ public class JwtSecurityBenchmarkTest {
         int validCount = 0;
         for (String token : tokens) {
             Jwt decoded = jwtDecoder.decode(token);
-            if (decoded != null && "benchmark-user".equals(decoded.getSubject())) {
+            if (decoded != null && SUBJECT.equals(decoded.getSubject())) {
                 validCount++;
             }
         }

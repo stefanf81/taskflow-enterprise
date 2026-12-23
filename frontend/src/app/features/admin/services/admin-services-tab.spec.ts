@@ -176,4 +176,140 @@ describe('AdminServicesTab', () => {
       expect(restoreButton()!.disabled).toBe(false);
     });
   });
+
+  describe('creating, editing and retiring', () => {
+    const classic = {
+      id: 1,
+      name: 'Classic Haircut',
+      price: 25,
+      durationMinutes: 30,
+      category: 'hair',
+      description: 'Scissors and comb',
+    };
+    const el = () => fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(el().querySelectorAll('button')).find((b) =>
+        b.textContent?.replace(/\s+/g, ' ').trim().startsWith(label),
+      ) as HTMLButtonElement;
+    const click = (label: string) => {
+      button(label).click();
+      fixture.detectChanges();
+    };
+    const field = (id: string) => el().querySelector<HTMLInputElement>(`#service-${id}`)!;
+    const type = (id: string, value: string) => {
+      field(id).value = value;
+      field(id).dispatchEvent(new Event('input'));
+    };
+    /** The menu and the retired list are asked for again after a change. */
+    const reload = async (menu: object[], retired: object[] = []) => {
+      fixture.detectChanges();
+      flush('/api/v1/catalog', menu);
+      flush('/api/v1/catalog/retired', retired);
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => respond([classic]));
+
+    it('creates a service from the form and shows it on the menu', async () => {
+      click('Create service');
+      type('name', '  Hot Towel Shave ');
+      type('price', '32.50');
+      type('duration', '45');
+      type('category', 'beard');
+      click('Save service');
+
+      const post = httpMock.expectOne('/api/v1/catalog');
+      expect(post.request.method).toBe('POST');
+      expect(post.request.body).toEqual({
+        name: 'Hot Towel Shave',
+        price: 32.5,
+        durationMinutes: 45,
+        category: 'beard',
+        description: '',
+      });
+      expect(button('Saving').closest('fieldset')!.disabled).toBe(true);
+      const created = { ...post.request.body, id: 2 };
+      post.flush(created);
+      await reload([classic, created]);
+
+      expect(text()).toContain('Hot Towel Shave created.');
+      expect(field('name')).toBeNull();
+      expect(button('Edit Hot Towel Shave')).toBeDefined();
+    });
+
+    it.each([
+      ['name', ' ', 'Service name is required'],
+      ['price', '0', 'Price must be positive'],
+      ['duration', '20.5', 'Duration must be a whole number'],
+    ])('refuses an invalid %s without a request', (id, value, message) => {
+      click('Edit Classic Haircut');
+      type(id, value);
+      click('Save service');
+
+      httpMock.expectNone('/api/v1/catalog/1');
+      expect(text()).toContain(message);
+      expect(field('name')).not.toBeNull();
+    });
+
+    it('edits a service, starting from its current details', async () => {
+      click('Edit Classic Haircut');
+      expect(
+        ['name', 'price', 'duration', 'category', 'description'].map((f) => field(f).value),
+      ).toEqual(['Classic Haircut', '25', '30', 'hair', 'Scissors and comb']);
+      type('price', '28');
+      click('Save service');
+
+      const put = httpMock.expectOne('/api/v1/catalog/1');
+      expect(put.request.method).toBe('PUT');
+      const { id: _, ...details } = classic;
+      expect(put.request.body).toEqual({ ...details, price: 28 });
+      put.flush({ ...classic, price: 28 });
+      await reload([{ ...classic, price: 28 }]);
+
+      expect(text()).toContain('Classic Haircut updated.');
+      expect(text()).toContain('$28');
+    });
+
+    it('keeps the form and what was typed when saving fails', () => {
+      click('Edit Classic Haircut');
+      type('name', 'Taken Name');
+      click('Save service');
+      flush('/api/v1/catalog/1', { message: 'A service with this name exists.' }, 409);
+      fixture.detectChanges();
+
+      expect(text()).toContain('A service with this name exists.');
+      expect(field('name').value).toBe('Taken Name');
+      expect(button('Save service').closest('fieldset')!.disabled).toBe(false);
+    });
+
+    it('retires a service only after confirmation', async () => {
+      click('Retire Classic Haircut');
+      expect(text()).toContain('Retire Classic Haircut?');
+      click('Cancel');
+      httpMock.expectNone('/api/v1/catalog/1');
+
+      click('Retire Classic Haircut');
+      click('Confirm retire');
+      const remove = httpMock.expectOne('/api/v1/catalog/1');
+      expect(remove.request.method).toBe('DELETE');
+      remove.flush(null);
+      await reload([], [classic]);
+
+      expect(text()).toContain('Classic Haircut removed from the booking menu.');
+      expect(button('Edit Classic Haircut')).toBeUndefined();
+      expect(button('Restore Classic Haircut')).toBeDefined();
+    });
+
+    it('keeps the service on the menu when retiring fails', () => {
+      click('Retire Classic Haircut');
+      click('Confirm retire');
+      flush('/api/v1/catalog/1', {}, 500);
+      fixture.detectChanges();
+
+      expect(text()).toContain('Could not retire Classic Haircut. Please try again.');
+      expect(button('Edit Classic Haircut')).toBeDefined();
+      expect(button('Confirm retire').disabled).toBe(false);
+    });
+  });
 });

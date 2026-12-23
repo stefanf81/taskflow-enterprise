@@ -32,6 +32,8 @@ import org.springframework.context.annotation.Import;
             "spring.threads.virtual.enabled=true",
             "app.rate-limit.enabled=false",
             "app.stats.cache.ttl=0",
+            // As in production. The in-memory cache makes an eviction wait for a running load (§102).
+            "spring.cache.type=redis",
             "spring.datasource.hikari.maximum-pool-size=10",
             "spring.datasource.hikari.minimum-idle=10"
         })

@@ -128,7 +128,7 @@ class GcComparisonBenchmarkTest {
         // Seed appointments — spread across barbers and services for realistic joins
         List<Appointment> appointments = new ArrayList<>(APPOINTMENT_COUNT);
         LocalDate baseDate = LocalDate.of(2026, 1, 1);
-        String[] statuses = {"PENDING", "APPROVED", "COMPLETED", "CANCELLED"};
+        String[] statuses = {"PENDING", "APPROVED", "DENIED", "CANCELLED"};
         String[] times = {"09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"};
         for (int i = 0; i < APPOINTMENT_COUNT; i++) {
             Barber barber = barbers.get(i % BARBER_COUNT);

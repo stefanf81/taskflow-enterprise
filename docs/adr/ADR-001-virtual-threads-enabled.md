@@ -22,10 +22,10 @@ Platform threads, combined with a bounded Tomcat thread pool (`server.tomcat.thr
 
 ## Decision
 
-Benchmark §32 (Virtual Threads vs Platform Threads, I/O-Bound Mixed Workload) and §33 (HikariCP Pool Size Sweep Under Virtual Threads) demonstrated that:
+Based on benchmarks §32 (Virtual Threads vs Platform Threads, I/O-Bound Mixed Workload) and §102 (connection pool size on PostgreSQL). *(Amended 2026-12-23: points 2 and 3 cited §33, which turned out to be invalid.)*
 
 1. Virtual threads are explicitly enabled with `spring.threads.virtual.enabled=true`; this is an application decision, not a Spring Boot default.
-2. **Throughput scales linearly with HikariCP pool size under VT** — pool=50 delivers 5,648 req/s vs PT baseline of 1,908 req/s (2.96× improvement).
+2. **Throughput grows with the HikariCP pool size up to about 25 connections**: 32–37% more than with 10. A pool of 50 adds nothing measurable and has a worse p99.
 3. **The original connection pool saturation concern is mitigated** by increasing `maximum-pool-size` from 10 to 25 for production PostgreSQL.
 4. **The CPU-bound `/login` (BCrypt) regression is absorbed** by the read-heavy workload mix in production (70% reads, 30% writes). *(Amended 2026-11-20, BENCHMARKS §75: that holds for the mix, not for a login flood. A virtual thread keeps its carrier while it hashes, so 64 logins in flight from distinct addresses took the cached catalog to p99 1.0–1.2 s on 4 cores. BCrypt now runs on `BoundedPasswordEncoder`: cores − 1 platform threads, a bounded queue, 503 + Retry-After beyond it; catalog p99 30 ms under the same flood.)*
 

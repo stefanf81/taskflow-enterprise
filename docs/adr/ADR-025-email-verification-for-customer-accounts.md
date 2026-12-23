@@ -74,6 +74,12 @@ replaces the e-mail check in the guest flows and changes them for the mobile app
 - Until an address is verified, someone else can register it again, which signs its owner out and replaces the password,
   or use up its 5 codes for the day. They gain no access; the owner registers again (the next day, if the codes are used
   up). Entering a code once ends this for good.
+- **Accepted risk: whether an address has a verified account can be found out.** Registration answers the same either
+  way, but signing in with the password just registered works for a new or unverified address (decision 8) and fails for a
+  verified one. The attempt is not silent: the owner of a verified account gets the existing notice, and any other
+  address gets a code. Closing this means opening no session until the address is verified, which puts the code between
+  every new customer and their first sign-in and changes the mobile login. What leaks is that someone is a customer, not
+  their bookings. Revisit if registrations for addresses that are not the sender's show up in volume.
 - Every existing customer has to enter a code once. They are told on the web portal, which offers to send one.
 - The code is in the outbox row (plain text, like every outgoing message) until the retention job deletes it. Someone
   who can read that table can read every booking anyway.

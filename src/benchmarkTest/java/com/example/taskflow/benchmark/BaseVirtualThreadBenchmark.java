@@ -200,7 +200,7 @@ abstract class BaseVirtualThreadBenchmark {
 
         // --- Seed appointments ---
         List<Appointment> appointments = new ArrayList<>(APPOINTMENT_COUNT);
-        String[] statuses = {"PENDING", "APPROVED", "COMPLETED", "CANCELLED"};
+        String[] statuses = {"PENDING", "APPROVED", "DENIED", "CANCELLED"};
         String[] timeSlots = {"09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"};
         times = List.of(timeSlots);
         LocalDate baseDate = LocalDate.of(2026, 6, 1);

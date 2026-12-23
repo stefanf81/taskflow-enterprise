@@ -4,10 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalMatchers.aryEq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -21,8 +23,12 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.RedisStringCommands;
+import org.springframework.data.redis.connection.SetCondition;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -493,9 +499,34 @@ class TokenRevocationListRedisTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void theGenerationIsBumpedTogetherWithEveryRestoredBatch() {
-        // restore() writes through executePipelined: covered by the pipeline tests below; here the
-        // read side: a generation that went back to 0 (Redis lost its data) is a change too.
+        list.restore(List.of(
+                new RevokedToken("jti-9", Instant.now().plusSeconds(600)),
+                new RevokedToken("jti-10", Instant.now().plusSeconds(600))));
+
+        // What the pipeline sends: both entries, then one generation increment.
+        ArgumentCaptor<RedisCallback<Object>> batch = ArgumentCaptor.forClass(RedisCallback.class);
+        verify(redis).executePipelined(batch.capture());
+        RedisConnection connection = mock(RedisConnection.class);
+        RedisStringCommands commands = mock(RedisStringCommands.class);
+        when(connection.stringCommands()).thenReturn(commands);
+        batch.getValue().doInRedis(connection);
+
+        InOrder order = inOrder(commands);
+        order.verify(commands).set(aryEq(bytes("revoked:jti-9")), any(), any(SetCondition.class), any());
+        order.verify(commands).set(aryEq(bytes("revoked:jti-10")), any(), any(SetCondition.class), any());
+        order.verify(commands).incr(aryEq(bytes(RedisTokenRevocationStore.GENERATION_KEY)));
+        order.verifyNoMoreInteractions();
+    }
+
+    private static byte[] bytes(String key) {
+        return key.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Redis lost its data: the missing key counts as generation 0, a change like any other. */
+    @Test
+    void aGenerationThatWentBackToZeroDropsTheCachedAnswers() {
         TokenRevocationList caching = cachingList("7");
         redisTtlIs(-2L);
         assertFalse(caching.rejects("jti-1"));

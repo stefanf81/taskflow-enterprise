@@ -227,7 +227,8 @@ class AuthController {
      * The same answer whether or not the address already has an account, so registration cannot be
      * used to find out who is a customer: 201 with {@link #REGISTRATION_RECEIVED}, and the password is
      * hashed on both paths so the timing does not tell either. The owner of an existing account is
-     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). An existing account that
+     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). Signing in afterwards does
+     * still tell a verified address apart: an accepted risk, see ADR-025. An existing account that
      * was never verified is replaced by this registration and gets a code like a new one.
      */
     @PostMapping("/register")
