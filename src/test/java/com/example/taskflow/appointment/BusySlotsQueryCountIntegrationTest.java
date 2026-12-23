@@ -82,8 +82,8 @@ class BusySlotsQueryCountIntegrationTest {
         List<ServiceItemResponse> services = catalogService.getAllServices();
         return services.isEmpty()
                 ? catalogService
-                        .createService(
-                                new ServiceItemRequest("Query Count Cut", new BigDecimal("20.00"), 30, "hair", null))
+                        .createService(new ServiceItemRequest(
+                                "Query Count Cut", new BigDecimal("20.00"), 30, "hair", null, null))
                         .name()
                 : services.getFirst().name();
     }

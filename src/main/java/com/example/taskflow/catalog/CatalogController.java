@@ -68,7 +68,8 @@ class CatalogController {
     @ApiResponses(
             value = {
                 @ApiResponse(responseCode = "201", description = "Service created successfully"),
-                @ApiResponse(responseCode = "400", description = "Invalid service data")
+                @ApiResponse(responseCode = "400", description = "Invalid service data"),
+                @ApiResponse(responseCode = "409", description = "A service with that name exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ServiceItemResponse> createService(@Valid @RequestBody ServiceItemRequest request) {
@@ -81,7 +82,10 @@ class CatalogController {
             value = {
                 @ApiResponse(responseCode = "200", description = "Service updated successfully"),
                 @ApiResponse(responseCode = "400", description = "Invalid service data"),
-                @ApiResponse(responseCode = "404", description = "Service not found")
+                @ApiResponse(responseCode = "404", description = "Service not found"),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "A service with that name exists, or someone else changed this one")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ServiceItemResponse> updateService(

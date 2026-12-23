@@ -69,12 +69,13 @@ public class NotificationOutboxWriter {
                     now(),
                     "PENDING");
             outboxRepository.save(outbox);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             String safeMsg = LogSanitizer.safeMessage(e);
             logger.error("Failed to enqueue status-change notification: {}", safeMsg);
             // Rethrow so the caller's transaction rolls back (the listener runs synchronously
             // inside it); no booking or status change commits without its notification row.
-            throw new RuntimeException("Failed to enqueue notification", e);
+            // The original error: a temporary database failure must be answered 503, not 500.
+            throw e;
         }
     }
 
@@ -98,9 +99,9 @@ public class NotificationOutboxWriter {
                     now(),
                     "PENDING");
             outboxRepository.save(outbox);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             logger.error("Failed to enqueue cancellation notification: {}", LogSanitizer.safeMessage(e));
-            throw new RuntimeException("Failed to enqueue notification", e);
+            throw e;
         }
     }
 
@@ -124,9 +125,9 @@ public class NotificationOutboxWriter {
                     greeting(updated, byGuest), service, barber, date, time);
             outboxRepository.save(
                     new NotificationOutbox(safe(updated.customerEmail()), "EMAIL", message, now(), "PENDING"));
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             logger.error("Failed to enqueue reschedule notification: {}", LogSanitizer.safeMessage(e));
-            throw new RuntimeException("Failed to enqueue notification", e);
+            throw e;
         }
     }
 

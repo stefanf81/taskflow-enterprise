@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Admin payload for creating/updating a service. The limits mirror the V5 columns
@@ -23,4 +24,7 @@ public record ServiceItemRequest(
 
         @NotBlank(message = "Category is required") @Size(max = 50, message = "Category must not exceed 50 characters") String category,
 
-        @Size(max = 500, message = "Description must not exceed 500 characters") String description) {}
+        @Size(max = 500, message = "Description must not exceed 500 characters") String description,
+
+        /** The version the edit started from; a different current one is a 409. Without it nothing is compared. */
+        @Nullable Long version) {}

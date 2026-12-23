@@ -90,6 +90,7 @@ export const barberTimeOffResponseContract = object({
 export const calendarAppointmentResponseContract = object({
   barberName: string(),
   bookingDate: string(),
+  bookingEndTime: string(),
   bookingTime: string(),
   customerEmail: string(),
   customerName: string(),
@@ -151,6 +152,7 @@ export const retailProductResponseContract = object({
   price: number(),
   sizeLabel: optional(string()),
   sortOrder: number(),
+  version: optional(number()),
 });
 
 export const schedulePreviewResponseContract = object({
@@ -165,6 +167,7 @@ export const serviceItemResponseContract = object({
   id: number(),
   name: string(),
   price: number(),
+  version: optional(number()),
 });
 
 export const shopInfoResponseContract = object({

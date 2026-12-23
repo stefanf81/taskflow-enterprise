@@ -40,8 +40,10 @@ answering differently for an unknown booking and a wrong e-mail) had already bee
    for its first code with *resend*.
 6. **The code travels through the notification outbox**, written in the transaction that stores its hash
    (`EmailVerificationCodeIssuedEvent` → `VerificationCodeNotifier`), so a code is sent if and only if it was saved. A
-   failure to issue the code never turns registration into a 500 (its answer must stay identical for new and existing
-   addresses); the customer asks for a new code.
+   new account and its first code are one transaction (`EmailVerificationService.register`). With two, a second
+   registration of the address could take the account over in between, and saving the code then restored the first
+   registration's password. So if the code cannot be stored, no account is created and registration answers with the
+   error. Only a database failure does that; during one, a new address can be told from an existing one.
 7. **Clients learn the state from the session**: `emailVerified` on the login, refresh and `/auth/me` responses (web)
    and the mobile login and refresh responses. The web portal shows the code form instead of the booking list until
    it is true and does not request the list before then.

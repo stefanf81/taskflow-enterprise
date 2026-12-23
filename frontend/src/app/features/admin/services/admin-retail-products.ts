@@ -220,6 +220,8 @@ export class AdminRetailProducts {
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<number | null>(null);
+  /** The version the edit started from, so a change someone else made since is not undone. */
+  private editingVersion: number | undefined;
   protected readonly deletingId = signal<number | null>(null);
   protected readonly draft = signal<ProductDraft>(emptyDraft(1));
   protected readonly isSaving = signal(false);
@@ -230,6 +232,7 @@ export class AdminRetailProducts {
     if (this.isSaving()) return;
     const last = this.store.products().at(-1)?.sortOrder ?? 0;
     this.editingId.set(product?.id ?? null);
+    this.editingVersion = product?.version;
     this.draft.set(
       product
         ? {
@@ -259,6 +262,7 @@ export class AdminRetailProducts {
       price: Number(draft.price),
       // Number('') is 0: a cleared field would move the product to the top instead of failing.
       sortOrder: draft.sortOrder.trim() ? Number(draft.sortOrder) : Number.NaN,
+      version: this.editingVersion,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the product details.');
@@ -304,6 +308,8 @@ export class AdminRetailProducts {
       error: (error) => {
         this.isSaving.set(false);
         this.actionError.set(extractApiError(error, fallbackError));
+        // Changed by someone else: opening it again must show (and start from) the current one.
+        if (error?.status === 409) this.store.reload();
       },
     });
   }

@@ -3,7 +3,7 @@ import { HttpContext, httpResource } from '@angular/common/http';
 import { ServiceItem } from '../../types/api';
 import { CatalogApi } from '../api/catalog-api';
 import { PUBLIC_REQUEST } from '../http/public-request.token';
-import { refreshResource, safeResourceValue } from '../resource-utils';
+import { hasLoadedOnce, refreshResource, safeResourceValue } from '../resource-utils';
 import { isServerRender } from '../platform';
 import { serviceItemResponseListSchema } from '@taskflow/schemas';
 
@@ -42,10 +42,7 @@ export class ServiceCatalogStore {
    * identically on the server and in the browser, and hydration still matches. Once this turns
    * true an empty list really means "no services", not "not here yet".
    */
-  readonly hasLoaded = computed(() => {
-    const status = this.servicesResource.status();
-    return status === 'resolved' || status === 'local';
-  });
+  readonly hasLoaded = hasLoadedOnce(this.servicesResource);
   readonly errorMessage = computed(() => {
     const err = this.servicesResource.error();
     return err ? 'Could not load service catalog.' : null;

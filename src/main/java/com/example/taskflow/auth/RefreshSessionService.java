@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -53,7 +54,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 class RefreshSessionService {
-    static final String SESSION_CLAIM = "sid";
+    static final String SESSION_CLAIM = SessionRevokedEvent.SESSION_CLAIM;
     static final Duration CACHE_TTL = Duration.ofSeconds(10);
     static final int MAX_CACHED = 10_000;
     private static final Duration WARN_INTERVAL = Duration.ofSeconds(30);
@@ -63,6 +64,7 @@ class RefreshSessionService {
     private final JdbcTemplate jdbc;
     private final RefreshProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
     private final AtomicReference<Instant> lastWarning = new AtomicReference<>(Instant.EPOCH);
 
@@ -85,14 +87,16 @@ class RefreshSessionService {
     private record SessionState(boolean revoked, Instant expiresAt, String username) {}
 
     @Autowired
-    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties) {
-        this(jdbc, properties, TokenProvider.TOKEN_CLOCK);
+    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties, ApplicationEventPublisher events) {
+        this(jdbc, properties, TokenProvider.TOKEN_CLOCK, events);
     }
 
-    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties, Clock clock) {
+    RefreshSessionService(
+            JdbcTemplate jdbc, RefreshProperties properties, Clock clock, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.clock = clock;
+        this.events = events;
     }
 
     @Transactional
@@ -291,8 +295,12 @@ class RefreshSessionService {
                 @Override
                 public void afterCommit() {
                     cache.remove(id);
+                    // Not earlier: a stream closed before the commit could reconnect with the same token.
+                    events.publishEvent(new SessionRevokedEvent(id));
                 }
             });
+        } else {
+            events.publishEvent(new SessionRevokedEvent(id));
         }
     }
 

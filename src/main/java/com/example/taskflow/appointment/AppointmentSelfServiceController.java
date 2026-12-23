@@ -50,6 +50,7 @@ class AppointmentSelfServiceController {
     @Operation(summary = "Export my appointment as an iCalendar file")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Calendar content and suggested .ics filename"),
+        @ApiResponse(responseCode = "403", description = "Email address not verified yet"),
         @ApiResponse(responseCode = "404", description = "Booking not found or not owned by user"),
         @ApiResponse(responseCode = "409", description = "Declined or cancelled booking")
     })
@@ -85,6 +86,7 @@ class AppointmentSelfServiceController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Start times the booking cannot move to"),
         @ApiResponse(responseCode = "400", description = "Invalid date"),
+        @ApiResponse(responseCode = "403", description = "Email address not verified yet"),
         @ApiResponse(responseCode = "404", description = "Booking not found or not owned by user"),
         @ApiResponse(responseCode = "409", description = "Booking cannot be rescheduled")
     })
@@ -119,6 +121,7 @@ class AppointmentSelfServiceController {
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Appointment moved; approval is pending again"),
         @ApiResponse(responseCode = "400", description = "Invalid slot or outside booking window"),
+        @ApiResponse(responseCode = "403", description = "Email address not verified yet"),
         @ApiResponse(responseCode = "404", description = "Booking not found or not owned by user"),
         @ApiResponse(responseCode = "409", description = "Booking cannot move, slot unavailable, or concurrent change")
     })

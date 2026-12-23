@@ -3,7 +3,7 @@ const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { test } = require('node:test');
 
-const { lockfileProblems } = require('./check-dependency-tree.js');
+const { lockfileProblems, parseTree } = require('./check-dependency-tree.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const registry = (name, version) => ({
@@ -58,4 +58,19 @@ test('requiring the script does not run npm ls', () => {
     encoding: 'utf8',
   });
   assert.equal(out, '');
+});
+
+test('an empty or failed `npm ls` is not a tree without problems', () => {
+  assert.throws(() => parseTree(''), /no JSON/);
+  assert.throws(() => parseTree('{}'), /no packages/);
+  assert.throws(() => parseTree('{"name":"root","dependencies":{}}'), /no packages/);
+  assert.throws(
+    () => parseTree('{"error":{"code":"EJSONPARSE","summary":"bad package.json"}}'),
+    /EJSONPARSE bad package\.json/,
+  );
+});
+
+test('the problems `npm ls` reports itself are left to the range checks', () => {
+  const tree = { error: { code: 'ELSPROBLEMS', summary: 'invalid: x' }, dependencies: { x: {} } };
+  assert.deepEqual(parseTree(JSON.stringify(tree)), tree);
 });

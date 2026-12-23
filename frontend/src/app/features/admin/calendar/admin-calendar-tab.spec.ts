@@ -26,6 +26,7 @@ const item = (
   barberName,
   bookingDate,
   bookingTime,
+  bookingEndTime: bookingTime.replace(/:\d\d$/, ':45'),
   serviceType: 'Classic Haircut',
   status,
 });
@@ -117,8 +118,8 @@ describe('AdminCalendarTab', () => {
 
   it('draws only bookings that hold a slot, in their barber and hour', () => {
     expect(events()).toEqual([
-      '9:00 AM Customer 1 Classic Haircut',
-      '10:30 AM Customer 2 Classic Haircut',
+      '9:00 AM – 9:45 AM Customer 1 Classic Haircut',
+      '10:30 AM – 10:45 AM Customer 2 Classic Haircut',
     ]);
     const cells = Array.from(el().querySelectorAll('tbody tr')).map((row) =>
       Array.from(row.querySelectorAll('td')).map(
@@ -173,8 +174,8 @@ describe('AdminCalendarTab', () => {
     ]);
     // the barber shows on each booking when no barber is chosen
     expect(events()).toEqual([
-      '9:00 AM Customer 1 Classic Haircut · Alex',
-      '10:30 AM Customer 2 Classic Haircut · Sara',
+      '9:00 AM – 9:45 AM Customer 1 Classic Haircut · Alex',
+      '10:30 AM – 10:45 AM Customer 2 Classic Haircut · Sara',
     ]);
 
     const thursday = Array.from(el().querySelectorAll('thead th button')).find((b) =>
@@ -204,7 +205,7 @@ describe('AdminCalendarTab', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
-    expect(events()).toEqual(['10:30 AM Customer 2 Classic Haircut']);
+    expect(events()).toEqual(['10:30 AM – 10:45 AM Customer 2 Classic Haircut']);
     expect(el().textContent).toContain('1 booking');
   });
 
@@ -235,7 +236,7 @@ describe('AdminCalendarTab', () => {
     select.value = 'Kim';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(events()).toEqual(['2:00 PM Customer 6 Classic Haircut']);
+    expect(events()).toEqual(['2:00 PM – 2:45 PM Customer 6 Classic Haircut']);
 
     // Kim's booking was cancelled: Kim (not on the roster) leaves the list, the filter with it.
     store.refresh();
@@ -243,7 +244,7 @@ describe('AdminCalendarTab', () => {
     expect(Array.from(select.options).map((o) => o.textContent?.trim())).not.toContain('Kim');
     expect(select.value).toBe('');
     // All barbers again, so each booking names its barber.
-    expect(events()).toEqual(['9:00 AM Customer 1 Classic Haircut · Alex']);
+    expect(events()).toEqual(['9:00 AM – 9:45 AM Customer 1 Classic Haircut · Alex']);
   });
 
   it('shows the active barber filter when the week view is opened again', async () => {
@@ -271,7 +272,7 @@ describe('AdminCalendarTab', () => {
     view('Week');
     await answer(week);
 
-    expect(events()).toEqual(['10:30 AM Customer 2 Classic Haircut']);
+    expect(events()).toEqual(['10:30 AM – 10:45 AM Customer 2 Classic Haircut']);
     expect(select().value).toBe('Sara');
   });
 
@@ -283,7 +284,7 @@ describe('AdminCalendarTab', () => {
     expect(events()).toEqual([]);
 
     await answer([item(3, 'Alex', '2026-11-25', '11:00')]);
-    expect(events()).toEqual(['11:00 AM Customer 3 Classic Haircut']);
+    expect(events()).toEqual(['11:00 AM – 11:45 AM Customer 3 Classic Haircut']);
   });
 
   it('says the barbers are loading or could not be loaded, not that there are none', async () => {
@@ -315,8 +316,27 @@ describe('AdminCalendarTab', () => {
     expect(el().textContent).toContain('No barbers yet');
   });
 
-  it('offers a retry when the calendar cannot be loaded', async () => {
+  it('keeps the loaded bookings and the open panel when a refresh fails', async () => {
     store.refresh();
+    await answer([item(1, 'Alex', '2026-11-24', '10:00')]);
+    el().querySelector<HTMLButtonElement>('.calendar-event')!.click();
+    fixture.detectChanges();
+
+    store.refresh();
+    TestBed.tick();
+    http
+      .match((r) => r.url === '/api/v1/appointments/calendar')
+      .forEach((r) => r.flush(null, { status: 500, statusText: 'Server Error' }));
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+
+    expect(el().querySelector('[role="alert"]')?.textContent).toContain('may be out of date');
+    expect(events()).toEqual(['10:00 AM – 10:45 AM Customer 1 Classic Haircut']);
+    expect(el().querySelector('section[aria-label="Selected booking"]')).not.toBeNull();
+  });
+
+  it('offers a retry when the calendar cannot be loaded', async () => {
+    store.step(1); // a day that has not been loaded
     TestBed.tick();
     http
       .match((r) => r.url === '/api/v1/appointments/calendar')

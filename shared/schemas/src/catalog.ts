@@ -26,6 +26,8 @@ export const serviceItemSchema = object({
   durationMinutes: int("Duration must be a whole number").check(positive("Duration must be positive"), maximum(1440, "Duration must not exceed 1440 minutes")),
   category: string().check(trim(), minLength(1, "Category is required"), maxLength(50, "Category must not exceed 50 characters")),
   description: optional(string().check(maxLength(500, "Description must not exceed 500 characters"))),
+  /** On an update: the version the edit started from. The server answers 409 if it has changed since. */
+  version: optional(int()),
 });
 
 export type ServiceItemRequest = zInfer<typeof serviceItemSchema>;
@@ -59,6 +61,8 @@ export const serviceItemResponseSchema = object({
   category: string(),
   // The backend omits null/empty descriptions (NON_NULL Jackson inclusion).
   description: omittedAsEmptyString(),
+  // Send it back with an edit. Missing only from a list cached before the field existed.
+  version: optional(number()),
 });
 
 export type ServiceItemResponse = zInfer<typeof serviceItemResponseSchema>;

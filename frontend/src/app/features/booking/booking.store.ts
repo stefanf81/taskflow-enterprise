@@ -315,6 +315,11 @@ export class BookingStore {
   private idempotencyKey: string | null = null;
   private idempotencyFingerprint: string | null = null;
 
+  /** The slot of a refused submit, until the availability re-check that follows has answered. */
+  private readonly refusedSlot = signal<{ barberName: string; date: string; time: string } | null>(
+    null,
+  );
+
   /** Contact details of the signed-in customer, re-applied whenever the form resets. */
   private sessionContact = NO_CONTACT;
   /** Re-arms {@link watchToday}'s midnight timer once `/public/shop` delivers the shop's zone. */
@@ -334,6 +339,26 @@ export class BookingStore {
       if (this.catalogStore.isLoading()) return;
       lastLookbookSeq = pick.seq;
       untracked(() => this.selectLookbookStyle(pick.serviceName, pick.category, pick.serviceId));
+    });
+
+    // A refused submit re-checks availability. If the slot turns out to be taken, the time has to be
+    // picked again: back to step 3. Any other refusal is about the details, so step 4 stays.
+    effect(() => {
+      const refused = this.refusedSlot();
+      if (!refused || this.isCheckingSlots()) return;
+      untracked(() => {
+        this.refusedSlot.set(null);
+        const { barberName, bookingDate, bookingTime } = this.bookingModel();
+        if (
+          this.activeStep() === 4 &&
+          barberName === refused.barberName &&
+          bookingDate === refused.date &&
+          bookingTime === refused.time &&
+          this.busySlots().includes(refused.time)
+        ) {
+          this.activeStep.set(3);
+        }
+      });
     });
 
     // The shop's zone arrives after the first render: re-read "now" in it and re-arm midnight.
@@ -723,6 +748,7 @@ export class BookingStore {
     // blindly (B4).
     if (this.busySlots().includes(model.bookingTime)) {
       errorMessage.set('That time slot was just taken. Please pick another slot.');
+      this.activeStep.set(3);
       this.retrySlots();
       return;
     }
@@ -793,7 +819,14 @@ export class BookingStore {
           this.isSubmitting.set(false);
           // A refusal (400, 409) is most often a slot taken since the last check: ask again, or
           // the grid keeps offering it and every retry fails the same way.
-          if (err?.status === 400 || err?.status === 409) this.retrySlots();
+          if (err?.status === 400 || err?.status === 409) {
+            this.refusedSlot.set({
+              barberName: model.barberName,
+              date: model.bookingDate,
+              time: model.bookingTime,
+            });
+            this.retrySlots();
+          }
         },
       });
   }

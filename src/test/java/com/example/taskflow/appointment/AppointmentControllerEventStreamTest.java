@@ -47,30 +47,31 @@ class AppointmentControllerEventStreamTest {
                 .header("alg", "none")
                 .subject("admin")
                 .jti("jti-1")
+                .claim("sid", "session-1")
                 .issuedAt(expiresAt.minusSeconds(3600))
                 .expiresAt(expiresAt)
                 .build();
         SseEmitter emitter = new SseEmitter();
-        when(streams.subscribe("admin", expiresAt, "jti-1")).thenReturn(emitter);
+        when(streams.subscribe("admin", expiresAt, "jti-1", "session-1")).thenReturn(emitter);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         SseEmitter result = controller.streamAppointmentEvents(new JwtAuthenticationToken(jwt, List.of()), response);
 
         assertEquals(emitter, result);
-        // the id lets a logout (token revocation) close this stream immediately
-        verify(streams).subscribe("admin", expiresAt, "jti-1");
+        // the ids let a logout (token or session revocation) close this stream immediately
+        verify(streams).subscribe("admin", expiresAt, "jti-1", "session-1");
         assertEquals("no-cache", response.getHeader("Cache-Control"));
         assertEquals("no", response.getHeader("X-Accel-Buffering"));
     }
 
     @Test
     void nonJwtPrincipalHasNoExpiry() {
-        when(streams.subscribe(any(), any(), any())).thenReturn(new SseEmitter());
+        when(streams.subscribe(any(), any(), any(), any())).thenReturn(new SseEmitter());
 
         assertNotNull(controller.streamAppointmentEvents(
                 new UsernamePasswordAuthenticationToken("admin", "n/a"), new MockHttpServletResponse()));
 
-        verify(streams).subscribe("admin", null, null);
+        verify(streams).subscribe("admin", null, null, null);
     }
 
     @Test

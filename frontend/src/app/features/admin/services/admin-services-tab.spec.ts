@@ -276,6 +276,8 @@ describe('AdminServicesTab', () => {
       type('name', 'Taken Name');
       click('Save service');
       flush('/api/v1/catalog/1', { message: 'A service with this name exists.' }, 409);
+      TestBed.tick();
+      httpMock.expectOne('/api/v1/catalog').flush([]); // read again: someone else may have changed it
       fixture.detectChanges();
 
       expect(text()).toContain('A service with this name exists.');

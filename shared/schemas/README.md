@@ -70,9 +70,13 @@ The schemas are written with `zod/mini`, the functional API of the same `zod` 4 
 
 ## Quality Gates
 
-To verify that the shared package dependencies are intact and the lockfile is clean:
+This package has no tests of its own: the frontend's type check and unit tests (including the parity specs against `src/generated/`) cover it.
 
 ```bash
 # from the repository root
-npm ci --workspace shared/schemas
+npm ci
+npm run lint:all
+npm run test:frontend
 ```
+
+Always install the whole workspace. `npm ci --workspace shared/schemas` deletes the root `node_modules` and reinstalls this package only.

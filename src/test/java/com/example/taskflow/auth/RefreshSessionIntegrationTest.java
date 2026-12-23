@@ -101,7 +101,7 @@ class RefreshSessionIntegrationTest {
     @Test
     void aLoginCheckedAgainstAReplacedPasswordOpensNoSession() {
         RefreshSessionService service =
-                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), new MutableClock());
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), new MutableClock(), event -> {});
         AccountUserDetails checked = new AccountUserDetails(
                 userRepository.findByEmailIgnoreCase("customer@taskflow.com").orElseThrow());
         Authentication login =
@@ -117,7 +117,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void aReplayWithinTheGraceWindowGetsAnotherCredentialAndKeepsTheFamily() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued login = service.create(CUSTOMER);
 
         RefreshSessionService.Issued first =
@@ -137,7 +138,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void aReplayAfterTheGraceWindowRevokesTheWholeFamily() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued login = service.create(CUSTOMER);
         RefreshSessionService.Issued next = service.rotate(login.refreshToken()).orElseThrow();
 
@@ -151,7 +153,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void aGraceWindowCopyDoesNotForkTheFamilyOnceTheClientRenewsAgain() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued login = service.create(CUSTOMER);
         RefreshSessionService.Issued client =
                 service.rotate(login.refreshToken()).orElseThrow();
@@ -173,7 +176,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void theClientKeepsTheCopyWhenItsOwnResponseWasLost() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued login = service.create(CUSTOMER);
         // The first answer never reached the client, which retries with the same credential.
         RefreshSessionService.Issued lost = service.rotate(login.refreshToken()).orElseThrow();
@@ -191,7 +195,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void purgeDeletesRevokedAndExpiredFamiliesWithTheirCredentials() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService service = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued kept = service.create(CUSTOMER);
         RefreshSessionService.Issued loggedOut = service.create(CUSTOMER);
         service.revokeSession(loggedOut.id());
@@ -209,7 +214,8 @@ class RefreshSessionIntegrationTest {
     @Test
     void theSessionCheckRejectsTokensWithoutFreshSessionState() {
         MutableClock clock = new MutableClock();
-        RefreshSessionService real = new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock);
+        RefreshSessionService real =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, event -> {});
         RefreshSessionService.Issued login = real.create(CUSTOMER);
 
         AtomicBoolean down = new AtomicBoolean(true);
@@ -221,7 +227,7 @@ class RefreshSessionIntegrationTest {
             return delegate.answer(invocation);
         });
         RefreshSessionService verifier =
-                new RefreshSessionService(database, new RefreshProperties(3600, 3600, 30), clock);
+                new RefreshSessionService(database, new RefreshProperties(3600, 3600, 30), clock, event -> {});
 
         assertTrue(verifier.validate(tokenOf(login)).hasErrors(), "no cached state during an outage");
         down.set(false);
@@ -235,6 +241,25 @@ class RefreshSessionIntegrationTest {
         down.set(false);
         assertTrue(verifier.validate(tokenOf(login)).hasErrors(), "recovery reads the revocation");
         assertEquals(Optional.empty(), real.rotate(login.refreshToken()));
+    }
+
+    @Test
+    void reuseAndLogoutAnnounceTheRevokedSession() {
+        MutableClock clock = new MutableClock();
+        List<Object> published = new java.util.ArrayList<>();
+        RefreshSessionService service =
+                new RefreshSessionService(jdbc, new RefreshProperties(3600, 3600, 30), clock, published::add);
+        RefreshSessionService.Issued stolen = service.create(CUSTOMER);
+        service.rotate(stolen.refreshToken()).orElseThrow();
+        assertEquals(List.of(), published);
+
+        clock.advance(Duration.ofSeconds(31));
+        assertEquals(Optional.empty(), service.rotate(stolen.refreshToken()));
+        assertEquals(List.of(new SessionRevokedEvent(stolen.id())), published);
+
+        RefreshSessionService.Issued loggedOut = service.create(CUSTOMER);
+        service.revoke(loggedOut.refreshToken());
+        assertEquals(new SessionRevokedEvent(loggedOut.id()), published.getLast());
     }
 
     @BeforeEach

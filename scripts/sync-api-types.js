@@ -67,6 +67,9 @@ function responseSchemaNames(spec) {
 // ---------------------------------------------------------------------------
 // JSON Schema → TypeScript type mapping
 // ---------------------------------------------------------------------------
+// Response fields with no meaningful empty value: these stay optional in the types.
+const OPTIONAL_RESPONSE_FIELDS = new Set(['version']);
+
 // Response DTO fields are all typed as present: the hand-written validators turn an omitted
 // nullable field into its empty value ("omitted means empty"), and the apps use the parsed value.
 let RESPONSE_SCHEMAS = new Set();
@@ -120,7 +123,9 @@ function mapSchemaType(schema, schemas, schemaName, pathLabel = schemaName || 's
       if (schema.properties) {
         const props = Object.entries(schema.properties)
           .map(([key, prop]) => {
-            const required = schema.required?.includes(key) || RESPONSE_SCHEMAS.has(schemaName);
+            const required =
+              schema.required?.includes(key) ||
+              (RESPONSE_SCHEMAS.has(schemaName) && !OPTIONAL_RESPONSE_FIELDS.has(key));
             const opt = required ? '' : '?';
             const type = mapSchemaType(prop, schemas, undefined, `${pathLabel}.${key}`);
             const desc = prop.description ? `  /** ${sanitizeComment(prop.description)} */\n` : '';

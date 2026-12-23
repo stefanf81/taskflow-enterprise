@@ -9,6 +9,8 @@ export const calendarAppointmentResponseSchema = object({
   barberName: string(),
   bookingDate: string(),
   bookingTime: string(),
+  /** `HH:mm`: the end of the booked interval, from the length the service had when it was booked. */
+  bookingEndTime: string(),
   serviceType: string(),
   status: zEnum(["PENDING", "APPROVED"]),
 });

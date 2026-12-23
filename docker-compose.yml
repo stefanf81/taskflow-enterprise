@@ -102,7 +102,7 @@ services:
     # start interval probes every second while the database boots instead of waiting
     # a full interval for the first probe.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -128,6 +128,8 @@ services:
     container_name: taskflow-backend
     environment:
       - SPRING_PROFILES_ACTIVE=prod
+      # The account the db service creates (the prod profile defaults to postgres).
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
       # Span export is off unless Jaeger runs: it only starts with the `observability` profile,
       # and without it every sampled span (10%) is a failed DNS lookup plus an ERROR line, noise
@@ -141,9 +143,9 @@ services:
       - LOGGING_STRUCTURED_FORMAT_CONSOLE=${LOGGING_STRUCTURED_FORMAT_CONSOLE:-}
       # CORS: same-origin SPA→nginx→backend requests bypass CORS entirely, but
       # state-changing POST/PUT still carry an Origin header that Spring checks
-      # against this list. Whitelist both loopback hostnames so the E2E stack
+      # against this list. The default allows both loopback hostnames so the E2E stack
       # passes whether Playwright drives the browser via localhost or 127.0.0.1.
-      - APP_CORS_ALLOWED_ORIGINS=http://localhost:4200,http://127.0.0.1:4200
+      - APP_CORS_ALLOWED_ORIGINS=${APP_CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}
       # The local E2E suite shares one client IP and would exhaust the production
       # 20/min auth bucket (login/register/refresh/logout) mid-suite. verify.sh
       # and `npm run e2e:docker` export a higher value; normal local runs keep 20.

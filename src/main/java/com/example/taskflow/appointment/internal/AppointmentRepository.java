@@ -28,7 +28,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long>,
     @Query("""
         SELECT new com.example.taskflow.appointment.CalendarAppointmentResponse(
             a.id, a.customerName, a.customerEmail, a.customerPhone, a.barberName,
-            a.bookingDate, a.bookingTime, a.serviceType, a.status)
+            a.bookingDate, a.bookingTime, a.bookingEndTime, a.serviceType, a.status)
         FROM Appointment a
         WHERE a.bookingDate BETWEEN :from AND :to
           AND a.status IN (com.example.taskflow.appointment.AppointmentStatus.PENDING,

@@ -82,6 +82,26 @@ function lockfileProblems(lock) {
   return problems;
 }
 
+/**
+ * The tree `npm ls --json` printed. It also exits 1 for the problems this script judges itself, so
+ * the exit code says nothing; an empty or error answer must not pass as a tree without problems.
+ */
+function parseTree(output) {
+  let tree;
+  try {
+    tree = JSON.parse(output);
+  } catch {
+    throw new Error('npm ls printed no JSON.');
+  }
+  if (tree?.error && tree.error.code !== 'ELSPROBLEMS') {
+    throw new Error(`npm ls failed: ${tree.error.code ?? ''} ${tree.error.summary ?? ''}`.trim());
+  }
+  if (!tree?.dependencies || Object.keys(tree.dependencies).length === 0) {
+    throw new Error('npm ls found no packages. Run `npm ci` first.');
+  }
+  return tree;
+}
+
 function checkLockfile() {
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
   const problems = lockfileProblems(lock);
@@ -97,7 +117,7 @@ function checkLockfile() {
 }
 
 if (require.main !== module) {
-  module.exports = { lockfileProblems };
+  module.exports = { lockfileProblems, parseTree };
   return;
 }
 
@@ -116,7 +136,13 @@ try {
   // npm ls exits 1 when it finds problems; the JSON on stdout still describes them.
   output = error.stdout;
 }
-const tree = JSON.parse(output);
+let tree;
+try {
+  tree = parseTree(output);
+} catch (error) {
+  console.error(`Cannot check the dependency tree: ${error.message}`);
+  process.exit(1);
+}
 
 const failures = [];
 const tolerated = [];

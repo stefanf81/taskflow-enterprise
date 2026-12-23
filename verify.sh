@@ -145,6 +145,8 @@ fi
 run_step 'workspace lint, types and formatting' npm run lint:all
 run_step 'OpenAPI baseline validation (not live drift)' npm run api:spec:check
 run_step 'generated API types' npm run sync:api-types:check
+run_step 'shared domain tests' npm run test:domain
+run_step 'shared theme tests' npm run test:theme
 run_step 'frontend tests and coverage' npm --prefix frontend test -- --watch=false --coverage
 if [ "$QUICK" = true ] && [ -z "${TASKFLOW_TEST_POSTGRES_URL:-}" ]; then
   command -v docker >/dev/null 2>&1 || {

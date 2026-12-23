@@ -13,7 +13,7 @@
       <span>
         @if (isLoading()) {
           Loading bookings…
-        } @else if (!loadError()) {
+        } @else if (!loadError() || rangeLoaded()) {
           {{ bookingCount() }} {{ bookingCount() === 1 ? 'booking' : 'bookings' }}
         }
       </span>
@@ -82,11 +82,18 @@
   }
 </div>
 
-@if (loadError(); as message) {
-  <app-empty-state kind="error" [title]="message">
+@if (loadError() && !rangeLoaded()) {
+  <app-empty-state kind="error" [title]="loadError()!">
     <button type="button" appButton="secondary" (click)="retry()">Retry</button>
   </app-empty-state>
 } @else {
+  <!-- A failed refresh keeps the bookings already loaded (and an open booking panel). -->
+  @if (loadError(); as message) {
+    <app-alert tone="error" class="mb-3">
+      {{ message }} The bookings below may be out of date.
+      <button type="button" appButton="secondary" alertAction (click)="retry()">Retry</button>
+    </app-alert>
+  }
   @if (closedNotice(); as notice) {
     <p class="text-sm text-zinc-400 mb-3">{{ notice }}</p>
   }
@@ -127,7 +134,7 @@
           <p class="m-0 mt-0.5 text-xs text-zinc-300">
             <strong class="font-semibold text-accent">{{ appt.serviceType }}</strong>
             with <strong class="font-semibold text-zinc-100">{{ appt.barberName }}</strong> ·
-            {{ date(appt.bookingDate) }} at {{ time(appt.bookingTime) }}
+            {{ date(appt.bookingDate) }}, {{ timeRange(appt) }}
           </p>
           <p class="m-0 mt-0.5 text-xs text-zinc-500">
             {{ appt.customerEmail }} · {{ appt.customerPhone }}
@@ -246,7 +253,7 @@
                       [class.mb-1.5]="!$last"
                       [attr.aria-pressed]="appt.id === selectedId()"
                       [attr.aria-label]="
-                        time(appt.bookingTime) +
+                        timeRange(appt) +
                         ', ' +
                         appt.customerName +
                         ', ' +
@@ -258,7 +265,7 @@
                       "
                       (click)="select(appt, $event)"
                     >
-                      <span class="font-bold">{{ time(appt.bookingTime) }}</span>
+                      <span class="font-bold">{{ timeRange(appt) }}</span>
                       <span class="font-semibold"> {{ appt.customerName }}</span>
                       <span class="block opacity-70">
                         {{ appt.serviceType }}

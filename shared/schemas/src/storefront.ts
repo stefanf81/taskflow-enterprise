@@ -28,6 +28,8 @@ export const retailProductSchema = object({
   sizeLabel: optional(string().check(trim(), maxLength(30, "Size must not exceed 30 characters"))),
   price: number("Price must be a valid number").check(positive("Price must be positive"), maximum(99999999.99, "Price must have at most 8 integer digits and 2 decimals"), multipleOf(0.01, "Price must have at most 8 integer digits and 2 decimals")),
   sortOrder: int("Position must be a whole number").check(minimum(0, "Position must not be negative"), maximum(9999, "Position must not exceed 9999")),
+  /** On an update: the version the edit started from. The server answers 409 if it has changed since. */
+  version: optional(int()),
 });
 
 export type RetailProductRequest = zInfer<typeof retailProductSchema>;
@@ -40,6 +42,8 @@ export const retailProductResponseSchema = object({
   sizeLabel: omittedAsEmptyString(),
   price: number(),
   sortOrder: number(),
+  // Send it back with an edit. Missing only from a list cached before the field existed.
+  version: optional(number()),
 });
 
 export type RetailProductResponse = zInfer<typeof retailProductResponseSchema>;

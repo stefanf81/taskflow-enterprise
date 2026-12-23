@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationOutboxWriterTest {
@@ -84,11 +85,11 @@ class NotificationOutboxWriterTest {
 
     @Test
     void writerThrowsWhenRepositoryFailsToEnsureRollback() {
-        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new RuntimeException("db error"));
+        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new QueryTimeoutException("db error"));
 
         appointment.setStatus("DENIED");
         assertThrows(
-                RuntimeException.class,
+                QueryTimeoutException.class, // unwrapped: answered 503, not 500
                 () -> writer.handleAppointmentStatusChanged(
                         new AppointmentStatusChangedEvent(this, AppointmentDetailsFixtures.of(appointment))));
     }
@@ -205,10 +206,10 @@ class NotificationOutboxWriterTest {
 
     @Test
     void cancellationWriterThrowsWhenRepositoryFails() {
-        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new RuntimeException("db error"));
+        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new QueryTimeoutException("db error"));
 
         assertThrows(
-                RuntimeException.class,
+                QueryTimeoutException.class, // unwrapped: answered 503, not 500
                 () -> writer.handleAppointmentCancelled(
                         new AppointmentCancelledEvent(AppointmentDetailsFixtures.of(appointment), CancelledBy.ADMIN)));
     }

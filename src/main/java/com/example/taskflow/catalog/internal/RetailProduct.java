@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 
 /**
@@ -34,10 +35,19 @@ public class RetailProduct {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    /** Rejects an edit that started from an older version of the row (JPA {@code @Version}). */
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     public RetailProduct() {}
 
     public Long getId() {
         return id;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     public String getName() {

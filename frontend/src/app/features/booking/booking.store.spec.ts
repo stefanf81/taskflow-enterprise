@@ -421,9 +421,11 @@ describe('BookingStore', () => {
       bookingTime: '10:00',
     }));
     await answerBusySlots(['10:00']);
+    store.activeStep.set(4);
 
     store.submitBooking();
 
+    expect(store.activeStep()).toBe(3);
     expect(flash().errorMessage()).toBe('That time slot was just taken. Please pick another slot.');
     httpMock.expectNone('/api/v1/appointments');
     // ...and the grid is refreshed.
@@ -471,6 +473,7 @@ describe('BookingStore', () => {
       bookingTime: '10:00',
     }));
     await answerBusySlots();
+    store.activeStep.set(4);
 
     store.submitBooking();
     httpMock
@@ -484,6 +487,8 @@ describe('BookingStore', () => {
     await fixture.whenStable();
 
     // The taken slot is no longer offered, so step 3 must be answered again.
+    expect(store.activeStep()).toBe(3);
+    expect(flash().errorMessage()).toBe('The selected slot is already booked or unavailable.');
     expect(store.isSlotUnavailable('10:00')).toBe(true);
     expect(store.isStepValid(3)).toBe(false);
     consoleError.mockRestore();
@@ -700,6 +705,7 @@ describe('BookingStore', () => {
         customerEmail: 'jane@example.com',
       }));
       await answerBusySlots();
+      store.activeStep.set(4);
 
       store.submitBooking();
       httpMock.expectOne('/api/v1/appointments').flush({ message }, { status, statusText: 'x' });
@@ -709,6 +715,7 @@ describe('BookingStore', () => {
       await fixture.whenStable();
 
       expect(flash().errorMessage()).toBe(message);
+      expect(store.activeStep()).toBe(4); // the slot is still free: the details need fixing
       consoleError.mockRestore();
     });
 

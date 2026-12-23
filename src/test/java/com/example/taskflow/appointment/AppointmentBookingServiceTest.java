@@ -434,8 +434,8 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     void testGetBusySlots_ServiceLengthComesFromTheCachedCatalog() {
         when(catalogService.getAllServices())
                 .thenReturn(List.of(
-                        new ServiceItemResponse(1L, "Haircut", new BigDecimal("25.00"), 30, "hair", null),
-                        new ServiceItemResponse(2L, "Luxury", BigDecimal.TEN, 120, "combo", null)));
+                        new ServiceItemResponse(1L, "Haircut", new BigDecimal("25.00"), 30, "hair", null, 0L),
+                        new ServiceItemResponse(2L, "Luxury", BigDecimal.TEN, 120, "combo", null, 0L)));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
                 .thenReturn(List.of(intervalOf(appointment(1, AppointmentStatus.PENDING, TOMORROW, "11:00"))));
 

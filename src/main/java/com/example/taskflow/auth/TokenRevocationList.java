@@ -21,8 +21,8 @@ import org.springframework.stereotype.Component;
 /**
  * Denylist of revoked JWT ids ({@code jti}).
  *
- * <p>Logout adds the presented token's {@code jti} here until the token's own expiry, after which the
- * entry is dropped (an expired token is rejected anyway). The decoder consults this list on every
+ * <p>Logout adds the presented token's {@code jti} here until the decoder rejects the token by itself
+ * (its expiry plus {@link #DECODER_LEEWAY}), after which the entry is dropped. The decoder consults this list on every
  * request, so a logged-out token — including a copied mobile bearer token — stops working immediately
  * rather than lingering for the rest of its lifetime.
  *
@@ -69,6 +69,12 @@ class TokenRevocationList {
 
     private static final Logger logger = LoggerFactory.getLogger(TokenRevocationList.class);
     private static final Duration WARN_INTERVAL = Duration.ofSeconds(30);
+
+    /**
+     * How long after its expiry the decoder still accepts a token: the clock skew Spring's
+     * {@code JwtTimestampValidator} allows by default. A logged-out token is denied for that long too.
+     */
+    static final Duration DECODER_LEEWAY = Duration.ofSeconds(60);
 
     /** Caps the local map; beyond it, Redis hits are no longer cached locally (they stay in Redis). */
     static final int MAX_LOCAL_ENTRIES = 100_000;

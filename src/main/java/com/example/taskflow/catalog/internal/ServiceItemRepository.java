@@ -38,7 +38,7 @@ public interface ServiceItemRepository extends JpaRepository<ServiceItem, Long> 
      */
     @Query("""
             SELECT new com.example.taskflow.catalog.ServiceItemResponse(
-                s.id, s.name, s.price, s.durationMinutes, s.category, s.description
+                s.id, s.name, s.price, s.durationMinutes, s.category, s.description, s.version
             )
             FROM ServiceItem s
             WHERE s.active = true
@@ -49,7 +49,7 @@ public interface ServiceItemRepository extends JpaRepository<ServiceItem, Long> 
     /** The retired counterpart of {@link #findAllProjectedBy()}, for the admin catalog. */
     @Query("""
             SELECT new com.example.taskflow.catalog.ServiceItemResponse(
-                s.id, s.name, s.price, s.durationMinutes, s.category, s.description
+                s.id, s.name, s.price, s.durationMinutes, s.category, s.description, s.version
             )
             FROM ServiceItem s
             WHERE s.active = false

@@ -77,6 +77,7 @@ export class AdminCalendarTab {
   protected readonly anchor = this.store.anchor;
   protected readonly isLoading = this.store.isLoading;
   protected readonly loadError = this.store.loadError;
+  protected readonly rangeLoaded = this.store.rangeLoaded;
   protected readonly icons = { previous: chevronLeftIcon, next: chevronRightIcon, close: xIcon };
   protected readonly views: readonly SegmentOption<CalendarView>[] = [
     { value: 'day', label: 'Day' },
@@ -301,7 +302,8 @@ export class AdminCalendarTab {
     return hourLabel(hour);
   }
 
-  protected time(time: string): string {
-    return formatTime12Hour(time);
+  /** `10:00 AM – 11:00 AM`: how long the barber is busy, not only when it starts. */
+  protected timeRange(appointment: CalendarAppointmentResponse): string {
+    return `${formatTime12Hour(appointment.bookingTime)} – ${formatTime12Hour(appointment.bookingEndTime)}`;
   }
 }

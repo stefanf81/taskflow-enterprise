@@ -22,8 +22,8 @@ class CatalogModuleTest {
     void createsAndListsAServiceWithoutAnyOtherModule() {
         String name = "Module Test Cut " + UUID.randomUUID();
 
-        ServiceItemResponse created = catalogService.createService(
-                new ServiceItemRequest(name, new BigDecimal("19.50"), 30, "hair", "created by CatalogModuleTest"));
+        ServiceItemResponse created = catalogService.createService(new ServiceItemRequest(
+                name, new BigDecimal("19.50"), 30, "hair", "created by CatalogModuleTest", null));
         try {
             assertTrue(catalogService.getAllServices().stream().anyMatch(s -> name.equals(s.name())));
             assertEquals(30, catalogService.getServiceById(created.id()).durationMinutes());
@@ -35,8 +35,8 @@ class CatalogModuleTest {
     @Test
     void findsAServiceByItsName() {
         String name = "Module Lookup Cut " + UUID.randomUUID();
-        ServiceItemResponse created =
-                catalogService.createService(new ServiceItemRequest(name, new BigDecimal("12.00"), 45, "hair", null));
+        ServiceItemResponse created = catalogService.createService(
+                new ServiceItemRequest(name, new BigDecimal("12.00"), 45, "hair", null, null));
         try {
             ServiceItem found = catalogService.findServiceByName(name).orElseThrow();
 

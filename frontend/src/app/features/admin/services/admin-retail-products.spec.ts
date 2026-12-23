@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AdminRetailProducts } from './admin-retail-products';
 
 const URL = '/api/v1/catalog/products';
-const clay = { id: 1, name: 'Styling Fiber Clay', sizeLabel: '100ml', price: 24, sortOrder: 1 };
+const clay = {
+  id: 1,
+  name: 'Styling Fiber Clay',
+  sizeLabel: '100ml',
+  price: 24,
+  sortOrder: 1,
+  version: 3,
+};
 
 describe('AdminRetailProducts', () => {
   let fixture: ComponentFixture<AdminRetailProducts>;
@@ -61,6 +68,8 @@ describe('AdminRetailProducts', () => {
     expect(post.request.body).toEqual({ name: 'Matte Paste', price: 18.5, sortOrder: 2 });
     post.flush({ id: 2, name: 'Matte Paste', price: 18.5, sortOrder: 2 });
     TestBed.tick();
+    fixture.detectChanges();
+    expect(el().textContent).toContain('Styling Fiber Clay'); // the list stays while it reloads
     httpMock.expectOne({ method: 'GET', url: URL }).flush([clay]);
     await settle();
 
@@ -102,12 +111,27 @@ describe('AdminRetailProducts', () => {
     );
     (el().querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
 
-    httpMock
-      .expectOne({ method: 'PUT', url: `${URL}/1` })
-      .flush(
-        { message: "A product named 'Styling Fiber Clay' already exists." },
-        { status: 409, statusText: 'Conflict' },
-      );
+    const put = httpMock.expectOne({ method: 'PUT', url: `${URL}/1` });
+    expect(put.request.body.version).toBe(3);
+    put.flush(
+      { message: "A product named 'Styling Fiber Clay' already exists." },
+      { status: 409, statusText: 'Conflict' },
+    );
+    // The list is read again, so the next edit starts from the current product.
+    TestBed.tick();
+    httpMock.expectOne({ method: 'GET', url: URL }).flush([{ ...clay, version: 4 }]);
+    await settle();
+    button('Edit').click();
+    fixture.detectChanges();
+    (el().querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const again = httpMock.expectOne({ method: 'PUT', url: `${URL}/1` });
+    expect(again.request.body.version).toBe(4);
+    again.flush(
+      { message: "A product named 'Styling Fiber Clay' already exists." },
+      { status: 409, statusText: 'Conflict' },
+    );
+    TestBed.tick();
+    httpMock.expectOne({ method: 'GET', url: URL }).flush([clay]);
     await settle();
     expect(el().querySelector('[role="alert"]')?.textContent).toContain('already exists');
   });

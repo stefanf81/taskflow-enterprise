@@ -38,7 +38,7 @@ class CacheRedisSerializationTest {
     void typedListCacheRoundTripsWithoutTypeIds() {
         RedisCacheConfiguration services = CacheConfig.listCache(Duration.ofMinutes(10), ServiceItemResponse.class);
         List<ServiceItemResponse> original =
-                List.of(new ServiceItemResponse(1L, "Cut", new BigDecimal("25.00"), 30, "hair", "desc"));
+                List.of(new ServiceItemResponse(1L, "Cut", new BigDecimal("25.00"), 30, "hair", "desc", 0L));
 
         byte[] bytes = write(services, original);
         String json = new String(bytes, StandardCharsets.UTF_8);

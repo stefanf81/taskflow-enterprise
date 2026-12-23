@@ -20,6 +20,23 @@ export function safeResourceValue<T>(resource: ReadableResource<T>, fallback: T)
   return computed(() => (resource.hasValue() ? resource.value() : fallback));
 }
 
+/**
+ * Whether a list resource has produced a list: once true, an empty list really means "none".
+ *
+ * It stays true while a `reload()` runs, because the resource keeps its value then; without that
+ * the list gave way to its loading state after every save. A retry after a failed load is a reload
+ * too, but has no list yet, so what counts is whether there was one before it.
+ */
+export function hasLoadedOnce(resource: { status(): ResourceStatus }): Signal<boolean> {
+  return linkedSignal<ResourceStatus, boolean>({
+    source: () => resource.status(),
+    computation: (status, previous) =>
+      status === 'resolved' ||
+      status === 'local' ||
+      (status === 'reloading' && previous?.value === true),
+  }).asReadonly();
+}
+
 /** Marks the `loading` state in {@link keepValueWhileLoading}'s source. */
 const LOADING = Symbol('loading');
 

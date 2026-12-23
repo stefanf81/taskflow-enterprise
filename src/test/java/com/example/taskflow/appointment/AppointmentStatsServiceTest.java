@@ -166,7 +166,7 @@ class AppointmentStatsServiceTest {
     }
 
     private static ServiceItemResponse service(String name, Integer minutes) {
-        return new ServiceItemResponse(1L, name, BigDecimal.TEN, minutes, "hair", null);
+        return new ServiceItemResponse(1L, name, BigDecimal.TEN, minutes, "hair", null, 0L);
     }
 
     @Test

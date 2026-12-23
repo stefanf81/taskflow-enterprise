@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
+import { ShopClock } from '../../../core/shop-clock';
 import { AdminAnnouncement } from './admin-announcement';
 
 const SHOP = (r: { url: string }) => r.url.endsWith('/public/shop');
@@ -69,6 +70,22 @@ describe('AdminAnnouncement', () => {
 
     expect(el().textContent).toContain('The strip is hidden.');
     expect(button('Hide the strip').disabled).toBe(true);
+  });
+
+  it('says so when the current text cannot be loaded, and offers a retry', async () => {
+    TestBed.inject(ShopClock).reload();
+    TestBed.tick();
+    httpMock.expectOne(SHOP).flush(null, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(textarea().disabled).toBe(true);
+    expect(el().querySelector('[role="alert"]')?.textContent).toContain('Could not load');
+
+    button('Retry').click();
+    await shopAnswers('Old promo');
+    expect(el().querySelector('[role="alert"]')).toBeNull();
+    expect(textarea().disabled).toBe(false);
+    expect(textarea().value).toBe('Old promo');
   });
 
   it('shows a server error', async () => {

@@ -61,6 +61,13 @@ export class CalendarStore {
   readonly appointments = signal<readonly CalendarAppointmentResponse[]>([]);
   readonly isLoading = signal(false);
   readonly loadError = signal<string | null>(null);
+  private readonly loadedRange = signal<CalendarRange | null>(null);
+  /** Whether {@link appointments} covers the range shown (a day of the loaded week, too). */
+  readonly rangeLoaded = computed(() => {
+    const loaded = this.loadedRange();
+    const { from, to } = this.range();
+    return loaded !== null && loaded.from <= from && loaded.to >= to;
+  });
   private readonly reloadTick = signal(0);
   /** A change arrived while a load was running: load once more when it has settled. */
   private refreshPending = false;
@@ -86,6 +93,7 @@ export class CalendarStore {
       const subscription = this.fetchRange(from, to).subscribe({
         next: (appointments) => {
           this.appointments.set(appointments);
+          this.loadedRange.set({ from, to });
           this.settle();
         },
         // The rows already shown stay: a failed refresh is not an empty day.
@@ -106,6 +114,7 @@ export class CalendarStore {
         // The next admin loads the calendar when they open it.
         if (!this.shown) this.wanted.set(false);
         this.appointments.set([]);
+        this.loadedRange.set(null);
         this.loadError.set(null);
         this.isLoading.set(false);
         // The next admin starts where a fresh page would: today's day view, following today.

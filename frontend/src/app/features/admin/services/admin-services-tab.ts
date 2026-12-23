@@ -54,6 +54,8 @@ export class AdminServicesTab {
   protected readonly errorMessage = this.catalogStore.errorMessage;
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<number | null>(null);
+  /** The version the edit started from, so a change someone else made since is not undone. */
+  private editingVersion: number | undefined;
   protected readonly draft = signal<ServiceDraft>(emptyDraft());
   protected readonly retiring = signal<ServiceItem | null>(null);
   protected readonly isSaving = signal(false);
@@ -67,6 +69,7 @@ export class AdminServicesTab {
   protected openEditor(service?: ServiceItem): void {
     if (this.pending()) return;
     this.editingId.set(service?.id ?? null);
+    this.editingVersion = service?.version;
     this.draft.set(
       service
         ? {
@@ -95,6 +98,7 @@ export class AdminServicesTab {
       ...draft,
       price: Number(draft.price),
       durationMinutes: Number(draft.durationMinutes),
+      version: this.editingVersion,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the service details.');
@@ -121,6 +125,8 @@ export class AdminServicesTab {
         this.actionError.set(
           extractApiError(error, 'Could not save the service. Please try again.'),
         );
+        // Changed by someone else: opening it again must show (and start from) the current one.
+        if (error?.status === 409) this.catalogStore.loadServices();
       },
     });
   }

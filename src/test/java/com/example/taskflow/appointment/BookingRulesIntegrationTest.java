@@ -946,6 +946,7 @@ class BookingRulesIntegrationTest {
                 .andExpect(jsonPath("$[0].id", is(pending.getId().intValue())))
                 .andExpect(jsonPath("$[0].status", is("PENDING")))
                 .andExpect(jsonPath("$[0].bookingTime", is("10:00")))
+                .andExpect(jsonPath("$[0].bookingEndTime", is("11:00")))
                 .andExpect(jsonPath("$[0].customerEmail", is("calendar@example.com")))
                 .andExpect(jsonPath("$[0].publicId").doesNotExist())
                 .andExpect(jsonPath("$[1].id", is(approved.getId().intValue())))

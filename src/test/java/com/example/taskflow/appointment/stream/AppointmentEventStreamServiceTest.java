@@ -354,6 +354,26 @@ class AppointmentEventStreamServiceTest {
         assertEquals(2, otherStream.sends.get());
     }
 
+    /** A renewed token has another jti: the session is what ties a stream to a later logout or reuse. */
+    @Test
+    void revokingASessionClosesTheStreamsOfAllItsTokens() {
+        TestEmitter beforeRenewal = new TestEmitter();
+        TestEmitter afterRenewal = new TestEmitter();
+        TestEmitter otherSession = new TestEmitter();
+        AppointmentEventStreamService service = serviceWith(
+                3, Runnable::run, new MutableTestClock(START), List.of(beforeRenewal, afterRenewal, otherSession));
+        service.subscribe("admin", START.plusSeconds(3600), "jti-1", "session-1");
+        service.subscribe("admin", START.plusSeconds(3600), "jti-2", "session-1");
+        service.subscribe("admin", START.plusSeconds(3600), "jti-3", "session-2");
+
+        service.onSessionRevoked(new com.example.taskflow.auth.SessionRevokedEvent("session-1"));
+
+        assertTrue(beforeRenewal.completed);
+        assertTrue(afterRenewal.completed);
+        assertFalse(otherSession.completed);
+        assertEquals(1, service.connectionCount("admin"));
+    }
+
     /** #218: every token of the account revoked (version raised) closes all of its streams, nobody else's. */
     @Test
     void revokingAllTokensOfAnAccountClosesItsStreams() {

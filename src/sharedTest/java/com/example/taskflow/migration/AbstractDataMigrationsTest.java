@@ -1222,4 +1222,41 @@ abstract class AbstractDataMigrationsTest {
                 () -> prodLike(url).load().validate(),
                 "a missing applied migration must not pass validation silently in production");
     }
+
+    // ------------------------------------------------------------------ V49 catalog versions, product names
+
+    @Test
+    void v49RenamesDuplicateProductsAndEnforcesUniqueNamesAfterwards() throws Exception {
+        String url = newUrl();
+        flyway(url, DEV_MIGRATION).target("48").load().migrate();
+        String longName = "x".repeat(100);
+        try (Connection c = open(url)) {
+            exec(c, "DELETE FROM retail_products");
+            for (String name : List.of("Clay", "CLAY", "clay", "Balm", longName, "X".repeat(100))) {
+                exec(c, "INSERT INTO retail_products (name, price, sort_order) VALUES (?, 10, 0)", name);
+            }
+        }
+
+        flyway(url, DEV_MIGRATION).load().migrate();
+
+        try (Connection c = open(url)) {
+            assertEquals(6, count(c, "SELECT COUNT(*) FROM retail_products"), "nothing is deleted");
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM retail_products WHERE name = 'Clay'"), "the first keeps it");
+            for (String copy : List.of("CLAY", "clay")) {
+                assertEquals(
+                        1,
+                        count(
+                                c,
+                                "SELECT COUNT(*) FROM retail_products "
+                                        + "WHERE name = ? || ' (' || CAST(id AS VARCHAR) || ')'",
+                                copy));
+            }
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM retail_products WHERE name = 'Balm'"));
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM retail_products WHERE name = ?", longName));
+            assertEquals(6, count(c, "SELECT COUNT(*) FROM retail_products WHERE version = 0"));
+            assertThrows(
+                    SQLException.class,
+                    () -> exec(c, "INSERT INTO retail_products (name, price, sort_order) VALUES ('BALM', 10, 0)"));
+        }
+    }
 }

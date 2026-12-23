@@ -571,9 +571,9 @@ tasks.named("dependencyUpdates") {
 			}
 		}
 		def version = it.candidate.version.toLowerCase()
-		["alpha", "beta", "rc", "cr", "m", "ea"].any {
-			version.contains(it)
-		}
+		// Whole qualifiers (7.2.0.RC1, 5.0-m2, 1.0-rc.1): a plain contains() also rejected every
+		// "7.2.0.RELEASE" of Lettuce, for the "ea" in it.
+		version ==~ /.*(^|[^a-z])(alpha|beta|rc|cr|m|ea)([^a-z].*|$)/
 	}
 }
 tasks.withType(JavaCompile).configureEach {

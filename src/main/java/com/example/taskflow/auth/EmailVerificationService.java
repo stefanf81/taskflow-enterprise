@@ -50,10 +50,15 @@ class EmailVerificationService {
         this.clock = clock;
     }
 
-    /** Issues a code for a just-registered account (no throttle: it is the first one). */
+    /**
+     * Creates the account together with its first code (no throttle), in one transaction. Stored
+     * first and given its code afterwards, a second registration of the same address could take the
+     * account over in between, and saving the code then put the first registration's password back.
+     * If the code cannot be queued there is no account either, and the caller sees the failure.
+     */
     @Transactional
-    void issueFor(AppUser user) {
-        issue(user, Instant.now(clock));
+    void register(AppUser user) {
+        issue(users.saveAndFlush(user), Instant.now(clock));
     }
 
     /**
