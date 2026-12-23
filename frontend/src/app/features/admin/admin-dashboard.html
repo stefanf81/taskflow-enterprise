@@ -21,11 +21,20 @@
     </app-alert>
   }
 
-  @if (successMessage(); as message) {
-    <app-alert tone="success" class="mb-6" dismissible (dismissed)="successMessage.set(null)">
-      {{ message }}
-    </app-alert>
-  }
+  <!-- Always on the page, so that a message appearing in it is announced. -->
+  <div role="status">
+    @if (successMessage(); as message) {
+      <app-alert
+        tone="success"
+        [announce]="false"
+        class="mb-6"
+        dismissible
+        (dismissed)="successMessage.set(null)"
+      >
+        {{ message }}
+      </app-alert>
+    }
+  </div>
 
   @if (liveUpdatesEvicted()) {
     <!-- The server allows each owner only a few live streams and replaced this tab's with a newer

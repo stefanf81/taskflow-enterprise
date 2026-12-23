@@ -1,5 +1,7 @@
 <div class="space-y-6 animate-fadeIn">
-  <h2 class="text-white font-bold text-lg">Service Catalog</h2>
+  <h2 id="service-catalog-heading" tabindex="-1" class="text-white font-bold text-lg">
+    Service Catalog
+  </h2>
   <p class="text-xs text-zinc-400 font-light">
     The grooming services offered for booking. Services that were deleted but still have bookings
     are retired and listed below, where they can be restored.
@@ -27,7 +29,7 @@
       (submit)="save($event)"
       aria-labelledby="service-editor-heading"
     >
-      <h3 id="service-editor-heading" class="text-white font-bold">
+      <h3 id="service-editor-heading" tabindex="-1" class="text-white font-bold">
         {{ editingId() === null ? 'Create service' : 'Edit service' }}
       </h3>
       <fieldset class="space-y-4" [disabled]="pending()">
@@ -99,9 +101,7 @@
           <button appButton type="submit">
             {{ isSaving() ? 'Saving…' : 'Save service' }}
           </button>
-          <button appButton="secondary" type="button" (click)="editorOpen.set(false)">
-            Cancel
-          </button>
+          <button appButton="secondary" type="button" (click)="closeEditor()">Cancel</button>
         </div>
       </fieldset>
     </form>
@@ -112,7 +112,9 @@
       class="space-y-3 rounded-xl border border-rose-400/20 p-4"
       aria-labelledby="retire-heading"
     >
-      <h3 id="retire-heading" class="text-white font-bold">Retire {{ service.name }}?</h3>
+      <h3 id="retire-heading" tabindex="-1" class="text-white font-bold">
+        Retire {{ service.name }}?
+      </h3>
       <p class="text-xs text-zinc-400">
         It will leave the booking menu. Services with existing bookings are kept in the retired list
         and can be restored; otherwise they are deleted.
@@ -120,25 +122,21 @@
       <button type="button" appButton="secondary" [disabled]="pending()" (click)="confirmRetire()">
         {{ isSaving() ? 'Retiring…' : 'Confirm retire' }}
       </button>
-      <button
-        type="button"
-        appButton="secondary"
-        [disabled]="pending()"
-        (click)="retiring.set(null)"
-      >
+      <button type="button" appButton="secondary" [disabled]="pending()" (click)="closeRetire()">
         Cancel
       </button>
     </section>
   }
 
-  @if (catalogStore.isLoading()) {
-    <app-empty-state kind="loading" title="Loading catalog…" />
-  } @else if (catalogStore.errorMessage(); as message) {
+  @if (catalogStore.errorMessage(); as message) {
     <app-empty-state kind="error" [title]="message">
       <button type="button" appButton="secondary" (click)="catalogStore.loadServices()">
         Retry
       </button>
     </app-empty-state>
+  } @else if (!catalogStore.hasLoaded()) {
+    <!-- Only before the first list: every save reloads it, and the rows stay meanwhile. -->
+    <app-empty-state kind="loading" title="Loading catalog…" />
   } @else if (catalogStore.services().length === 0) {
     <app-empty-state
       [icon]="icons.package"
@@ -179,7 +177,7 @@
               type="button"
               appButton="secondary"
               [disabled]="pending()"
-              (click)="editorOpen.set(false); retiring.set(service); actionError.set(null)"
+              (click)="openRetire(service)"
             >
               Retire<span class="sr-only"> {{ service.name }}</span>
             </button>
@@ -197,19 +195,17 @@
     <h2 id="retired-services-heading" class="text-white font-bold text-lg">Retired services</h2>
 
     @if (retiredStore.actionSuccessMessage(); as message) {
-      <app-alert tone="success">
+      <app-alert tone="success" dismissible (dismissed)="retiredStore.clearMessages()">
         {{ message }}
       </app-alert>
     }
     @if (retiredStore.actionErrorMessage(); as message) {
-      <app-alert tone="error">
+      <app-alert tone="error" dismissible (dismissed)="retiredStore.clearMessages()">
         {{ message }}
       </app-alert>
     }
 
-    @if (retiredStore.isLoading()) {
-      <p class="text-xs text-zinc-500 font-light">Loading retired services&hellip;</p>
-    } @else if (retiredStore.errorMessage()) {
+    @if (retiredStore.errorMessage()) {
       <div role="alert" class="text-xs text-rose-400">
         <p>{{ retiredStore.errorMessage() }}</p>
         <button
@@ -221,6 +217,8 @@
           Retry
         </button>
       </div>
+    } @else if (!retiredStore.hasLoaded()) {
+      <p class="text-xs text-zinc-500 font-light">Loading retired services&hellip;</p>
     } @else if (retiredStore.services().length === 0) {
       <p class="text-xs text-zinc-500 font-light">No retired services.</p>
     } @else {
@@ -246,7 +244,7 @@
               appButton="secondary"
               class="mt-3"
               [disabled]="pending()"
-              (click)="retiredStore.restore(service)"
+              (click)="restore(service)"
             >
               {{ retiredStore.restoringId() === service.id ? 'Restoring…' : 'Restore' }}
               <span class="sr-only"> {{ service.name }}</span>

@@ -71,14 +71,38 @@
       </app-alert>
     }
 
-    @if (flash.successMessage(); as message) {
-      <app-alert
-        tone="success"
-        class="mb-6"
-        dismissible
-        (dismissed)="flash.successMessage.set(null)"
-      >
-        {{ message }}
+    <!-- Always on the page, so that a message appearing in it is announced. -->
+    <div role="status">
+      @if (flash.successMessage(); as message) {
+        <app-alert
+          tone="success"
+          [announce]="false"
+          class="mb-6"
+          dismissible
+          (dismissed)="flash.successMessage.set(null)"
+        >
+          {{ message }}
+        </app-alert>
+      }
+    </div>
+
+    <!-- Shown on every step: going back shows the guest's own booking as a taken slot, and picking
+         another one would book twice. -->
+    @if (store.unconfirmedBooking(); as unconfirmed) {
+      <app-alert tone="error" class="unconfirmed-booking mb-6">
+        We did not get an answer for your booking on
+        {{ formatLocalDate(unconfirmed.bookingDate) }} at
+        {{ formatTime12Hour(unconfirmed.bookingTime) }}, so it may already be reserved. Try again to
+        confirm it before you pick another time: it will not be booked twice.
+        <button
+          type="button"
+          appButton="secondary"
+          alertAction
+          [disabled]="store.isSubmitting()"
+          (click)="store.retryUnconfirmed()"
+        >
+          {{ store.isSubmitting() ? 'Trying…' : 'Try again' }}
+        </button>
       </app-alert>
     }
 

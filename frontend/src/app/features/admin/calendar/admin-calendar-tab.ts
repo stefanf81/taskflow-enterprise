@@ -11,7 +11,13 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
+import {
+  hoursOn,
+  isSlotInPast,
+  isoWeekday,
+  parseLocalDate,
+  toLocalDateString,
+} from '@taskflow/domain';
 import { ShopClock } from '../../../core/shop-clock';
 import { formatLocalDate, formatTime12Hour } from '../../../core/time-utils';
 import { Alert } from '../../../core/ui/alert';
@@ -246,6 +252,12 @@ export class AdminCalendarTab {
 
   protected closeDetails(): void {
     this.selectedId.set(null);
+  }
+
+  /** Pending and not started yet: the server refuses to approve a booking that has. */
+  protected canApprove(appointment: CalendarAppointmentResponse): boolean {
+    const { status, bookingDate, bookingTime } = appointment;
+    return status === 'PENDING' && !isSlotInPast(bookingDate, bookingTime, this.shopClock.now());
   }
 
   protected approve(id: number): void {

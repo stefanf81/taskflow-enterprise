@@ -1,14 +1,12 @@
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { defer, map, Observable } from 'rxjs';
 import {
   serviceItemSchema,
   serviceItemResponseSchema,
-  serviceItemResponseListSchema,
   ServiceItemRequest,
 } from '@taskflow/schemas';
 import { ServiceItem } from '../../types/api';
-import { PUBLIC_REQUEST } from '../http/public-request.token';
 import { parseRequest, parseResponse } from './request-validation';
 
 /** Service catalog endpoints (`/api/v1/catalog`): the public menu, plus the owner's retired list. */
@@ -45,13 +43,5 @@ export class CatalogApi {
 
   retireService(id: number): Observable<void> {
     return defer(() => this.http.delete<void>(`${this.servicesUrl}/${id}`));
-  }
-
-  getAllServices(): Observable<ServiceItem[]> {
-    return defer(() =>
-      this.http.get<unknown>(this.servicesUrl, {
-        context: new HttpContext().set(PUBLIC_REQUEST, true),
-      }),
-    ).pipe(map((raw) => parseResponse(serviceItemResponseListSchema, raw, 'GET /api/v1/catalog')));
   }
 }

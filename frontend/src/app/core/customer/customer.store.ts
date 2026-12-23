@@ -9,7 +9,7 @@ import { keepValueWhileLoading, refreshResource } from '../resource-utils';
 import { SessionEvents } from '../session-events';
 import { FlashMessages } from '../ui/flash-messages';
 import { downloadTextFile, ICS_MIME_TYPE } from '../download';
-import { finalize } from 'rxjs';
+import { finalize, takeUntil } from 'rxjs';
 import { pagedAppointmentResponseSchema } from '@taskflow/schemas';
 
 const EMPTY_PAGE: AppointmentPage = {
@@ -127,11 +127,13 @@ export class CustomerStore {
     this.isCancelling.set(true);
     this.appointmentsApi
       .cancelCustomerAppointment(publicId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      // Here and below: an answer that arrives after the sign-out must not reach the next user.
+      .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isCancelling.set(false);
           this.cancelErrorMessage.set(null);
+          this.flash.showSuccess('Booking cancelled. Your time slot has been released.');
           this.loadAppointments();
         },
         error: (err) => {
@@ -153,6 +155,7 @@ export class CustomerStore {
     this.appointmentsApi
       .exportCustomerCalendar(publicId)
       .pipe(
+        takeUntil(this.sessionEvents.sessionEnded),
         finalize(() => this.exportingId.set(null)),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -187,6 +190,7 @@ export class CustomerStore {
       this.appointmentsApi
         .rescheduleCustomerAppointment(publicId, { bookingDate, bookingTime })
         .pipe(
+          takeUntil(this.sessionEvents.sessionEnded),
           finalize(() => this.reschedulingId.set(null)),
           takeUntilDestroyed(this.destroyRef),
         )
@@ -202,6 +206,7 @@ export class CustomerStore {
             );
             resolve(false);
           },
+          complete: () => resolve(false), // no answer: the session ended (a no-op after next)
         });
     });
   }

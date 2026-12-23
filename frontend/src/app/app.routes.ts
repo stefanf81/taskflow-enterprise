@@ -11,7 +11,7 @@ import { LandingPage } from './features/landing/landing-page';
  */
 @Component({
   template: `
-    <div class="flex flex-col items-center justify-center min-h-[50vh] text-center px-4">
+    <main class="flex flex-col items-center justify-center min-h-[50vh] text-center px-4">
       <h1 class="text-4xl font-black text-zinc-100 mb-4">404</h1>
       <p class="text-zinc-400 text-sm mb-8">The page you're looking for doesn't exist.</p>
       <a
@@ -20,7 +20,7 @@ import { LandingPage } from './features/landing/landing-page';
       >
         Go Home
       </a>
-    </div>
+    </main>
   `,
   imports: [RouterLink],
 })

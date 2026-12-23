@@ -7,6 +7,7 @@ import {
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { FlashMessages } from '../../core/ui/flash-messages';
 import { BookingStore } from './booking.store';
 import type { AppointmentItem } from '../../types/api';
 import { BookingWizard } from './booking-wizard';
@@ -244,6 +245,33 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
       expect(heading('h3')?.textContent).toContain('1. ');
     });
 
+    it('moves to the step heading when a refused booking goes back to step 3', async () => {
+      store.bookingModel.update((m) => ({
+        ...m,
+        customerName: 'Jane',
+        customerEmail: 'jane@example.com',
+        customerPhone: '555',
+        bookingDate: TUESDAY,
+        bookingTime: '15:00',
+      }));
+      await flushBusySlots();
+      store.activeStep.set(4);
+      await render();
+      const submit = el().querySelector<HTMLButtonElement>(
+        '.appointment-form button[type="submit"]',
+      )!;
+      submit.focus();
+      submit.click();
+      httpMock
+        .expectOne('/api/v1/appointments')
+        .flush({ message: 'Taken' }, { status: 400, statusText: 'x' });
+      await flushBusySlots(['15:00']);
+      await render();
+
+      expect(store.activeStep()).toBe(3);
+      expect(document.activeElement).toBe(heading('h3'));
+    });
+
     it('stays on a step tab that was activated', () => {
       tab(1).focus();
       tab(1).click();
@@ -252,6 +280,37 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
       expect(store.activeStep()).toBe(2);
       expect(document.activeElement).toBe(tab(1));
     });
+  });
+
+  it('offers to try a booking without an answer again, on every step', async () => {
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: TUESDAY,
+      bookingTime: '15:00',
+    }));
+    await flushBusySlots();
+    store.submitBooking();
+    httpMock.expectOne('/api/v1/appointments').error(new ProgressEvent('error'));
+    store.activeStep.set(1);
+    await render();
+
+    const notice = el().querySelector('.unconfirmed-booking')!;
+    expect(notice.textContent).toContain('October 13, 2026 at');
+    expect(notice.textContent).toContain('3:00 PM');
+    notice.querySelector('button')!.click();
+    expect(httpMock.match('/api/v1/appointments')).toHaveLength(1);
+  });
+
+  it('announces a success in a live region that is there before the message', () => {
+    const region = el().querySelector('section > div[role="status"]');
+    expect(region).not.toBeNull();
+    TestBed.inject(FlashMessages).showSuccess('Done.');
+    fixture.detectChanges();
+    expect(region?.textContent).toContain('Done.');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
   });
 
   describe('step 4 contact field messages', () => {

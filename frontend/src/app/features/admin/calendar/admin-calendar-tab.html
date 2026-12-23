@@ -141,7 +141,7 @@
           </p>
         </div>
         <div class="flex items-center gap-2">
-          @if (appt.status === 'PENDING') {
+          @if (canApprove(appt)) {
             <button
               type="button"
               appButton

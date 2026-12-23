@@ -136,6 +136,27 @@ describe('AdminRetailProducts', () => {
     expect(el().querySelector('[role="alert"]')?.textContent).toContain('already exists');
   });
 
+  it('moves the focus into the form and the question, and back when they close', () => {
+    document.body.appendChild(el());
+    const focused = () => document.activeElement as HTMLElement;
+    const press = (target: HTMLButtonElement) => {
+      target.focus();
+      target.click();
+      fixture.detectChanges();
+      TestBed.tick();
+    };
+    press(button('Add product'));
+    expect(focused().id).toBe('product-editor-heading');
+    press(button('Cancel'));
+    expect(focused().textContent).toContain('Add product');
+
+    press(button('Delete'));
+    expect(focused().id).toBe('keep-product-1');
+    press(button('Keep'));
+    expect(focused().id).toBe('delete-product-1');
+    el().remove();
+  });
+
   it('asks before deleting', async () => {
     button('Delete').click();
     fixture.detectChanges();

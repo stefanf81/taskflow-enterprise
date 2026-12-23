@@ -7,6 +7,7 @@ import { CustomerStore } from './customer.store';
 import { AppointmentPage } from '../../types/api';
 import { AppointmentsApi } from '../api/appointments-api';
 import { AuthState } from '../auth/auth.state';
+import { FlashMessages } from '../ui/flash-messages';
 
 @Component({ template: '' })
 class TestHost {
@@ -152,6 +153,22 @@ describe('CustomerStore', () => {
 
     expect(store.isCancelling()).toBe(false);
     expect(store.cancelErrorMessage()).toBeNull();
+    expect(TestBed.inject(FlashMessages).successMessage()).toContain('Booking cancelled.');
+  });
+
+  it('drops answers that arrive after the session ended', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    store.cancelAppointment('a');
+    store.exportCalendar('b');
+    const moved = store.rescheduleAppointment('c', '2026-08-03', '10:00');
+    const requests = httpMock.match((r) => /appointments\/[abc]/.test(r.url));
+    expect(requests).toHaveLength(3);
+
+    TestBed.inject(AuthState).clear();
+
+    expect(requests.every((r) => r.cancelled)).toBe(true);
+    await expect(moved).resolves.toBe(false);
+    expect(TestBed.inject(FlashMessages).successMessage()).toBeNull();
   });
 
   it('should skip cancellation if the user does not confirm', () => {

@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -23,7 +23,10 @@ describe('PostBookingActionsComponent', () => {
     return alert.textContent!.trim();
   };
 
+  let confirm: ReturnType<typeof vi.spyOn>;
+
   beforeEach(async () => {
+    confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     TestBed.configureTestingModule({
       imports: [PostBookingActionsComponent],
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
@@ -198,6 +201,36 @@ describe('PostBookingActionsComponent', () => {
       'Reservation successfully cancelled. Your time slot has been released.',
     );
     expect(component.cancelModel().publicId).toBe('');
+  });
+
+  it('asks before cancelling, and sends nothing when the guest declines', () => {
+    confirm.mockReturnValue(false);
+    component.cancelModel.set({ publicId: 'test-id', email: 'test@example.com' });
+    component.onCancel();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    httpMock.expectNone((req) => req.url.includes('/appointments/public/cancel/'));
+    expect(component.cancelModel().publicId).toBe('test-id');
+  });
+
+  it.each([
+    ['cancelBookingId', 'cancelForm', 'publicId'],
+    ['cancelEmail', 'cancelForm', 'email'],
+    ['rescheduleBookingId', 'rescheduleForm', 'publicId'],
+    ['rescheduleEmail', 'rescheduleForm', 'email'],
+    ['reviewPublicId', 'reviewForm', 'publicId'],
+    ['reviewEmail', 'reviewForm', 'email'],
+  ] as const)('describes %s by its error only while there is one', (id, form, field) => {
+    const el = fixture.nativeElement as HTMLElement;
+    const input = el.querySelector(`#${id}`)!;
+    expect(input.getAttribute('aria-describedby')).toBeNull();
+
+    (component[form] as unknown as Record<string, () => { markAsTouched(): void }>)[
+      field
+    ]!().markAsTouched();
+    fixture.detectChanges();
+    expect(input.getAttribute('aria-describedby')).toBe(`${id}-error`);
+    expect(el.querySelector(`#${id}-error`)?.textContent?.trim()).not.toBe('');
   });
 
   it('lower-cases and trims a typed booking code before cancelling (codes are lowercase UUIDs)', () => {

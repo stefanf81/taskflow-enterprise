@@ -281,7 +281,7 @@ describe('AppointmentStore', () => {
       httpMock.expectOne((r) => r.url.includes('/api/v1/appointments')).flush(mockDashboard);
       await fixture.whenStable();
 
-      store.loadAppointments();
+      store.refresh();
       fixture.detectChanges();
 
       httpMock.expectOne((r) => r.url.includes('/api/v1/appointments')).flush(mockDashboard);

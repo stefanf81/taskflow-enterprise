@@ -4,6 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuthState } from '../../../core/auth/auth.state';
 import { DEFAULT_SHOP_RULES } from '@taskflow/domain';
+import { RetiredServicesStore } from './retired-services.store';
 import { AdminServicesTab } from './admin-services-tab';
 
 describe('AdminServicesTab', () => {
@@ -163,6 +164,39 @@ describe('AdminServicesTab', () => {
       expect(text()).toContain('No retired services.');
     });
 
+    it('keeps the list on screen during a reload, and the result only for this visit', async () => {
+      await respond([], 200, { body: [retiredService] });
+      const store = TestBed.inject(RetiredServicesStore);
+      store.actionSuccessMessage.set('Old Fade is bookable again.');
+      store.loadRetired();
+      fixture.detectChanges();
+      expect(text()).toContain('Old Fade');
+      expect(text()).not.toContain('Loading retired');
+      flush('/api/v1/catalog/retired', [retiredService]);
+      await fixture.whenStable();
+
+      fixture.destroy();
+      expect(store.actionSuccessMessage()).toBeNull();
+    });
+
+    it('shows one result at a time: a restore replaces what the menu reported', async () => {
+      await respond([], 200, { body: [retiredService] });
+      fixture.componentInstance['actionSuccess'].set('Classic Haircut updated.');
+      fixture.detectChanges();
+      restoreButton()!.click();
+      fixture.detectChanges();
+      expect(text()).not.toContain('Classic Haircut updated.');
+      httpMock.expectOne('/api/v1/catalog/7/restore').flush(null, { status: 500, statusText: 'x' });
+    });
+
+    it('drops the answer of a restore after the session ended', async () => {
+      await respond([], 200, { body: [retiredService] });
+      restoreButton()!.click();
+      const post = httpMock.expectOne('/api/v1/catalog/7/restore');
+      TestBed.inject(AuthState).clear();
+      expect(post.cancelled).toBe(true);
+    });
+
     it('keeps the service listed and shows the error when a restore fails', async () => {
       await respond([], 200, { body: [retiredService] });
 
@@ -231,6 +265,10 @@ describe('AdminServicesTab', () => {
       expect(button('Saving').closest('fieldset')!.disabled).toBe(true);
       const created = { ...post.request.body, id: 2 };
       post.flush(created);
+      fixture.detectChanges();
+      // The menu stays on screen while it is read again.
+      expect(text()).toContain('Classic Haircut');
+      expect(text()).not.toContain('Loading');
       await reload([classic, created]);
 
       expect(text()).toContain('Hot Towel Shave created.');
@@ -301,6 +339,41 @@ describe('AdminServicesTab', () => {
       expect(text()).toContain('Classic Haircut removed from the booking menu.');
       expect(button('Edit Classic Haircut')).toBeUndefined();
       expect(button('Restore Classic Haircut')).toBeDefined();
+    });
+
+    it('moves the focus into the form and the question, and back when they close', () => {
+      document.body.appendChild(el());
+      const press = (label: string) => {
+        button(label).focus();
+        click(label);
+        TestBed.tick();
+      };
+      const focused = () => document.activeElement as HTMLElement;
+      press('Edit Classic Haircut');
+      expect(focused().id).toBe('service-editor-heading');
+      press('Cancel');
+      expect(focused()).toBe(button('Edit Classic Haircut'));
+
+      press('Retire Classic Haircut');
+      expect(focused().id).toBe('retire-heading');
+      press('Cancel');
+      expect(focused()).toBe(button('Retire Classic Haircut'));
+      el().remove();
+    });
+
+    it('goes to the section heading when the button that opened the question is gone', async () => {
+      document.body.appendChild(el());
+      button('Retire Classic Haircut').focus();
+      click('Retire Classic Haircut');
+      TestBed.tick();
+      button('Confirm retire').focus();
+      click('Confirm retire');
+      httpMock.expectOne('/api/v1/catalog/1').flush(null);
+      (document.activeElement as HTMLElement).blur();
+      button('Retire Classic Haircut').remove();
+      await reload([], [classic]);
+      expect(document.activeElement?.id).toBe('service-catalog-heading');
+      el().remove();
     });
 
     it('keeps the service on the menu when retiring fails', () => {

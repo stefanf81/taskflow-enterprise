@@ -41,7 +41,7 @@ describe('PublicBarberStore', () => {
     httpMock.verify();
   });
 
-  it('starts empty and marks public requests so a 401 cannot clear the session', () => {
+  it('starts empty without an error', () => {
     expect(store.barbers()).toEqual([]);
     expect(store.errorMessage()).toBeNull();
   });

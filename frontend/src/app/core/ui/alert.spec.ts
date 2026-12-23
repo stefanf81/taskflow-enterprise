@@ -10,6 +10,7 @@ import { Alert, AlertTone } from './alert';
       [tone]="tone()"
       class="mb-6"
       [dismissible]="dismissible()"
+      [announce]="announce()"
       (dismissed)="closed = true"
     >
       Something happened
@@ -20,6 +21,7 @@ import { Alert, AlertTone } from './alert';
 class Host {
   readonly tone = signal<AlertTone>('error');
   readonly dismissible = signal(true);
+  readonly announce = signal(true);
   closed = false;
 }
 
@@ -50,6 +52,18 @@ describe('Alert', () => {
       expect(alert.getAttribute('aria-live')).toBe('polite');
       expect(alert.classList).toContain(`alert-${tone}`);
     }
+  });
+
+  it('leaves the announcing to a live region around it, except for an error', () => {
+    const { fixture, alert } = render();
+    fixture.componentInstance.announce.set(false);
+    fixture.detectChanges();
+    expect(alert.getAttribute('role')).toBe('alert');
+
+    fixture.componentInstance.tone.set('success');
+    fixture.detectChanges();
+    expect(alert.hasAttribute('role')).toBe(false);
+    expect(alert.hasAttribute('aria-live')).toBe(false);
   });
 
   it('puts the action last and emits dismissed from its × button', () => {

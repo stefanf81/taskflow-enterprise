@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject, effect, DestroyRef } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom, map, merge, Observable } from 'rxjs';
+import { firstValueFrom, map, merge, Observable, takeUntil } from 'rxjs';
 import { AuthState } from '../../core/auth/auth.state';
 import {
   Barber,
@@ -153,7 +153,12 @@ export class BarberStore {
   /** The calendar needs only the roster; load barber details while Schedules is mounted. */
   showDetails(owner: DestroyRef): void {
     this.detailsShown.set(true);
-    owner.onDestroy(() => this.detailsShown.set(false));
+    owner.onDestroy(() => {
+      this.detailsShown.set(false);
+      // The result of an action does not wait for the next visit.
+      this.actionErrorMessage.set(null);
+      this.actionSuccessMessage.set(null);
+    });
   }
 
   loadBarbers(): void {
@@ -256,7 +261,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .createBarber(request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (created) => {
             this.isSaving.set(false);
@@ -274,6 +279,7 @@ export class BarberStore {
             );
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }
@@ -292,7 +298,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .previewSchedule(barberId, request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (res) => {
             this.isSaving.set(false);
@@ -303,6 +309,7 @@ export class BarberStore {
             this.reportScheduleError(barberId, err, 'Failed to preview the schedule change.');
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }
@@ -321,7 +328,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .updateSchedule(barberId, request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (res) => {
             this.isSaving.set(false);
@@ -338,6 +345,7 @@ export class BarberStore {
             this.reportScheduleError(barberId, err, 'Failed to update the weekly schedule.');
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }

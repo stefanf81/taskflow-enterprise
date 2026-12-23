@@ -204,19 +204,6 @@ export class AppointmentStore {
     this.setPage(this.currentPage() - 1);
   }
 
-  /**
-   * Forces an explicit refetch — used when the server data changed without any
-   * reactive signal changing (approve/deny/delete success).
-   */
-  loadAppointments(selectedFilter?: string, searchQuery?: string): void {
-    if (selectedFilter !== undefined) this.selectedFilter.set(selectedFilter);
-    if (searchQuery !== undefined) {
-      this.searchQuery.set(searchQuery);
-      this.searchDebounced.set(searchQuery);
-    }
-    this.refresh();
-  }
-
   /** Refetch now; a request already in flight is restarted rather than the refresh dropped. */
   refresh(): void {
     refreshResource(this.appointmentsResource, this.refreshTick);

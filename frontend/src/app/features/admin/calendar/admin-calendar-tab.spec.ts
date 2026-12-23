@@ -355,6 +355,9 @@ describe('AdminCalendarTab', () => {
   });
 
   describe('selected booking', () => {
+    // The day before: Approve is only offered for a booking that has not started.
+    beforeEach(() => vi.setSystemTime(new Date('2026-11-23T12:00:00Z')));
+
     const chip = (text: string) =>
       Array.from(el().querySelectorAll<HTMLButtonElement>('.calendar-event')).find((b) =>
         b.textContent?.includes(text),
@@ -380,6 +383,13 @@ describe('AdminCalendarTab', () => {
       chip('Customer 2').click(); // the same chip again
       fixture.detectChanges();
       expect(panel()).toBeNull();
+    });
+
+    it('offers no Approve on a pending booking that has started', () => {
+      vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
+      chip('Customer 2').click();
+      fixture.detectChanges();
+      expect(panelButtons()).toEqual(['Deny', 'Cancel booking', 'Close']);
     });
 
     it('offers no Approve on an approved booking', () => {

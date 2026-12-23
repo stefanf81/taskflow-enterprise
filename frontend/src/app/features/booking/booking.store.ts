@@ -73,6 +73,19 @@ const WIZARD_STEP_COUNT = WIZARD_STEPS.length;
  */
 export const NO_PREFERENCE_LABEL = NO_PREFERENCE_BARBER;
 
+/** A booking request with what a retry needs: its Idempotency-Key and the price agreed to. */
+interface BookingAttempt {
+  payload: BookingFormModel;
+  key: string;
+  total: number;
+}
+
+/**
+ * Statuses that leave open whether the booking was made: no answer at all (offline, a timeout), or
+ * the proxy's word that it got none from the server.
+ */
+const NO_ANSWER_STATUSES: readonly (number | undefined)[] = [0, 502, 504];
+
 const NO_CONTACT = { customerName: '', customerEmail: '', customerPhone: '' };
 
 /**
@@ -315,6 +328,13 @@ export class BookingStore {
   private idempotencyKey: string | null = null;
   private idempotencyFingerprint: string | null = null;
 
+  /**
+   * The booking whose answer was lost. It may exist, and then its own slot shows as taken: the
+   * wizard offers to send it again with the same key, which the server answers with the original.
+   */
+  private readonly unconfirmed = signal<BookingAttempt | null>(null);
+  readonly unconfirmedBooking = computed(() => this.unconfirmed()?.payload ?? null);
+
   /** The slot of a refused submit, until the availability re-check that follows has answered. */
   private readonly refusedSlot = signal<{ barberName: string; date: string; time: string } | null>(
     null,
@@ -414,6 +434,7 @@ export class BookingStore {
     this.showReceiptModal.set(false);
     this.lastBookedAppointment.set(null);
     this.lastBookedTotal.set(0);
+    this.unconfirmed.set(null);
   }
 
   retryCatalog(): void {
@@ -604,25 +625,28 @@ export class BookingStore {
   }
 
   setStep(step: number): void {
-    if (this.isStepReachable(step)) {
-      this.activeStep.set(step);
-    }
+    if (this.isStepReachable(step)) this.enterStep(step);
+  }
+
+  /**
+   * Shows `step`. Coming (back) to the slot grid asks for availability again rather than showing an
+   * old answer; a no-op without a date or while a lookup is already running.
+   */
+  private enterStep(step: number): void {
+    const entered = step !== this.activeStep();
+    this.activeStep.set(step);
+    if (entered && step === 3) this.busySlotsResource.reload();
   }
 
   goToNextStep(): void {
     if (this.isStepValid(this.activeStep())) {
-      this.activeStep.update((s) => s + 1);
-      if (this.activeStep() === 3) {
-        // Coming back to the grid: ask again rather than show an old answer. A no-op without a
-        // date or while a lookup is already running.
-        this.busySlotsResource.reload();
-      }
+      this.enterStep(this.activeStep() + 1);
     }
   }
 
   goToPrevStep(): void {
     if (this.activeStep() > 1) {
-      this.activeStep.update((s) => s - 1);
+      this.enterStep(this.activeStep() - 1);
     }
   }
 
@@ -731,7 +755,7 @@ export class BookingStore {
           ? 'That time has already passed. Please pick a later slot.'
           : 'That time is outside booking hours. Please pick another slot.',
       );
-      this.activeStep.set(3);
+      this.enterStep(3);
       this.revalidateSelection();
       return;
     }
@@ -775,19 +799,44 @@ export class BookingStore {
       this.idempotencyFingerprint = fingerprint;
     }
 
-    // Only now, with nothing left that can throw before the request is sent: a throw after this
-    // point would leave the button disabled for good.
+    this.send({ payload, key: this.idempotencyKey, total: bookedTotal });
+  }
+
+  /** Sends the booking whose answer was lost again, whatever the wizard shows by now. */
+  retryUnconfirmed(): void {
+    const attempt = this.unconfirmed();
+    if (!attempt || this.isSubmitting()) return;
+    this.idempotencyKey = attempt.key;
+    this.idempotencyFingerprint = JSON.stringify(attempt.payload);
+    this.send(attempt);
+  }
+
+  private send(attempt: BookingAttempt): void {
+    const { payload, key, total } = attempt;
+    const errorMessage = this.flash.errorMessage;
+    const epoch = this.sessionEvents.epoch();
+    // Nothing that can throw comes between this and the request: a throw after this point would
+    // leave the button disabled for good.
     this.isSubmitting.set(true);
     errorMessage.set(null);
 
     this.appointmentsApi
-      .createAppointment(payload, this.idempotencyKey)
+      .createAppointment(payload, key)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (created) => {
+          if (this.sessionEvents.epoch() !== epoch) {
+            // Someone signed in or out meanwhile: the receipt is not theirs to see. The form is
+            // done with, unless the sign-out has already reset it (and with it the key).
+            if (this.idempotencyKey === key) {
+              this.resetBookingForm();
+              if (this.authState.isLoggedIn()) this.customerStore.loadAppointments();
+            }
+            return;
+          }
           this.isSubmitting.set(false);
           this.lastBookedAppointment.set(created);
-          this.lastBookedTotal.set(bookedTotal);
+          this.lastBookedTotal.set(total);
           this.showReceiptModal.set(true);
           this.resetBookingForm();
           // A signed-in customer's portal list must show the new booking.
@@ -796,6 +845,10 @@ export class BookingStore {
           }
         },
         error: (err) => {
+          if (this.sessionEvents.epoch() !== epoch) {
+            if (this.idempotencyKey === key) this.isSubmitting.set(false);
+            return;
+          }
           // A 409 means this key was already used for a different payload; the
           // next attempt must use a fresh key.
           if (err?.status === 409) {
@@ -815,15 +868,22 @@ export class BookingStore {
               err.error,
             );
           }
-          errorMessage.set(extractApiError(err, 'Failed to submit booking request.'));
           this.isSubmitting.set(false);
+          if (NO_ANSWER_STATUSES.includes(err?.status)) {
+            // The wizard's own notice says so and offers the retry.
+            this.unconfirmed.set(attempt);
+            return;
+          }
+          errorMessage.set(extractApiError(err, 'Failed to submit booking request.'));
           // A refusal (400, 409) is most often a slot taken since the last check: ask again, or
           // the grid keeps offering it and every retry fails the same way.
           if (err?.status === 400 || err?.status === 409) {
+            // Refused, so the first attempt did not make the booking either.
+            if (this.unconfirmed()?.key === key) this.unconfirmed.set(null);
             this.refusedSlot.set({
-              barberName: model.barberName,
-              date: model.bookingDate,
-              time: model.bookingTime,
+              barberName: payload.barberName,
+              date: payload.bookingDate,
+              time: payload.bookingTime,
             });
             this.retrySlots();
           }
@@ -848,6 +908,7 @@ export class BookingStore {
     // A fresh booking must not open step 4 with "required" errors from the last one.
     this.bookingForm().reset();
     this.isSubmitting.set(false);
+    this.unconfirmed.set(null);
     this.idempotencyKey = null;
     this.idempotencyFingerprint = null;
   }

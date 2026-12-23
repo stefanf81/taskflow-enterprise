@@ -9,6 +9,7 @@ import { AdminEventsService } from '../admin-events.service';
 import { AppointmentStore } from '../appointment.store';
 import { FlashMessages } from '../../../core/ui/flash-messages';
 import { AuthState } from '../../../core/auth/auth.state';
+import { SessionEvents } from '../../../core/session-events';
 import { ShopClock } from '../../../core/shop-clock';
 import { AppointmentsApi } from '../../../core/api/appointments-api';
 import { AppointmentDashboardResponse } from '../../../types/api';
@@ -70,7 +71,7 @@ describe('AdminAppointmentsTab', () => {
   let watchClock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    clock = new Date();
+    clock = new Date(2026, 6, 15, 12); // before the mocked bookings: started ones get no Approve
     tick = signal(0);
     readClock = vi.fn(() => {
       tick();
@@ -138,6 +139,13 @@ describe('AdminAppointmentsTab', () => {
       .flush(mockDashboard);
 
     expect(expectOwnChange).toHaveBeenCalledWith(1);
+  });
+
+  it('drops the answer to an action after the session ended', () => {
+    component.approveAppointment(1);
+    const request = httpMock.expectOne((r) => r.url.endsWith('/api/v1/appointments/1'));
+    TestBed.inject(SessionEvents).notifySessionEnded();
+    expect(request.cancelled).toBe(true);
   });
 
   it('keeps the rows on screen while a refresh is in flight', () => {
@@ -419,6 +427,46 @@ describe('AdminAppointmentsTab', () => {
       fixture.detectChanges();
       expect(bar()).toBe('1 selected');
       expect(approveButton()?.disabled).toBe(false);
+    });
+
+    it('offers no Approve and no tick box once a booking has started', () => {
+      const approves = () =>
+        Array.from(el().querySelectorAll('li.appt-row button')).filter(
+          (b) => b.textContent?.trim() === 'Approve',
+        ).length;
+      expect(approves()).toBe(3);
+
+      clock = new Date(2026, 7, 1, 9, 1); // they start at 9:00
+      tick.update((n) => n + 1);
+      fixture.detectChanges();
+
+      expect(approves()).toBe(0);
+      expect(el().querySelectorAll('li.appt-row input[type="checkbox"][aria-label]')).toHaveLength(
+        0,
+      );
+      expect(el().textContent).toContain('Deny');
+    });
+
+    it('names the customer in each row action', () => {
+      const labels = Array.from(el().querySelectorAll('li.appt-row button')).map((b) =>
+        b.getAttribute('aria-label'),
+      );
+      expect(labels).toContain('Approve booking of Carol');
+      expect(labels).toContain('Deny booking of Dave');
+      expect(labels).toContain('Cancel booking of Erin');
+    });
+
+    it('stops a bulk approve when the session ends, and tells the next user nothing', async () => {
+      el().querySelector<HTMLInputElement>('label input[type="checkbox"]')!.click();
+      fixture.detectChanges();
+      approveButton()!.click();
+      const puts = statusPuts();
+      TestBed.inject(SessionEvents).notifySessionEnded();
+      puts.filter((r) => !r.cancelled).forEach((r) => r.flush({ ...base, status: 'APPROVED' }));
+      await new Promise((resolve) => setTimeout(resolve));
+
+      expect(TestBed.inject(FlashMessages).successMessage()).toBeNull();
+      expect(TestBed.inject(FlashMessages).errorMessage()).toBeNull();
     });
 
     it('selects and clears every pending booking on the page at once', () => {

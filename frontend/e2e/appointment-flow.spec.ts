@@ -336,6 +336,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     // Populate cancellation form with booking code and verification email
     await page.fill('#cancelBookingId', bookingCode);
     await page.fill('#cancelEmail', guestEmailAddress);
+    page.once('dialog', (dialog) => void dialog.accept());
     await page.click('button:has-text("Cancel Reservation")');
 
     // Confirm secure self-service cancellation was processed successfully
@@ -366,6 +367,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     await page.fill('#cancelBookingId', 'some-nonexistent-code');
     await page.fill('#cancelEmail', 'not-the-right-email@example.com');
+    page.once('dialog', (dialog) => void dialog.accept());
     await page.click('button:has-text("Cancel Reservation")');
 
     const alert = page.locator('.alert-error');

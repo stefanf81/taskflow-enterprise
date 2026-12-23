@@ -15,11 +15,10 @@ import {
   rangeOf,
   shiftDate,
   stepOf,
-  weekStart,
 } from '@taskflow/domain/src/calendar';
 import type { CalendarAppointmentResponse } from '../../../types/api';
 
-export { datesOf, rangeOf, shiftDate, stepOf, weekStart };
+export { datesOf, rangeOf, shiftDate, stepOf };
 export type { CalendarRange, CalendarView };
 
 /** The hours shown when the shop's opening hours say nothing (closed all week, not loaded). */

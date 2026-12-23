@@ -5,6 +5,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { NotificationStore } from './notification.store';
 import { NotificationItem } from '../../../types/api';
+import { Subject } from 'rxjs';
+import { AdminEventsService } from '../admin-events.service';
 import { AuthState } from '../../../core/auth/auth.state';
 
 @Component({ template: '' })
@@ -19,6 +21,7 @@ class TestHost {
 describe('NotificationStore', () => {
   let store: NotificationStore;
   let httpMock: HttpTestingController;
+  let changes: Subject<void>;
   let fixture: ComponentFixture<TestHost>;
 
   const mockNotifications: NotificationItem[] = [
@@ -43,9 +46,15 @@ describe('NotificationStore', () => {
   ];
 
   beforeEach(async () => {
+    changes = new Subject();
     TestBed.configureTestingModule({
       imports: [TestHost],
-      providers: [provideHttpClient(), provideHttpClientTesting(), NotificationStore],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        NotificationStore,
+        { provide: AdminEventsService, useValue: { appointmentChanges: changes } },
+      ],
     });
 
     fixture = TestBed.createComponent(TestHost);
@@ -117,6 +126,26 @@ describe('NotificationStore', () => {
 
     expect(store.notifications().length).toBe(2);
     expect(store.notifications()[0]!.recipient).toBe('alice@example.com');
+  });
+
+  it('lets a running load finish when a booking changes, then loads once more', async () => {
+    const isOutbox = (r: { url: string }) => r.url.includes('/api/v1/notifications');
+    store.loadNotifications();
+    TestBed.tick();
+    const running = httpMock.expectOne(isOutbox);
+
+    changes.next();
+    TestBed.tick();
+    expect(running.cancelled).toBe(false);
+    httpMock.expectNone(isOutbox);
+
+    running.flush(mockNotifications);
+    await new Promise((resolve) => setTimeout(resolve));
+    TestBed.tick();
+    expect(store.notifications().length).toBe(2);
+    httpMock.expectOne(isOutbox).flush([mockNotifications[0]]);
+    await fixture.whenStable();
+    expect(store.notifications().length).toBe(1);
   });
 
   it('should surface error message on HTTP failure', async () => {

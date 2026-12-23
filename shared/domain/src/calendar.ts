@@ -7,7 +7,7 @@ import { addDays, parseLocalDate } from './time';
  */
 export type CalendarView = 'day' | 'week';
 
-/** Inclusive `YYYY-MM-DD` bounds, as `GET /api/v1/appointments?from=&to=` takes them. */
+/** Inclusive `YYYY-MM-DD` bounds, as `GET /api/v1/appointments/calendar?from=&to=` takes them. */
 export interface CalendarRange {
   from: string;
   to: string;

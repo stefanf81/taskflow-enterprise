@@ -55,13 +55,9 @@ interface FormResult {
  * that appear well below the fold on the guest landing page. Designed for
  * @defer (on idle; on viewport; hydrate on idle) to keep initial bundle size small.
  *
- * Migrated to Angular 22 Signal Forms (`@angular/forms/signals`) to match
- * the booking wizard in `app.ts`: each form is a single signal-backed model
- * bound via `[formRoot]` + per-input `[formField]` directives, replacing the
- * legacy template-driven `FormsModule` + `ngModel` + `#form="ngForm"` pattern.
- * Field-level touched/invalid state now comes from the FieldTree signal
- * accessors (`form.field().invalid()`, `form.field().touched()`) instead of
- * the `ngForm.controls['name']?.invalid` template ref dance.
+ * Uses Signal Forms (`@angular/forms/signals`) like the booking wizard: one signal-backed model per
+ * form, with each input bound via `[formField]`. Touched and invalid state comes from the field
+ * accessors (`form.field().invalid()`, `form.field().touched()`).
  *
  * Each form shows its own result: the app-wide banner (`FlashMessages`) is rendered in the booking
  * wizard, far above these forms and off screen.
@@ -103,7 +99,11 @@ interface FormResult {
                 [attr.aria-invalid]="
                   cancelForm.publicId().touched() && cancelForm.publicId().invalid() ? 'true' : null
                 "
-                aria-describedby="cancelBookingId-error"
+                [attr.aria-describedby]="
+                  cancelForm.publicId().touched() && cancelForm.publicId().invalid()
+                    ? 'cancelBookingId-error'
+                    : null
+                "
               />
               <span
                 id="cancelBookingId-error"
@@ -132,7 +132,11 @@ interface FormResult {
                 [attr.aria-invalid]="
                   cancelForm.email().touched() && cancelForm.email().invalid() ? 'true' : null
                 "
-                aria-describedby="cancelEmail-error"
+                [attr.aria-describedby]="
+                  cancelForm.email().touched() && cancelForm.email().invalid()
+                    ? 'cancelEmail-error'
+                    : null
+                "
               />
               <span
                 id="cancelEmail-error"
@@ -195,7 +199,17 @@ interface FormResult {
                   ? 'true'
                   : null
               "
+              [attr.aria-describedby]="
+                rescheduleForm.publicId().touched() && rescheduleForm.publicId().invalid()
+                  ? 'rescheduleBookingId-error'
+                  : null
+              "
             />
+            @if (rescheduleForm.publicId().touched() && rescheduleForm.publicId().invalid()) {
+              <span id="rescheduleBookingId-error" class="text-rose-400 text-sm"
+                >Booking ID is required.</span
+              >
+            }
           </div>
           <div class="form-group flex flex-col gap-1.5">
             <label
@@ -213,7 +227,17 @@ interface FormResult {
               [attr.aria-invalid]="
                 rescheduleForm.email().touched() && rescheduleForm.email().invalid() ? 'true' : null
               "
+              [attr.aria-describedby]="
+                rescheduleForm.email().touched() && rescheduleForm.email().invalid()
+                  ? 'rescheduleEmail-error'
+                  : null
+              "
             />
+            @if (rescheduleForm.email().touched() && rescheduleForm.email().invalid()) {
+              <span id="rescheduleEmail-error" class="text-rose-400 text-sm"
+                >Valid email is required.</span
+              >
+            }
           </div>
           @if (!rescheduleTarget()) {
             <div class="sm:col-span-2 flex justify-end">
@@ -270,7 +294,11 @@ interface FormResult {
                 [attr.aria-invalid]="
                   reviewForm.publicId().touched() && reviewForm.publicId().invalid() ? 'true' : null
                 "
-                aria-describedby="reviewPublicId-error"
+                [attr.aria-describedby]="
+                  reviewForm.publicId().touched() && reviewForm.publicId().invalid()
+                    ? 'reviewPublicId-error'
+                    : null
+                "
               />
               <span
                 id="reviewPublicId-error"
@@ -299,7 +327,11 @@ interface FormResult {
                 [attr.aria-invalid]="
                   reviewForm.email().touched() && reviewForm.email().invalid() ? 'true' : null
                 "
-                aria-describedby="reviewEmail-error"
+                [attr.aria-describedby]="
+                  reviewForm.email().touched() && reviewForm.email().invalid()
+                    ? 'reviewEmail-error'
+                    : null
+                "
               />
               <span
                 id="reviewEmail-error"
@@ -324,7 +356,11 @@ interface FormResult {
                 [attr.aria-invalid]="
                   reviewForm.rating().touched() && reviewForm.rating().invalid() ? 'true' : null
                 "
-                aria-describedby="reviewRating-error"
+                [attr.aria-describedby]="
+                  reviewForm.rating().touched() && reviewForm.rating().invalid()
+                    ? 'reviewRating-error'
+                    : null
+                "
               />
               <span
                 id="reviewRating-error"
@@ -445,6 +481,9 @@ export class PostBookingActionsComponent {
       this.showResult('cancel', 'error', 'Enter your Booking Code and a valid booking email.');
       return;
     }
+
+    // As in the customer portal: a cancelled booking cannot be brought back.
+    if (!confirm('Are you sure you want to cancel this reservation?')) return;
 
     this.clearResult('cancel');
     this.isCancelling.set(true);

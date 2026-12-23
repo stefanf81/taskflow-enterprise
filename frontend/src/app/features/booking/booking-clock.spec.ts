@@ -433,7 +433,7 @@ describe('BookingWizard UI (FE-5, FE-10, FE-11, FE-1)', () => {
     );
 
     expect(timeButtons()).toEqual([]);
-    expect(el().querySelector('[role="status"]')?.textContent).toContain(
+    expect(el().querySelector('#step-panel-3 [role="status"]')?.textContent).toContain(
       'No free times left on this day.',
     );
 

@@ -1,14 +1,18 @@
 import {
   Component,
+  DOCUMENT,
   DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
+  untracked,
   viewChild,
   viewChildren,
 } from '@angular/core';
+import { formatLocalDate, formatTime12Hour } from '../../core/time-utils';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { ReceiptModalComponent } from './receipt-modal/receipt-modal';
 import { ContactStep } from './steps/contact-step';
@@ -57,6 +61,9 @@ export class BookingWizard {
   protected readonly store = inject(BookingStore);
   protected readonly flash = inject(FlashMessages);
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
+  protected readonly formatLocalDate = formatLocalDate;
+  protected readonly formatTime12Hour = formatTime12Hour;
 
   /** Stepper tab buttons, in step order (WAI-ARIA tabs: roving focus via arrow keys). */
   private readonly stepTabs = viewChildren<ElementRef<HTMLButtonElement>>('stepTab');
@@ -79,6 +86,19 @@ export class BookingWizard {
     // Keep "today" (date carousel, past-slot lock) current while the wizard is on screen:
     // refreshed now, on tab re-focus and at local midnight; torn down with this component.
     this.store.watchToday(inject(DestroyRef));
+
+    // A refused submit goes back to step 3 by itself, some also after the server's answer, and the
+    // submit button that had the focus is gone.
+    let previousStep = 0;
+    effect(() => {
+      const step = this.store.activeStep();
+      untracked(() => {
+        if (previousStep === 4 && step === 3) {
+          this.focusAfterRender(() => (this.focusIsLost() ? this.stepHeading() : undefined));
+        }
+        previousStep = step;
+      });
+    });
   }
 
   protected goNext(): void {
@@ -104,6 +124,11 @@ export class BookingWizard {
   protected closeReceipt(): void {
     this.store.showReceiptModal.set(false);
     this.focusAfterRender(this.wizardHeading);
+  }
+
+  private focusIsLost(): boolean {
+    const active = this.document.activeElement;
+    return !active || active === this.document.body;
   }
 
   private focusAfterRender(target: () => ElementRef<HTMLElement> | undefined): void {

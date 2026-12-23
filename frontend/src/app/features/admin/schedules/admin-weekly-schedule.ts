@@ -177,7 +177,8 @@ export class AdminWeeklySchedule {
   private readonly draftKey = computed(() => JSON.stringify(this.days()));
 
   protected readonly invalidDay = computed(
-    () => this.draft().find((day) => day.open && !(day.opens < day.closes)) ?? null,
+    // A cleared time is '', which sorts before every time.
+    () => this.draft().find((day) => day.open && (!day.opens || !(day.opens < day.closes))) ?? null,
   );
   protected readonly unchanged = computed(() => {
     const schedule = this.schedule();

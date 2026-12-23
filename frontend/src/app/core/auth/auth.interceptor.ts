@@ -1,10 +1,13 @@
-import { HttpInterceptorFn } from '@angular/common/http';
+import { HttpInterceptorFn, HttpXsrfTokenExtractor } from '@angular/common/http';
 import { Injector, inject } from '@angular/core';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { PUBLIC_REQUEST } from '../http/public-request.token';
 import { SessionEvents } from '../session-events';
 import { AuthState, SessionChangedError } from './auth.state';
 import { hasRenewableSession } from './session-hint';
+
+/** Name of the CSRF header (`withXsrfConfiguration` in app.config.ts). */
+const XSRF_HEADER = 'X-XSRF-TOKEN';
 
 // The JWT is stored in an HttpOnly, SameSite=Strict cookie set by the backend.
 // The browser automatically attaches it to same-origin /api requests, so the
@@ -27,6 +30,10 @@ import { hasRenewableSession } from './session-hint';
 // sign-in or sign-out has replaced that session, its 401 is about a session that no
 // longer exists here: it neither ends the current one nor renews and replays.
 //
+// Angular's XSRF interceptor runs before this one, so a replayed write still carries the CSRF token
+// it was first sent with. The server may have set a new one since (with the renewal, or with
+// another request's answer) and would refuse the old one with a 403: the replay reads it again.
+//
 // It also remembers how many renewals had happened (SessionEvents.renewals). Concurrent 401s
 // share one renewal while it is in flight, but one that answers just after it finished
 // would start another, rotating the refresh cookie again and spending a request of the
@@ -35,6 +42,7 @@ import { hasRenewableSession } from './session-hint';
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const sessionEvents = inject(SessionEvents);
   const injector = inject(Injector);
+  const xsrfToken = inject(HttpXsrfTokenExtractor);
   const sentUnder = sessionEvents.epoch();
   const sessionUnchanged = () => sessionEvents.epoch() === sentUnder;
   const renewalsBefore = sessionEvents.renewals;
@@ -48,8 +56,12 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         sessionEvents.notifyUnauthorized();
         return throwError(() => err);
       }
+      const withCurrentXsrfToken = () => {
+        const token = req.headers.has(XSRF_HEADER) ? xsrfToken.getToken() : null;
+        return token ? req.clone({ setHeaders: { [XSRF_HEADER]: token } }) : req;
+      };
       const replay = () =>
-        next(req).pipe(
+        next(withCurrentXsrfToken()).pipe(
           catchError((replayErr) => {
             if (replayErr?.status === 401 && sessionUnchanged()) {
               sessionEvents.notifyUnauthorized();

@@ -168,6 +168,26 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
     expect(component.customerStore.cancelErrorMessage()).toBeNull();
   });
 
+  it('announces a success in a live region that is there before the message', () => {
+    const region = (fixture.nativeElement as HTMLElement).querySelector('main div[role="status"]');
+    expect(region).not.toBeNull();
+    expect(region?.textContent?.trim()).toBe('');
+
+    TestBed.inject(FlashMessages).showSuccess('Booking cancelled.');
+    fixture.detectChanges();
+    expect(region?.textContent).toContain('Booking cancelled.');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('names each booking in its buttons, so they can be told apart', () => {
+    fixture.detectChanges();
+    const labels = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button[aria-label]'),
+    ).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toContain('Reschedule Classic Haircut, August 1, 2026 at 9:00 AM');
+    expect(labels).toContain('Cancel Booking: Beard Trim, August 2, 2026 at 1:30 PM');
+  });
+
   it('should surface a cancel failure on the cancel error signal', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     component.customerStore.cancelAppointment('another-uuid');

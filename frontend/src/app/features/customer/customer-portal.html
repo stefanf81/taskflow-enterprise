@@ -16,11 +16,20 @@
     </app-alert>
   }
 
-  @if (successMessage(); as message) {
-    <app-alert tone="success" class="mb-6" dismissible (dismissed)="successMessage.set(null)">
-      {{ message }}
-    </app-alert>
-  }
+  <!-- Always on the page, so that a message appearing in it is announced. -->
+  <div role="status">
+    @if (successMessage(); as message) {
+      <app-alert
+        tone="success"
+        [announce]="false"
+        class="mb-6"
+        dismissible
+        (dismissed)="successMessage.set(null)"
+      >
+        {{ message }}
+      </app-alert>
+    }
+  </div>
 
   @if (cancelErrorMessage(); as message) {
     <app-alert
@@ -114,6 +123,7 @@
                       appButton="secondary"
                       [disabled]="customerStore.reschedulingId() !== null"
                       [attr.aria-expanded]="reschedulingPublicId() === appt.publicId"
+                      [attr.aria-label]="'Reschedule ' + describe(appt)"
                       (click)="openReschedule(appt.publicId)"
                     >
                       Reschedule
@@ -121,6 +131,7 @@
                     <button
                       type="button"
                       appButton="danger"
+                      [attr.aria-label]="'Cancel Booking: ' + describe(appt)"
                       [disabled]="
                         customerStore.isCancelling() ||
                         customerStore.reschedulingId() === appt.publicId

@@ -458,6 +458,34 @@ describe('AuthState (HTTP + interceptor)', () => {
       expect(authState.isLoggedIn()).toBe(true);
     });
 
+    it('replays a write with the CSRF token of now, not the one it was first sent with', () => {
+      authState.applyRole('ROLE_ADMIN', 'admin');
+      setHint();
+      const url = '/api/v1/appointments/1';
+      const sent = () => {
+        const request = httpTesting.expectOne(url);
+        return { request, token: request.request.headers.get('X-XSRF-TOKEN') };
+      };
+      try {
+        document.cookie = 'XSRF-TOKEN=before; path=/';
+        TestBed.inject(HttpClient).put(url, {}).subscribe();
+        const first = sent();
+        expect(first.token).toBe('before');
+
+        first.request.flush(null, { status: 401, statusText: 'x' });
+        document.cookie = 'XSRF-TOKEN=after; path=/';
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush({ username: 'admin', role: 'ROLE_ADMIN', emailVerified: true });
+
+        const replay = sent();
+        expect(replay.token).toBe('after');
+        replay.request.flush({});
+      } finally {
+        document.cookie = 'XSRF-TOKEN=; max-age=0; path=/';
+      }
+    });
+
     it('renews again when the same request object meets a second expired cookie', () => {
       authState.applyRole('ROLE_ADMIN', 'admin');
       setHint();
@@ -816,14 +844,18 @@ describe('AuthState (HTTP + interceptor)', () => {
       }
     });
 
-    it('checks the session hint when the page comes back from the back/forward cache', () => {
+    it('checks the session when the page comes back from the back/forward cache', () => {
       authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
       const restored = () =>
         window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
 
       setHint();
       restored();
+      httpTesting
+        .expectOne('/api/v1/auth/me')
+        .flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER', emailVerified: true });
       expect(authState.isLoggedIn()).toBe(true);
+      expect(sessionEndedCalls).toBe(0);
 
       dropHint();
       window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
@@ -832,6 +864,45 @@ describe('AuthState (HTTP + interceptor)', () => {
       restored();
       expect(authState.isLoggedIn()).toBe(false);
       expect(navigate).toHaveBeenCalledWith('/');
+    });
+
+    describe('a page restored from the back/forward cache with a session hint', () => {
+      const admin = { username: 'admin', role: 'ROLE_ADMIN', emailVerified: true };
+      beforeEach(() => {
+        authState.applyRole('ROLE_CUSTOMER', 'jane@example.com');
+        setHint();
+        window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+      });
+
+      it("drops the previous user's session when the cookies are someone else's now", () => {
+        httpTesting.expectOne('/api/v1/auth/me').flush(admin);
+        expect(sessionEndedCalls).toBe(1);
+        expect(navigate).toHaveBeenCalledWith('/');
+        // ...and restores the one the cookies belong to.
+        httpTesting.expectOne('/api/v1/auth/me').flush(admin);
+        expect(authState.username()).toBe('admin');
+      });
+
+      it('renews an expired access token before it judges the session', () => {
+        httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+        httpTesting
+          .expectOne('/api/v1/auth/refresh')
+          .flush({ username: 'jane@example.com', role: 'ROLE_CUSTOMER', emailVerified: true });
+        expect(authState.isLoggedIn()).toBe(true);
+        expect(sessionEndedCalls).toBe(0);
+      });
+
+      it('ends the session when it cannot be renewed', () => {
+        httpTesting.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'x' });
+        httpTesting.expectOne('/api/v1/auth/refresh').flush(null, { status: 401, statusText: 'x' });
+        expect(authState.isLoggedIn()).toBe(false);
+      });
+
+      it('changes nothing while offline', () => {
+        httpTesting.expectOne('/api/v1/auth/me').error(new ProgressEvent('error'));
+        expect(authState.isLoggedIn()).toBe(true);
+        expect(sessionEndedCalls).toBe(0);
+      });
     });
   });
 });

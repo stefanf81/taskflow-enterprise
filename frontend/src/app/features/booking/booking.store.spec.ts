@@ -7,7 +7,6 @@ import { BookingStore } from './booking.store';
 import { ServiceItem, PublicBarber, BarberRating, AppointmentItem } from '../../types/api';
 import { toLocalDateString } from '../../core/time-utils';
 import { AuthState } from '../../core/auth/auth.state';
-import { NETWORK_ERROR_MESSAGE } from '../../core/api/extract-api-error';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { LookbookSelectionBus } from './lookbook-selection';
 import { ServiceCatalogStore } from '../../core/catalog/service-catalog.store';
@@ -718,23 +717,92 @@ describe('BookingStore', () => {
       expect(store.activeStep()).toBe(4); // the slot is still free: the details need fixing
       consoleError.mockRestore();
     });
+  });
 
-    it('says the server is unreachable on a network failure', async () => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      store.bookingModel.update((m) => ({
-        ...m,
-        ...contact,
-        customerEmail: 'jane@example.com',
-      }));
+  describe('a booking whose answer was lost', () => {
+    const payload = {
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      barberName: 'No Preference (First Available)',
+      bookingDate: FUTURE,
+      bookingTime: '10:00',
+      serviceType: 'Classic Haircut',
+    };
+    let key: string | null;
+
+    beforeEach(async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      store.bookingModel.set({ ...payload });
       await answerBusySlots();
-
+      store.activeStep.set(4);
       store.submitBooking();
-      httpMock.expectOne('/api/v1/appointments').error(new ProgressEvent('error'));
+      const lost = httpMock.expectOne('/api/v1/appointments');
+      key = lost.request.headers.get('Idempotency-Key');
+      lost.error(new ProgressEvent('error'));
+      await fixture.whenStable();
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('is offered again instead of reported as failed', () => {
+      expect(store.unconfirmedBooking()).toEqual(payload);
+      expect(flash().errorMessage()).toBeNull();
+      expect(store.isSubmitting()).toBe(false);
+    });
+
+    it('is sent again unchanged with the same key, whatever the form says by now', async () => {
+      // Its own slot now shows as taken, which is what leads a guest to pick another one.
+      store.goToPrevStep();
+      await answerBusySlots(['10:00']);
+      store.selectTimeSlot('11:00');
+
+      store.retryUnconfirmed();
+      const retry = httpMock.expectOne('/api/v1/appointments');
+      expect(retry.request.body).toEqual(payload);
+      expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+      retry.flush({
+        ...payload,
+        id: 1,
+        publicId: 'pub-1',
+        status: 'PENDING',
+        createdAt: '2999-06-01T10:00:00',
+        updatedAt: '2999-06-01T10:00:00',
+      });
       await fixture.whenStable();
 
-      expect(flash().errorMessage()).toBe(NETWORK_ERROR_MESSAGE);
-      consoleError.mockRestore();
+      expect(store.unconfirmedBooking()).toBeNull();
+      expect(store.lastBookedAppointment()?.publicId).toBe('pub-1');
     });
+
+    it('is no longer in doubt once the server refuses it', async () => {
+      store.retryUnconfirmed();
+      httpMock
+        .expectOne('/api/v1/appointments')
+        .flush({ message: 'Slot conflict' }, { status: 409, statusText: 'Conflict' });
+      await answerBusySlots(['10:00']);
+
+      expect(store.unconfirmedBooking()).toBeNull();
+      expect(flash().errorMessage()).toBe('Slot conflict');
+    });
+  });
+
+  it('checks availability again on every way back to the slot grid', async () => {
+    store.bookingModel.update((m) => ({ ...m, bookingDate: FUTURE, bookingTime: '10:00' }));
+    await answerBusySlots();
+    store.activeStep.set(4);
+
+    store.goToPrevStep();
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush([]);
+    await fixture.whenStable();
+
+    store.setStep(1);
+    store.setStep(3); // a stepper tab
+    TestBed.tick();
+    httpMock.expectOne(isBusySlotsLookup).flush(['10:00']);
+    await fixture.whenStable();
+    expect(store.isSlotUnavailable('10:00')).toBe(true);
   });
 
   describe('busy-slot lookups (FE-11)', () => {
@@ -934,6 +1002,70 @@ describe('BookingStore', () => {
       expect(store.bookingModel().bookingTime).toBe('10:00');
       expect(store.activeStep()).toBe(4);
       httpMock.match(() => true);
+    });
+
+    describe('a booking still being sent when the session changes', () => {
+      const send = async () => {
+        store.bookingModel.set({
+          customerName: 'Alice',
+          customerEmail: 'alice@guest.test',
+          customerPhone: '555',
+          barberName: 'Sara the Stylist',
+          bookingDate: FUTURE,
+          bookingTime: '10:00',
+          serviceType: 'Classic Haircut',
+        });
+        await answerBusySlots();
+        store.submitBooking();
+        return httpMock.expectOne((r) => r.url === '/api/v1/appointments' && r.method === 'POST');
+      };
+      const created = {
+        id: 1,
+        publicId: 'alice',
+        customerName: 'Alice',
+        customerEmail: 'alice@guest.test',
+        customerPhone: '555',
+        barberName: 'Sara the Stylist',
+        bookingDate: FUTURE,
+        bookingTime: '10:00',
+        serviceType: 'Classic Haircut',
+        status: 'PENDING',
+        createdAt: '2999-06-01T10:00:00',
+        updatedAt: '2999-06-01T10:00:00',
+      };
+      const expectNoReceipt = () => {
+        expect(store.lastBookedAppointment()).toBeNull();
+        expect(store.showReceiptModal()).toBe(false);
+        expect(store.isSubmitting()).toBe(false);
+        TestBed.tick();
+        httpMock.match(() => true);
+      };
+
+      it('shows its receipt to nobody who signs in meanwhile', async () => {
+        const booking = await send();
+        TestBed.inject(AuthState).applyRole('ROLE_CUSTOMER', 'bob@example.com');
+        booking.flush(created);
+        expect(store.bookingModel().bookingTime).toBe(''); // booked: the form is done with
+        expectNoReceipt();
+      });
+
+      it('shows its receipt to nobody after a sign-out', async () => {
+        const auth = TestBed.inject(AuthState);
+        auth.applyRole('ROLE_CUSTOMER', 'alice@guest.test');
+        TestBed.tick();
+        httpMock
+          .match((r) => r.url.includes('/customer/appointments'))
+          .forEach((r) =>
+            r.flush({
+              content: [],
+              page: { number: 0, size: 10, totalElements: 0, totalPages: 0 },
+            }),
+          );
+        const booking = await send();
+        auth.clear();
+        booking.flush(created);
+        expectNoReceipt();
+      });
     });
 
     it('keeps the receipt of a booking a guest has just made until they sign in', () => {
