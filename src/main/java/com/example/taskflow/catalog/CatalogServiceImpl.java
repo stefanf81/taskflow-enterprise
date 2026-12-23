@@ -34,6 +34,14 @@ class CatalogServiceImpl implements CatalogService {
         return repository.findAllProjectedBy();
     }
 
+    /** Not {@code sync}, and never stored: storing can wait for a running load as well (in-memory cache). */
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "services", unless = "true")
+    public List<ServiceItemResponse> getAllServicesWithoutWaiting() {
+        return repository.findAllProjectedBy();
+    }
+
     @Override
     @Transactional(readOnly = true)
     public ServiceItemResponse getServiceById(Long id) {

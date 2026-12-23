@@ -6,6 +6,13 @@ import java.util.Optional;
 public interface CatalogService {
     List<ServiceItemResponse> getAllServices();
 
+    /**
+     * {@link #getAllServices()} for a caller that holds a database connection, such as an
+     * after-commit listener: served from the cache or read directly, but never waiting for another
+     * request's load, which may itself be waiting for a connection.
+     */
+    List<ServiceItemResponse> getAllServicesWithoutWaiting();
+
     ServiceItemResponse getServiceById(Long id);
 
     ServiceItemResponse createService(ServiceItemRequest request);

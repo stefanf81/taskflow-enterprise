@@ -160,9 +160,11 @@ class AppointmentStatsService {
     /**
      * Distinct durations of the bookable services, resolved exactly as the busy-slots lookup does
      * ({@link BusySlotsService#durationOrDefault}): each has its own cached list.
+     * Runs after a commit, with that transaction's connection still held: waiting here for a catalog
+     * load that needs a connection stalled every booking of a cold start (BENCHMARKS.md §102).
      */
     private List<Integer> serviceDurations() {
-        return catalogService.getAllServices().stream()
+        return catalogService.getAllServicesWithoutWaiting().stream()
                 .map(service -> BusySlotsService.durationOrDefault(service.durationMinutes()))
                 .distinct()
                 .toList();

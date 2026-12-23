@@ -78,7 +78,7 @@ class AppointmentStatsServiceTest {
     @Test
     void clearAvailabilityCache_shouldAlsoEvictTheListOfEveryServiceLength() {
         when(cacheManager.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE)).thenReturn(busySlotsCache);
-        when(catalogService.getAllServices())
+        when(catalogService.getAllServicesWithoutWaiting())
                 .thenReturn(List.of(
                         service("Cut", 45),
                         service("Fade", 90),
@@ -103,7 +103,7 @@ class AppointmentStatsServiceTest {
     @Test
     void clearAvailabilityCache_clearsEverythingWhenTheCatalogCannotBeRead() {
         when(cacheManager.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE)).thenReturn(busySlotsCache);
-        when(catalogService.getAllServices()).thenThrow(new RedisConnectionFailureException("down"));
+        when(catalogService.getAllServicesWithoutWaiting()).thenThrow(new RedisConnectionFailureException("down"));
 
         assertDoesNotThrow(() -> service.clearAvailabilityCache("Alex the Barber", DAY, DAY));
 
@@ -114,11 +114,11 @@ class AppointmentStatsServiceTest {
     @Test
     void clearAvailabilityCache_readsTheCatalogOncePerRange() {
         when(cacheManager.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE)).thenReturn(busySlotsCache);
-        when(catalogService.getAllServices()).thenReturn(List.of(service("Fade", 90)));
+        when(catalogService.getAllServicesWithoutWaiting()).thenReturn(List.of(service("Fade", 90)));
 
         service.clearAvailabilityCache("Alex the Barber", DAY, DAY.plusDays(2));
 
-        verify(catalogService, times(1)).getAllServices();
+        verify(catalogService, times(1)).getAllServicesWithoutWaiting();
         for (String date : List.of("2026-10-16", "2026-10-17", "2026-10-18")) {
             verify(busySlotsCache).evictIfPresent("Alex the Barber-" + date);
             verify(busySlotsCache).evictIfPresent("Alex the Barber-" + date + "-90");
