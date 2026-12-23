@@ -27,7 +27,7 @@ function fixture(t, settings = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-scripts-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const name of ['bin', 'scripts', 'frontend', 'tmp']) fs.mkdirSync(path.join(dir, name));
-  for (const file of ['start-docker.sh', 'docker-compose.yml', 'Dockerfile', 'frontend/Dockerfile',
+  for (const file of ['scripts/start-docker.sh', 'docker-compose.yml', 'Dockerfile', 'frontend/Dockerfile',
     'scripts/benchmark-cds-startup.sh', 'scripts/benchmark-glibc-tuning.sh']) {
     fs.copyFileSync(path.join(root, file), path.join(dir, file));
   }
@@ -55,7 +55,7 @@ function fixture(t, settings = {}) {
 
 test('start-docker.sh lints with a pinned image and reports the outcome', async (t) => {
   const passed = fixture(t);
-  const ok = await passed.start('start-docker.sh').done;
+  const ok = await passed.start('scripts/start-docker.sh').done;
   assert.equal(ok.code, 0, ok.output);
   assert.match(ok.output, /Dockerfile lint passed/);
   const lints = passed.calls().match(/^docker run .*hadolint.*$/gm);
@@ -63,7 +63,7 @@ test('start-docker.sh lints with a pinned image and reports the outcome', async 
   for (const lint of lints) assert.match(lint, /hadolint\/hadolint:v[\d.]+@sha256:[a-f0-9]{64} /);
 
   const failed = fixture(t, { FAIL_LINT: '1' });
-  const bad = await failed.start('start-docker.sh').done;
+  const bad = await failed.start('scripts/start-docker.sh').done;
   assert.equal(bad.code, 0, bad.output);
   assert.match(bad.output, /Hadolint reported issues or could not run for Dockerfile and frontend\/Dockerfile/);
   assert.doesNotMatch(bad.output, /lint passed/);

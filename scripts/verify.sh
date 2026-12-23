@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 usage() {
   cat <<'EOF'
-Usage: ./verify.sh [--quick] [--stop-docker] [--help]
+Usage: ./scripts/verify.sh [--quick] [--stop-docker] [--help]
 
 Default: lint, baseline/type checks, web coverage, backend check,
 PostgreSQL tests, a fresh Docker build, and Playwright through nginx.
@@ -69,8 +69,8 @@ cleanup() {
       docker compose logs --no-color --tail 80 >&2 || true
     fi
     printf 'Stopping verification containers (preserving volumes)...\n'
-    if ! ./stop-docker.sh; then
-      printf 'Container cleanup failed; run ./stop-docker.sh manually.\n' >&2
+    if ! ./scripts/stop-docker.sh; then
+      printf 'Container cleanup failed; run ./scripts/stop-docker.sh manually.\n' >&2
       if [ "$status" -eq 0 ]; then status=1; CURRENT_STEP='container cleanup'; fi
     fi
   fi
@@ -125,7 +125,7 @@ assert_fresh_stack() {
   local containers
   containers="$(docker compose ps --all --quiet)" || return 1
   if [ -n "$containers" ]; then
-    printf 'Existing Compose containers found. Stop them with ./stop-docker.sh first.\n' >&2
+    printf 'Existing Compose containers found. Stop them with ./scripts/stop-docker.sh first.\n' >&2
     return 1
   fi
   # Read port bindings from Compose rather than duplicating them in this script.
@@ -181,7 +181,7 @@ export APP_RATE_LIMIT_AUTH_MAX_REQUESTS_PER_MINUTE="${APP_RATE_LIMIT_AUTH_MAX_RE
 export APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE="${APP_RATE_LIMIT_MAX_REQUESTS_PER_MINUTE:-1000}"
 # Set ownership before startup so even a partially failed Compose up is cleaned.
 OWN_STACK=true
-run_step 'fresh application build and startup' ./start-docker.sh --e2e
+run_step 'fresh application build and startup' ./scripts/start-docker.sh --e2e
 
 wait_for_ingress() {
   local timeout="${VERIFY_READY_TIMEOUT_SECONDS:-120}"

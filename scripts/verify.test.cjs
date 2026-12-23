@@ -16,7 +16,7 @@ function fixture(t, settings = {}) {
   for (const name of ['bin', 'scripts', 'node_modules']) {
     fs.mkdirSync(path.join(dir, name), { recursive: true });
   }
-  fs.copyFileSync(path.join(root, 'verify.sh'), path.join(dir, 'verify.sh'));
+  fs.copyFileSync(path.join(root, 'scripts/verify.sh'), path.join(dir, 'scripts/verify.sh'));
   fs.copyFileSync(
     path.join(root, 'scripts/check-verification-ports.cjs'),
     path.join(dir, 'scripts/check-verification-ports.cjs'),
@@ -60,24 +60,17 @@ case "$name" in
 esac
 `;
   for (const name of [
-    'npm',
-    'java',
-    'docker',
-    'uname',
-    'curl',
-    'psql',
+    'bin/npm',
+    'bin/java',
+    'bin/docker',
+    'bin/uname',
+    'bin/curl',
+    'bin/psql',
     'gradlew',
-    'start-docker.sh',
-    'stop-docker.sh',
+    'scripts/start-docker.sh',
+    'scripts/stop-docker.sh',
   ]) {
-    fs.writeFileSync(
-      path.join(
-        dir,
-        ['gradlew', 'start-docker.sh', 'stop-docker.sh'].includes(name) ? name : `bin/${name}`,
-      ),
-      stub,
-      { mode: 0o755 },
-    );
+    fs.writeFileSync(path.join(dir, name), stub, { mode: 0o755 });
   }
   const env = {
     ...process.env,
@@ -103,7 +96,7 @@ esac
     delete env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE;
   }
   function start(args = []) {
-    const child = spawn(path.join(dir, 'verify.sh'), args, {
+    const child = spawn(path.join(dir, 'scripts/verify.sh'), args, {
       cwd: path.dirname(dir),
       env,
       stdio: ['ignore', 'pipe', 'pipe'],

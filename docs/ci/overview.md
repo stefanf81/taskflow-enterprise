@@ -364,7 +364,7 @@ Four kinds of update are never merged unattended, whatever their type:
   packages' lockfile entries before it runs `npm install`, and npm does not add
   an overridden package back: PRs 299 and 318 lost the packages they updated
   and blocked the whole `all-patch` branch. `skipArtifactsUpdate` keeps the
-  lockfile intact; refresh it by hand on the branch (CONTRIBUTING.md). `npm ci`
+  lockfile intact; refresh it by hand on the branch ([contributing guide](../CONTRIBUTING.md)). `npm ci`
   accepts the stale lockfile; `Check dependency tree` is what fails.
 
 These rules sit below the automerge rule and the "GitHub Actions" group in

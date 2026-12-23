@@ -90,7 +90,7 @@ SSE behavior is covered by backend and frontend unit tests. Full-stack verificat
 must also exercise the stream through Nginx, not only directly against port 8080.
 
 ```bash
-./verify.sh
+./scripts/verify.sh
 ```
 
 ## Update (2026-10-17)

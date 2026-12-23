@@ -123,7 +123,7 @@ jobs:
               - scripts/sync-api-types.js
               - shared/schemas/src/generated/**
               - scripts/prepare-booking-time-migration.sh
-              - spotbugs-exclude.xml
+              - config/spotbugs-exclude.xml
               - .github/actions/build-backend-jar/action.yml
               - .github/actions/start-backend/action.yml
               - .github/actions/wait-backend/action.yml
@@ -153,15 +153,13 @@ jobs:
               - .github/scripts/check-gradle-wrapper.sh
 
             workflows:
-              - 'verify.sh'
-              - 'start-docker.sh'
-              - 'stop-docker.sh'
+              - 'scripts/verify.sh'
+              - 'scripts/start-docker.sh'
+              - 'scripts/stop-docker.sh'
               - 'scripts/check-verification-ports.cjs'
               - 'scripts/verify.test.cjs'
               - 'scripts/check-dependency-tree.js'
               - 'scripts/check-dependency-tree.test.cjs'
-              - 'update-mcp.sh'
-              - 'scripts/update-mcp.test.cjs'
               - 'scripts/sync-api-types.js'
               - 'scripts/sync-api-types.test.cjs'
               - 'scripts/benchmark-cds-startup.sh'
@@ -366,9 +364,6 @@ jobs:
 
       - name: Test the lockfile and dependency-tree guard
         run: node --test scripts/check-dependency-tree.test.cjs
-
-      - name: Test the MCP updater
-        run: node --test scripts/update-mcp.test.cjs
 
       - name: Test the API type generator
         run: node --test scripts/sync-api-types.test.cjs

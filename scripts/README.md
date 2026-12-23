@@ -6,6 +6,9 @@ This directory contains utility, benchmarking, and CI/CD security automation scr
 
 | Script | Runtime | Description |
 | :--- | :--- | :--- |
+| `start-docker.sh` | Bash | Builds and starts the local stack (`npm run docker:start`); `--e2e` selects the local Playwright override. |
+| `stop-docker.sh` | Bash | Stops the local stack and preserves volumes (`npm run docker:stop`). |
+| `verify.sh` | Bash | Runs local verification (`npm run verify:all`); `--quick` skips the full-stack E2E run and parity tests. |
 | `check-openapi-contract.js` | Node.js | Fetches `/v3/api-docs` from a running backend, canonicalizes key ordering, and validates or writes the canonical `api/openapi.json` contract baseline. |
 | `sync-api-types.js` | Node.js | Deterministically generates the API DTO types (`shared/schemas/src/generated/api-types.ts`, re-exported by both clients' `types/api.ts`) and the response contracts (`api-responses.ts`) from `api/openapi.json`. |
 | `check-component-map.js` | Node.js | Fails when a path in `frontend/src/component-map.json` does not exist (part of `lint:all`). |

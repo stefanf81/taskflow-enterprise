@@ -138,7 +138,7 @@ runs:
         # `npm warn deprecated` line (shown only on a node_modules cache miss, when this install
         # runs) is new and worth looking at. The last one, dts-resolver@3.0.0 from
         # @angular/build's rolldown-plugin-dts, went with the root package.json overrides of
-        # rolldown and rolldown-plugin-dts (CONTRIBUTING.md).
+        # rolldown and rolldown-plugin-dts (docs/CONTRIBUTING.md).
         npm ci "${args[@]}"
 
     # `npm ci` installs the lockfile without checking that each package got a version inside its

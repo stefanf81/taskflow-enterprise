@@ -124,9 +124,9 @@ Install the browser required by Playwright once per machine:
 ### Full-Stack Docker
 
 ```bash
-./start-docker.sh        # Builds and starts all services via docker-compose (set a unique SPRING_SECURITY_PASSWORD in .env)
-./stop-docker.sh         # Stops all docker-compose services
-./verify.sh              # Full verification on a fresh stack it starts and always tears down
+./scripts/start-docker.sh  # Builds and starts all services via docker-compose (set a unique SPRING_SECURITY_PASSWORD in .env)
+./scripts/stop-docker.sh   # Stops all docker-compose services
+./scripts/verify.sh        # Full verification on a fresh stack it starts and always tears down
 ```
 
 ### Testing
@@ -137,18 +137,18 @@ Install the browser required by Playwright once per machine:
 cd frontend && npm test     # Frontend unit tests
 cd frontend && npm run e2e  # Playwright E2E tests (starts its own dev server)
 cd frontend && npm run e2e:docker  # Playwright E2E with auto-spinup and teardown of Docker stack
-./verify.sh --quick         # Lint, formatting, types, OpenAPI baseline, unit tests, backend check
-./verify.sh                 # Also PostgreSQL tests, the image build and production-ingress Playwright
+./scripts/verify.sh --quick  # Lint, formatting, types, OpenAPI baseline, unit tests, backend check
+./scripts/verify.sh          # Also PostgreSQL tests, the image build and production-ingress Playwright
 ```
 
 Full mode refuses to start while Compose containers exist or the Compose ports are taken
-(stop them with `./stop-docker.sh`), builds a fresh stack, and always tears it down again,
+(stop them with `./scripts/stop-docker.sh`), builds a fresh stack, and always tears it down again,
 keeping the named volumes; E2E may change data in them. `--stop-docker` is a compatibility
 no-op. Full mode needs `psql` on `PATH` (macOS: Homebrew `libpq`); Rancher Desktop users see
 docs/agents/gotchas.md for the Testcontainers socket override. Neither mode formats or
 regenerates files. `node --test scripts/verify.test.cjs` tests the script itself.
 
-`./start-docker.sh` builds the backend and frontend locally, builds the images,
+`./scripts/start-docker.sh` builds the backend and frontend locally, builds the images,
 and pulls `hadolint/hadolint` for Dockerfile linting on the first run. It needs
 the configured `.env`, a running Docker daemon, and the resources listed above.
 Compose builds the Dockerfile's `local` target for the host architecture, so
@@ -170,7 +170,7 @@ npm run sync:api-types:check       # confirm the generated files are committed a
 
 CI compares the live document with the baseline and fails on unreviewed changes. The rules
 (hand-written validators, `@Nullable` response fields, public operations in the security
-documentation) are in [docs/agents/contracts.md](docs/agents/contracts.md). The mobile repository
+documentation) are in [docs/agents/contracts.md](agents/contracts.md). The mobile repository
 vendors the baseline and `shared/*`: keep changes additive where possible, and mark a breaking one
 `BREAKING (mobile):` in the commit or PR so the app can follow.
 
@@ -178,7 +178,7 @@ vendors the baseline and `shared/*`: keep changes additive where possible, and m
 
 The rules for the admin event stream (no customer data, after-commit delivery, cookie
 authentication, testing through Nginx) and its focused tests are in
-[docs/agents/backend.md](docs/agents/backend.md) ("Admin SSE").
+[docs/agents/backend.md](agents/backend.md) ("Admin SSE").
 
 ### Code Quality
 
@@ -216,5 +216,5 @@ OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, and GitHub Actions.
 
 - Main branch: `main`
 - Create feature branches from `main`
-- PRs require the CI gates listed in [docs/ci/README.md](docs/ci/README.md). The OWASP
+- PRs require the CI gates listed in [docs/ci/README.md](ci/README.md). The OWASP
   dependency scan is not a PR check; run `./gradlew dependencyCheckAnalyze` explicitly.

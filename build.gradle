@@ -299,7 +299,7 @@ spotbugs {
 	ignoreFailures = false
 	effort = com.github.spotbugs.snom.Effort.valueOf('MAX')
 	reportLevel = com.github.spotbugs.snom.Confidence.valueOf('HIGH')
-	excludeFilter = file("spotbugs-exclude.xml")
+	excludeFilter = file("config/spotbugs-exclude.xml")
 }
 // The PostgreSQL tests (test and testcontainersTest) and the Redis ones
 // (testcontainersTest) take their images from docker-compose.yml

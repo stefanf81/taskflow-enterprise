@@ -37,7 +37,7 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 [ -f .env ] || { echo ".env is required (copy .env.example)" >&2; exit 1; }
 # The run starts and removes the Compose stack, so it never takes over one that exists.
 EXISTING="$(docker compose ps --all --quiet)"
-[ -z "$EXISTING" ] || { echo "Existing Compose containers found. Stop them with ./stop-docker.sh first." >&2; exit 1; }
+[ -z "$EXISTING" ] || { echo "Existing Compose containers found. Stop them with ./scripts/stop-docker.sh first." >&2; exit 1; }
 mkdir -p "$OUT_DIR"
 OVERRIDE="$(mktemp -t compose-glibc-bench.XXXXXX.yml)"
 

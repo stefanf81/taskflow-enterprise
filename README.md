@@ -64,11 +64,11 @@ Full stack (PostgreSQL, Redis, backend and Nginx) in Docker: set a unique
 `SPRING_SECURITY_PASSWORD` in `.env`. The frontend binds to `127.0.0.1:4200`.
 
 ```bash
-./start-docker.sh              # web on http://localhost:4200
-./stop-docker.sh               # stops the stack, keeps the volumes
+npm run docker:start           # web on http://localhost:4200
+npm run docker:stop            # stops the stack, keeps the volumes
 ```
 
-`./verify.sh` and `npm run e2e:docker` (from `frontend/`) select a dedicated
+`npm run verify:all` (from the root) and `npm run e2e:docker` (from `frontend/`) select a dedicated
 Compose override for Playwright's development credentials.
 
 The mobile app runs against the same backend (`./gradlew bootRun` or the Docker stack); see its
@@ -81,20 +81,20 @@ own repository for the native setup.
 npm run lint:all               # ESLint, tsc, Prettier, component map, dependency tree
 npm run test:all               # shared and frontend unit tests
 npm run sync:api-types:check   # generated API types match api/openapi.json
-./verify.sh --quick            # all of the above in one go; drop --quick for the full stack
+npm run verify:all -- --quick  # all of the above in one go; drop -- --quick for the full stack
 ```
 
 `./gradlew testcontainersTest` runs the PostgreSQL tests and needs Docker. Playwright needs
-a browser once: `(cd frontend && npx playwright install chromium)`. CONTRIBUTING.md
-explains what `./verify.sh` does in full mode and the API contract workflow.
+a browser once: `(cd frontend && npx playwright install chromium)`. The [contributing guide](docs/CONTRIBUTING.md)
+explains what `npm run verify:all` does in full mode and the API contract workflow.
 
 ## Where to read next
 
 - [AGENTS.md](AGENTS.md): the short list of rules that are easy to break, with commands.
 - [docs/agents/](docs/agents/): the rules and their reasons by area (backend, domain,
   security, frontend, contracts, infrastructure, CI, gotchas).
-- [CONTRIBUTING.md](CONTRIBUTING.md): workflow, tests, API contract changes, dependency updates.
-- [ARCHITECTURE.md](ARCHITECTURE.md): system overview and request flow.
+- [CONTRIBUTING.md](docs/CONTRIBUTING.md): workflow, tests, API contract changes, dependency updates.
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md): system overview and request flow.
 - [docs/adr/](docs/adr/README.md): architecture decisions (ADR-001…).
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/SYSTEM-HARDENING.md](docs/SYSTEM-HARDENING.md):
   measurements and the hardening policy.

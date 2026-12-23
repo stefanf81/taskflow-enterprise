@@ -14,10 +14,9 @@ set -e
 export DOCKER_BUILDKIT=1
 export COMPOSE_DOCKER_CLI_BUILD=1
 
-# Automatically move to the directory where this script is located.
-# This guarantees the script works perfectly regardless of where the user executes it from.
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
-cd "$SCRIPT_DIR"
+# Run from the repository root regardless of the caller's working directory.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 
 compose=(docker compose)
 if [ "$#" -eq 1 ] && [ "$1" = "--e2e" ]; then
@@ -122,5 +121,5 @@ echo "📖 Swagger API Docs: disabled in the Compose production profile"
 echo "🛢️  Durable Database: PostgreSQL 19 (Host port 5432)"
 echo "================================================="
 echo "💡 To view container logs:  docker compose logs -f"
-echo "💡 To stop the application: ./stop-docker.sh"
+echo "💡 To stop the application: ./scripts/stop-docker.sh"
 echo "================================================="

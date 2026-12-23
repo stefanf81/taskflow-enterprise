@@ -95,7 +95,7 @@ Vite's dependency optimizer could not resolve their extensionless imports, which
 crashed `ng serve` on the first page load.
 
 For a production nginx image, build the assets with `npm run build:release` in `frontend/`
-before running Docker. This is the command used by `start-docker.sh` and CI; it adds the
+before running Docker. This is the command used by `scripts/start-docker.sh` and CI; it adds the
 guest landing page's booking-wizard prefetch hint using the generated chunk name.
 
 Install the browser required for frontend E2E tests once per machine:
@@ -150,13 +150,13 @@ Full-stack E2E testing is powered by **Playwright**.
   npm run e2e
   ```
 
-  _Note: Ensure the backend is running (`./gradlew bootRun` or `./start-docker.sh`) before initiating `npm run e2e`._
+  _Note: From the repository root, start the backend with `./gradlew bootRun` or `npm run docker:start` before initiating `npm run e2e`._
 
 - **Run Playwright E2E tests with automated Docker lifecycle:**
   ```bash
   npm run e2e:docker
   ```
-  _Note: Automatically starts the full-stack Docker environment via `./start-docker.sh --e2e` and registers an exit hook (`./stop-docker.sh`) to tear down containers upon completion._
+  _Note: Automatically starts the full-stack Docker environment via `scripts/start-docker.sh --e2e` and registers an exit hook (`scripts/stop-docker.sh`) to tear down containers upon completion._
 
 ---
 

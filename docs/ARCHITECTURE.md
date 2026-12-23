@@ -133,8 +133,8 @@ To shift security left, TaskFlow integrates a multi-layered local DevSecOps pipe
 
 Before any application runs, three layers of security check your code, configurations, and containers:
 1. **FindSecBugs (Java SAST):** Integrated directly into `build.gradle` via the **SpotBugs** plugin. It scans the Spring Boot bytecode for OWASP Top 10 vulnerabilities (e.g. SQL Injection, insecure cryptography) on every `./gradlew check` run.
-2. **Hadolint (Dockerfile Linter):** Integrates automatically into `./start-docker.sh`. Pipes the backend and frontend `Dockerfiles` through a lightweight `hadolint` container to detect non-optimal or insecure operations (e.g., running as root, missing pinned package versions).
-3. **Trivy (Image Scanning):** Runs in CI, not in `./start-docker.sh`: `ci.yml` scans the backend image it smoke-tests, and `pushdockerimage.yml` scans the exact pushed digest (hard gate, in a job that can only pull) and attests the report before promoting it.
+2. **Hadolint (Dockerfile Linter):** Integrates automatically into `./scripts/start-docker.sh`. Pipes the backend and frontend `Dockerfiles` through a lightweight `hadolint` container to detect non-optimal or insecure operations (e.g., running as root, missing pinned package versions).
+3. **Trivy (Image Scanning):** Runs in CI, not in `./scripts/start-docker.sh`: `ci.yml` scans the backend image it smoke-tests, and `pushdockerimage.yml` scans the exact pushed digest (hard gate, in a job that can only pull) and attests the report before promoting it.
 
 ---
 
@@ -245,6 +245,6 @@ CI flags when they move (rules for changing them: `docs/agents/contracts.md`).
 
 ## 🤖 10. Local Developer AI Tooling (personal setup, not part of the product)
 
-This repository ships no AI or MCP server configuration, and neither the build nor the tests depend on any local model or tool. `update-mcp.sh` (repo root) only updates the developer's own tool installations (Go binaries via `gup`, global npm packages, `uv` tools).
+This repository ships no AI or MCP server configuration, and neither the build nor the tests depend on any local AI model or tool.
 
 A developer may point their own coding agent (for example OpenCode) at this repository and let it read `AGENTS.md` and `docs/agents/` for the project rules; any local model, MCP servers (filesystem, shell, database, browser), and their configuration live outside the repo, are chosen per developer, and are not described or guaranteed here.

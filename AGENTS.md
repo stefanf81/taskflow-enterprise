@@ -20,7 +20,7 @@ matching file before changing that area.
 | `.github/` | Workflows and composite actions | [ci](docs/agents/ci.md) |
 | `docs/adr/` | Architecture decisions (ADR-001…) | |
 | `docs/BENCHMARKS.md`, `docs/SYSTEM-HARDENING.md` | Measurements (`§n` references) and the hardening policy | |
-| `ARCHITECTURE.md` | System overview and diagrams | |
+| `docs/ARCHITECTURE.md` | System overview and diagrams | |
 
 Production manifests live in a separate repository (`homelab/TF/gitops/apps/taskflow/`), not here.
 Surprises are collected in [gotchas](docs/agents/gotchas.md).
@@ -50,8 +50,9 @@ npm run api:spec:update         # refresh api/openapi.json from a running local 
 npm run sync:api-types          # regenerate both clients' API types (and :check to verify)
 
 # Full stack
-./start-docker.sh | ./stop-docker.sh
-./verify.sh [--quick]           # full verification; --quick skips the Docker stack, parity tests and E2E
+npm run docker:start
+npm run docker:stop
+npm run verify:all [-- --quick] # full verification; --quick skips the Docker stack, parity tests and E2E
 ```
 
 Default dev/test credentials are `admin` / `admin-password`; `.env` (from `.env.example`) is required by compose.
@@ -94,7 +95,7 @@ Frontend
 - Prettier: 100 columns, single quotes, run from `frontend/`.
 
 Dependencies
-- npm workspaces (`frontend`, `shared/*`) share one root `package-lock.json`: always `npm ci`; never hand-edit or merge it. `overrides` and `allowScripts` work only in the root `package.json`. `npm run check:dependency-tree` fails on a dependency resolved outside its range. New versions age 3 days (CONTRIBUTING).
+- npm workspaces (`frontend`, `shared/*`) share one root `package-lock.json`: always `npm ci`; never hand-edit or merge it. `overrides` and `allowScripts` work only in the root `package.json`. `npm run check:dependency-tree` fails on a dependency resolved outside its range. New versions age 3 days ([contributing guide](docs/CONTRIBUTING.md)).
 - Backend versions come from the Spring Boot BOM via `platform()` (`*.version` properties do nothing). A fix ahead of the BOM is a `constraints { }` floor plus `checkBomOverrides` ([backend](docs/agents/backend.md)).
 
 Contracts

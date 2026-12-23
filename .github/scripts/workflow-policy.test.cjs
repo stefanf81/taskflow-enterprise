@@ -341,18 +341,17 @@ test('[gradle-refresh] runs the backend job whatever the commit changed', () => 
 });
 
 test('CI runs every script test, also when only the tested script changes', () => {
-  // scripts/update-mcp.test.cjs existed for months without a job that ran it.
   const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
   const job = jobBlock(ci, 'workflow-lint').join('\n');
   const filter = ci.slice(ci.indexOf('\n            workflows:\n'), ci.indexOf('\n            renovate_validator:\n'));
   const scripts = path.resolve(root, '..', 'scripts');
   const tests = fs.readdirSync(scripts).filter((name) => name.endsWith('.test.cjs'));
-  assert.ok(tests.includes('update-mcp.test.cjs'), String(tests));
+  assert.ok(tests.includes('verify.test.cjs'), String(tests));
   for (const name of tests) {
     assert.ok(job.includes(`run: node --test scripts/${name}`), `workflow-lint must run scripts/${name}`);
     assert.ok(filter.includes(`- 'scripts/${name}'`), `scripts/${name} must select workflow-lint`);
   }
-  for (const file of ['update-mcp.sh', 'start-docker.sh', 'scripts/sync-api-types.js',
+  for (const file of ['scripts/verify.sh', 'scripts/start-docker.sh', 'scripts/stop-docker.sh', 'scripts/sync-api-types.js',
     'scripts/benchmark-cds-startup.sh', 'scripts/benchmark-glibc-tuning.sh']) {
     assert.ok(filter.includes(`- '${file}'`), `${file} must select workflow-lint`);
   }
@@ -671,7 +670,7 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
   const matches = (file, name) => filters[name].some((pattern) => path.matchesGlob(file, pattern));
 
   for (const [file, names] of [
-    ['spotbugs-exclude.xml', ['backend']],
+    ['config/spotbugs-exclude.xml', ['backend']],
     ['.github/actions/build-backend-jar/action.yml', ['backend', 'workflows']],
     ['.github/actions/npm-ci/action.yml', ['frontend', 'workflows']],
     ['.github/actions/install-trivy/action.yml', ['workflows', 'docker_backend', 'docker_frontend']],

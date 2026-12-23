@@ -8,9 +8,9 @@
 # Exit on the first failure: without it the script reported success when Compose had failed.
 set -euo pipefail
 
-# Automatically move to the directory where this script is located
-SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
-cd "$SCRIPT_DIR"
+# Run from the repository root regardless of the caller's working directory.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 
 echo "=========================================="
 echo "🛑 Stopping TaskFlow Full-Stack App"

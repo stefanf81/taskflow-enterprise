@@ -312,7 +312,7 @@ To run the suite in a secure, high-performance configuration, please adhere to t
     openssl pkey -in jwt.pem -pubout -outform DER | openssl base64 -A            # APP_RSA_PUBLIC_KEY
     ```
     The values are Base64 of the PKCS#8 and X.509 DER encodings, on one line. Store them as secrets and delete `jwt.pem`.
-3.  **Local Deployment:** Run `./start-docker.sh` for an automated composed deploy.
+3.  **Local Deployment:** Run `npm run docker:start` from the repository root.
 4.  **JWT Token Lifetime:** Override the default 1-hour expiry via `APP_JWT_LIFETIME_SECONDS` (maps to `app.jwt.lifetime-seconds`) for environments that require shorter or longer session durations.
 5.  **Mobile TLS Pinning:** Set `TASKFLOW_API_SPKI_CA_PINS` with current and backup Base64 SHA-256 SPKI hashes in the preview and production EAS environments before building.
 6.  **Nginx Security Headers:** The frontend Nginx config enforces `Permissions-Policy` (disabling camera, microphone, geolocation, payment, USB, Bluetooth) and a tight CSP `connect-src 'self'`. Verify these headers are present in downstream reverse proxies if you chain TLS termination.

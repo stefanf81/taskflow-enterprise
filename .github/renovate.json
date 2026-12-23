@@ -75,9 +75,9 @@
       "datasourceTemplate": "docker"
     },
     {
-      "description": "Update the hadolint image tag and digest together in start-docker.sh",
+      "description": "Update the hadolint image tag and digest together in scripts/start-docker.sh",
       "customType": "regex",
-      "managerFilePatterns": ["/^start-docker\\.sh$/"],
+      "managerFilePatterns": ["/^scripts\\/start-docker\\.sh$/"],
       "matchStrings": [
         "# hadolint-image: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+HADOLINT_IMAGE=\\\"hadolint/hadolint:(?<currentValue>[^@\\\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\\""
       ],
@@ -395,14 +395,14 @@
       "automerge": false
     },
     {
-      "description": "npm overrides: Renovate deletes the updated packages' lockfile entries before it runs `npm install`, and npm does not add an overridden package back, so the pull request lost those packages (PRs 299 and 318). Leave the lockfile alone and refresh it by hand with `npm update <package>...` (CONTRIBUTING.md); until then CI's `Check dependency tree` fails. Their own group, because one bad override update held back the whole automerged all-patch branch, and because Renovate skips the lockfile only when every update on the branch asks for it. Must stay below the catch-all groups.",
+      "description": "npm overrides: Renovate deletes the updated packages' lockfile entries before it runs `npm install`, and npm does not add an overridden package back, so the pull request lost those packages (PRs 299 and 318). Leave the lockfile alone and refresh it by hand with `npm update <package>...` (docs/CONTRIBUTING.md); until then CI's `Check dependency tree` fails. Their own group, because one bad override update held back the whole automerged all-patch branch, and because Renovate skips the lockfile only when every update on the branch asks for it. Must stay below the catch-all groups.",
       "matchManagers": ["npm"],
       "matchDepTypes": ["overrides"],
       "groupName": "npm overrides",
       "groupSlug": "npm-overrides",
       "automerge": false,
       "skipArtifactsUpdate": true,
-      "prBodyNotes": ["**The lockfile is not updated yet.** On this branch, run `npm update <package>...` with every package in the table above, then `npm ci && npm run check:dependency-tree`, and commit `package-lock.json` (see CONTRIBUTING.md)."]
+      "prBodyNotes": ["**The lockfile is not updated yet.** On this branch, run `npm update <package>...` with every package in the table above, then `npm ci && npm run check:dependency-tree`, and commit `package-lock.json` (see docs/CONTRIBUTING.md)."]
     }
   ]
 }
