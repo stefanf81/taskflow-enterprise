@@ -43,6 +43,10 @@ public class NotificationOutbox {
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
 
+    /** The relay gives the row up unsent from this instant on (V48). {@code null} = never. */
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     public NotificationOutbox() {}
 
     public NotificationOutbox(String recipient, String type, String message, LocalDateTime sentAt, String status) {
@@ -124,6 +128,14 @@ public class NotificationOutbox {
 
     public void setClaimedBy(String claimedBy) {
         this.claimedBy = claimedBy;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
     }
 
     public Instant getNextAttemptAt() {

@@ -33,7 +33,9 @@ Connect, read and write timeouts default to 5,000 ms each; the corresponding
 and validated only in SMTP mode. Context initialization does not connect or send mail. An SMTP
 outage is recovered by the outbox, not by failing startup. When the server cannot be reached at all
 (connection refused or timed out, credentials rejected), no attempt is counted: the claims return to
-PENDING and delivery pauses for 30 s, doubling up to 5 minutes, then resumes on its own. Before this,
+PENDING and delivery pauses for 30 s, doubling up to 5 minutes, then resumes on its own. When the
+server refuses a login only on a reconnect in the middle of a batch, the messages it already accepted are
+SENT and the others count an attempt. Before the pause existed,
 every such failure consumed one of a message's 10 attempts, so an outage longer than about three hours
 failed every queued message for good (BENCHMARKS §75). A message the server itself rejects still
 counts its attempts and stays FAILED after 10.
@@ -47,7 +49,9 @@ The relay claims at most 50 rows at a time and checks its 20-second budget befor
 delivery start. Unstarted claims return to PENDING without consuming a retry. In-flight delivery
 is not interrupted at the budget boundary; socket timeouts bound individual transport operations.
 Claim validation/snapshot and conditional outcome updates use separate short transactions; SMTP
-holds no database transaction/row lock. Delivery is **at least once**: a crash after SMTP acceptance
+holds no database transaction/row lock. A session that only fails to close (no answer to QUIT) counts as
+delivered. An appointment reminder expires when the appointment starts (`expires_at`): the relay then marks
+it FAILED instead of sending it late. Delivery is **at least once**: a crash after SMTP acceptance
 or a lost claim may cause duplicates. `X-Taskflow-Notification-Id` provides a stable outbox identifier
 for diagnostics, not a guarantee that a provider deduplicates. SENT means transport acceptance,
 not proof that the recipient read the message. Logs exclude recipients, content and mail exception

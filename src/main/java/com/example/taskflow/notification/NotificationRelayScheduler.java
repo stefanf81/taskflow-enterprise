@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -171,6 +172,11 @@ class NotificationRelayScheduler {
         NotificationRelayScheduler self = selfProvider.getIfAvailable();
         long startedAt = nanoTime.getAsLong();
 
+        int expired = outboxRepository.giveUpExpired(MAX_RETRIES, now());
+        if (expired > 0) {
+            logger.warn("Gave up {} outbox entries that expired before they could be delivered.", expired);
+        }
+
         List<NotificationSender.Claim> claims;
         boolean transportDown = transportFailures > 0 && startedAt - transportPausedUntil < 0;
         while (!transportDown && hasBudget(startedAt)) {
@@ -249,11 +255,12 @@ class NotificationRelayScheduler {
         }
         transportFailures = failures;
         transportPausedUntil = nanoTime.getAsLong() + pause.toNanos();
-        // The cause's class only: mail exceptions can contain recipients or credentials.
+        // The root cause's class only (refused connection, refused login, ...): mail exceptions can contain recipients
+        // or credentials.
         logger.warn(
                 "Mail transport unavailable ({}); outbox delivery paused for {} s ({} failure(s) in a row). "
                         + "No delivery attempt was counted.",
-                e.getCause() != null ? e.getCause().getClass().getSimpleName() : "unknown",
+                NestedExceptionUtils.getMostSpecificCause(e).getClass().getSimpleName(),
                 pause.toSeconds(),
                 failures);
     }

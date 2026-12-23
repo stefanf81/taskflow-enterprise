@@ -9,7 +9,6 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailPreparationException;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -29,7 +28,13 @@ final class SmtpNotificationGateway implements NotificationGateway {
 
     @Override
     public void send(Message message) {
-        mailSender.send(prepare(message));
+        try {
+            mailSender.send(prepare(message));
+        } catch (MailSendException e) {
+            if (!onlyTheCloseFailed(e)) {
+                throw e;
+            }
+        }
     }
 
     /**
@@ -57,10 +62,10 @@ final class SmtpNotificationGateway implements NotificationGateway {
         }
         try {
             mailSender.send(batch.toArray(MimeMessage[]::new));
-        } catch (MailAuthenticationException e) {
-            // Rejected credentials: no message was handed over, and none is at fault.
-            throw new TransportUnavailableException(e, failed);
         } catch (MailSendException e) {
+            if (onlyTheCloseFailed(e)) {
+                return failed;
+            }
             if (neverConnected(e, batch.size())) {
                 throw new TransportUnavailableException(e, failed);
             }
@@ -87,17 +92,26 @@ final class SmtpNotificationGateway implements NotificationGateway {
                 }
             }
         } catch (RuntimeException e) {
-            // Authentication or any other failure without a per-message account: nothing counts as
-            // delivered. Should it happen on a reconnect after some messages went out, those are sent
-            // again with the retry; the outbox delivers at least once.
+            // Any other failure without a per-message account: nothing counts as delivered, and the
+            // attempt is counted, so messages that did go out are not sent again without end.
             batch.forEach(mime -> failed.put(prepared.get(mime), e));
         }
         return failed;
     }
 
     /**
+     * Whether every message was accepted and only ending the session failed (the server did not answer
+     * QUIT, or dropped the connection). {@code JavaMailSenderImpl} then throws with a cause but without
+     * any failed message; treating that as a failure sent every delivered mail of the batch again.
+     */
+    private static boolean onlyTheCloseFailed(MailSendException e) {
+        return e.getCause() != null && e.getFailedMessages().isEmpty();
+    }
+
+    /**
      * Whether the transport was never reached. When {@code JavaMailSenderImpl} cannot connect, it
-     * lists every message not yet sent under the connection's own exception and throws "Mail server
+     * lists every message not yet sent under the connection's own exception (a refused login too, see
+     * {@link BatchMailSender}) and throws "Mail server
      * connection failed" with that exception as the cause; on the first connect that is the whole
      * batch. A reconnect that fails part-way lists fewer messages, and a message the server rejected
      * carries its own exception: those still count as attempts.

@@ -120,7 +120,7 @@ class NotificationOutboxIntegrationTest {
         NotificationOutbox reminder = queued.get(0);
         assertEquals("PENDING", reminder.getStatus(), "enqueued as PENDING so that the relay will claim it");
         assertEquals("rem.inder@x.test", reminder.getRecipient());
-        assertTrue(reminder.getMessage().contains("tomorrow at 10:00"));
+        assertTrue(reminder.getMessage().contains("on 2031-03-11 at 10:00"));
         assertTrue(appointments.findById(appointment.getId()).orElseThrow().getReminderSent());
 
         // the relay's own claim path (claim query -> PROCESSING -> send -> SENT)
@@ -135,6 +135,32 @@ class NotificationOutboxIntegrationTest {
         // and no second reminder on the next sweep
         reminders.processReminders();
         assertEquals(1, outbox.count());
+    }
+
+    @Test
+    void anExpiredRowIsGivenUpInsteadOfSentLate() {
+        NotificationOutbox expired = new NotificationOutbox("late@x.test", "EMAIL", "m", now(), "PENDING");
+        expired.setExpiresAt(nowInstant().plus(Duration.ofHours(1)));
+        expired = outbox.save(expired);
+        NotificationOutbox retrying = new NotificationOutbox("late2@x.test", "EMAIL", "m", now(), "FAILED");
+        retrying.setRetryCount(3);
+        retrying.setNextAttemptAt(nowInstant().plus(Duration.ofHours(3)));
+        retrying.setExpiresAt(nowInstant().plus(Duration.ofHours(1)));
+        retrying = outbox.save(retrying);
+        NotificationOutbox valid = new NotificationOutbox("ok@x.test", "EMAIL", "m", now(), "PENDING");
+        valid.setExpiresAt(nowInstant().plus(Duration.ofHours(3)));
+        valid = outbox.save(valid);
+        NotificationOutbox unlimited = enqueue("always@x.test", "PENDING");
+
+        clock.set(NOW.plus(Duration.ofHours(2)));
+        relay.relay();
+
+        for (NotificationOutbox row : List.of(expired, retrying)) {
+            assertEquals("FAILED", reload(row).getStatus());
+            assertEquals(OutboxBackoff.MAX_ATTEMPTS, reload(row).getRetryCount(), "never claimed again");
+        }
+        assertEquals("SENT", reload(valid).getStatus());
+        assertEquals("SENT", reload(unlimited).getStatus());
     }
 
     @Test

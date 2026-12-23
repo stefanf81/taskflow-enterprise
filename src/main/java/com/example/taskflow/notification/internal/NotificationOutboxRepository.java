@@ -99,6 +99,17 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
             @Param("retryCount") int retryCount,
             @Param("nextAttemptAt") Instant nextAttemptAt);
 
+    /**
+     * Gives up unsent rows whose {@code expiresAt} has passed: FAILED at the retry cap, which is never
+     * claimed again and is purged by the retention job. Returns the number of rows.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE NotificationOutbox n SET n.status = 'FAILED', n.retryCount = :max, n.nextAttemptAt = NULL "
+            + "WHERE n.expiresAt <= :now "
+            + "AND (n.status = 'PENDING' OR (n.status = 'FAILED' AND n.retryCount < :max))")
+    int giveUpExpired(@Param("max") int maxAttempts, @Param("now") Instant now);
+
     /** Return an unstarted claim without charging a delivery attempt; never touch a newer claim. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

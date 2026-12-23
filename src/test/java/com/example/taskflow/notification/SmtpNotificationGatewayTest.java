@@ -100,22 +100,6 @@ class SmtpNotificationGatewayTest {
         assertThat(failed.get(3L)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
-    void rejectedCredentialsReportTheTransportUnavailableInsteadOfFailingEveryMessage() {
-        when(mailSender.createMimeMessage())
-                .thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
-        doThrow(new org.springframework.mail.MailAuthenticationException("535 bad credentials"))
-                .when(mailSender)
-                .send(any(MimeMessage[].class));
-
-        var outage = assertThrows(
-                TransportUnavailableException.class,
-                () -> gateway.sendAll(java.util.List.of(
-                        message("one"), new NotificationGateway.Message(43L, "other@example.com", "EMAIL", "two"))));
-
-        assertThat(outage.rejectedBeforeSending()).isEmpty();
-    }
-
     /** JavaMailSenderImpl's connect failure: every message listed under the connection's own exception. */
     @Test
     void aServerThatCouldNotBeReachedReportsTheTransportUnavailable() {

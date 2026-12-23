@@ -39,7 +39,7 @@ class NotificationGatewayConfig {
 
         @Bean
         JavaMailSender notificationMailSender(NotificationSmtpProperties properties) {
-            JavaMailSenderImpl sender = new JavaMailSenderImpl();
+            JavaMailSenderImpl sender = new BatchMailSender();
             sender.setHost(properties.host());
             sender.setPort(properties.port());
             sender.setProtocol("smtp");
