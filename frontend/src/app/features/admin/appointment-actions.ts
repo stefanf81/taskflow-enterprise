@@ -45,7 +45,20 @@ export class AppointmentActions {
     });
   }
 
-  deny(id: number): void {
+  /**
+   * Declines a booking. An approved one asks first: the customer was already told it is confirmed,
+   * and the button sits next to the ones for pending bookings.
+   */
+  deny({ id, status }: ActionTarget): void {
+    if (this.pendingIds().has(id)) return;
+    if (
+      status === 'APPROVED' &&
+      !confirm(
+        'This booking is already approved and the customer has been told. Decline it anyway? The time slot is released and the customer is notified.',
+      )
+    ) {
+      return;
+    }
     if (!this.lock(id)) return;
     this.send(id, this.api.updateAppointmentStatus(id, 'DENIED')).subscribe({
       next: () => {

@@ -251,8 +251,8 @@ export class AdminCalendarTab {
     this.actions.approve(id);
   }
 
-  protected deny(id: number): void {
-    this.actions.deny(id);
+  protected deny(appointment: CalendarAppointmentResponse): void {
+    this.actions.deny(appointment);
   }
 
   protected cancel(appointment: CalendarAppointmentResponse): void {

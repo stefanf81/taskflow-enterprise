@@ -151,7 +151,7 @@
             class="px-3.5 py-1.5 text-xs"
             [disabled]="pendingIds().has(appt.id)"
             [title]="appt.status === 'APPROVED' ? 'Revoke and decline booking' : 'Decline booking'"
-            (click)="deny(appt.id)"
+            (click)="deny(appt)"
           >
             Deny
           </button>

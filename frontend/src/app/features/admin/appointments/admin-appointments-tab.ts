@@ -171,7 +171,8 @@ export class AdminAppointmentsTab {
   }
 
   denyAppointment(id: number): void {
-    this.actions.deny(id);
+    const appointment = this.appointments().find((item) => item.id === id);
+    if (appointment) this.actions.deny(appointment);
   }
 
   cancelAppointment(id: number): void {

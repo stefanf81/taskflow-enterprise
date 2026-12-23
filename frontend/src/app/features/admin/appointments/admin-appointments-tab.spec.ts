@@ -154,6 +154,7 @@ describe('AdminAppointmentsTab', () => {
   });
 
   it('should deny an appointment and surface an error on failure', () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     component.denyAppointment(2);
     const req = httpMock.expectOne((r) => r.url.endsWith('/api/v1/appointments/2'));
     expect(req.request.method).toBe('PUT');
@@ -161,6 +162,26 @@ describe('AdminAppointmentsTab', () => {
     req.error(new ProgressEvent('error'), { status: 500, statusText: 'Server Error' });
 
     expect(TestBed.inject(FlashMessages).errorMessage()).toBe('Failed to decline appointment.');
+  });
+
+  it('asks before declining an approved booking, whose customer was told it is confirmed', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    component.denyAppointment(2);
+    httpMock.expectNone((r) => r.url.endsWith('/api/v1/appointments/2'));
+
+    confirm.mockReturnValue(true);
+    component.denyAppointment(2);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    httpMock
+      .expectOne((r) => r.url.endsWith('/api/v1/appointments/2'))
+      .flush(null, { status: 401, statusText: 'x' });
+
+    // Nobody was told anything about a pending one yet.
+    component.denyAppointment(1);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    httpMock
+      .expectOne((r) => r.url.endsWith('/api/v1/appointments/1'))
+      .flush(null, { status: 401, statusText: 'x' });
   });
 
   it('should cancel an appointment after confirmation and fail gracefully', () => {
@@ -315,6 +336,7 @@ describe('AdminAppointmentsTab', () => {
     });
 
     it('leaves no stale banner when the failure was a 401 (session expiry explains it)', () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
       component.denyAppointment(2);
       httpMock
         .expectOne((r) => r.url.endsWith('/api/v1/appointments/2'))
