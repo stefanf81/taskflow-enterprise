@@ -57,6 +57,7 @@ class BusySlotsQueryCountIntegrationTest {
 
         for (String barber : barbers) {
             bookingService.getBusySlots(barber, date, service); // fills the caches
+            bookingService.getBusySlots(barber, date); // a list of its own
             Work warm = workDuring(() -> bookingService.getBusySlots(barber, date, service));
             assertEquals(new Work(0, 0), warm, barber);
             assertEquals(new Work(0, 0), workDuring(() -> bookingService.getBusySlots(barber, date)), barber);

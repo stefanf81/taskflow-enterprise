@@ -55,6 +55,16 @@ describe('reschedule rules', () => {
     ]);
   });
 
+  it("adds the booking's own day when it lies beyond the first days", () => {
+    const list = (currentDate: string) =>
+      rescheduleDates(NOW, DEFAULT_SHOP_RULES, DEFAULT_TIME_SLOTS, 2, currentDate);
+    expect(list('2026-09-15')).toEqual(['2026-08-03', '2026-08-04', '2026-09-15']);
+    expect(list('2026-08-04')).toEqual(['2026-08-03', '2026-08-04']);
+    // Not on a closed day (a Sunday) or outside the booking window.
+    expect(list('2026-08-09')).toEqual(['2026-08-03', '2026-08-04']);
+    expect(list('2027-08-03')).toEqual(['2026-08-03', '2026-08-04']);
+  });
+
   it('skips today once its last slot has started', () => {
     const evening = new Date(2026, 7, 3, 16, 30);
     expect(rescheduleDates(evening, DEFAULT_SHOP_RULES, DEFAULT_TIME_SLOTS, 1)).toEqual([

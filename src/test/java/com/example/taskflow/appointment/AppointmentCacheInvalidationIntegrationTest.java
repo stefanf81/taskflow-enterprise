@@ -189,7 +189,7 @@ class AppointmentCacheInvalidationIntegrationTest {
     }
 
     /**
-     * Services longer than one grid step get a length-aware busy list. It is cached per duration
+     * A known service gets a length-aware busy list. It is cached per duration
      * (it used to cost four queries per public request) and must be evicted by the same events.
      */
     @Test

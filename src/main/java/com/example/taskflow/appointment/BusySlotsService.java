@@ -221,6 +221,11 @@ public class BusySlotsService {
                 .findFirst();
     }
 
+    /** Length to book a catalog service with: its duration, or the default when it has no positive one. */
+    static int durationOrDefault(@Nullable Integer minutes) {
+        return minutes != null && minutes > 0 ? minutes : DEFAULT_DURATION_MINUTES;
+    }
+
     /** True when {@code bookingTime} (HH:mm) is one of the bookable grid slots. */
     public static boolean isGridSlot(String bookingTime) {
         return bookingTime != null && ALL_SLOTS.contains(bookingTime.trim());
@@ -263,8 +268,9 @@ public class BusySlotsService {
      * the No Preference sentinel, for every barber). Unlike {@link #getBusySlots(String, String)}
      * this accounts for the service running into a later booking or past closing time.
      *
-     * <p>Only used for services longer than the grid step ({@link #DEFAULT_DURATION_MINUTES}); for
-     * those the start-minute-only answer would offer slots that the booking then rejects with 400.
+     * <p>Used whenever the service is known, whatever its length: the start-minute-only answer would
+     * offer slots that the booking then rejects with 400 (also for a short service, when the barber
+     * closes off the hour).
      * Cached per barber, date and duration like the start-minute answer (an uncached call ran four
      * queries on every public request), and evicted with it: {@link AppointmentStatsService#clearAvailabilityCache}
      * removes the entry of every duration the catalog offers. Errors propagate and are never

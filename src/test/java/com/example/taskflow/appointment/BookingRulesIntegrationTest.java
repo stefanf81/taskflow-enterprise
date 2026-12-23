@@ -1028,7 +1028,7 @@ class BookingRulesIntegrationTest {
     void busySlotsForALongServiceIncludeSlotsThatWouldOverlapOrRunPastClosing() throws Exception {
         book("long-check@example.com", TUE, "11:00"); // 30-minute cut at 11:00
 
-        // Start-minute view (no service, or a service within one grid step): only 11:00 is taken.
+        // No service, or one that fits everywhere else: only 11:00 is taken.
         assertEquals(List.of("11:00"), busySlots(TUE, null));
         assertEquals(List.of("11:00"), busySlots(TUE, CUT));
 
@@ -1040,6 +1040,33 @@ class BookingRulesIntegrationTest {
         book("long-ok@example.com", BARBER, TUE, "15:00", LONG);
         postBooking(request("long-rejected@example.com", BARBER, TUE, "10:00", LONG))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** A barber who closes at 16:30: a one-hour service from 16:00 is refused, so it is not offered either. */
+    @Test
+    void busySlotsForAShortServiceExcludeTheSlotThatRunsPastAnOffTheHourClosing() throws Exception {
+        ensureService("Hour Cut", "35.00", 60);
+        Long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
+        BarberSchedule schedule = barberScheduleRepository
+                .findByBarberIdAndDayOfWeek(barberId, TUE.getDayOfWeek().getValue())
+                .orElseThrow();
+        schedule.setEndTime(LocalTime.of(16, 30));
+        barberScheduleRepository.save(schedule);
+        try {
+            assertEquals(List.of("16:00"), busySlots(TUE, "Hour Cut"));
+            postBooking(request("late@example.com", BARBER, TUE, "16:00", "Hour Cut"))
+                    .andExpect(status().isBadRequest());
+
+            // 30 minutes end exactly at closing.
+            assertEquals(List.of(), busySlots(TUE, CUT));
+            book("late-ok@example.com", BARBER, TUE, "16:00", CUT);
+            assertEquals(List.of("16:00"), busySlots(TUE, CUT), "the booking evicts the short service's list");
+        } finally {
+            BarberSchedule restored =
+                    barberScheduleRepository.findById(schedule.getId()).orElseThrow();
+            restored.setEndTime(LocalTime.of(17, 0));
+            barberScheduleRepository.save(restored);
+        }
     }
 
     @Test

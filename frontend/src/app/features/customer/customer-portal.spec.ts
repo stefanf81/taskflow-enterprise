@@ -220,12 +220,13 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
       buttonWith('Reschedule').click();
       fixture.detectChanges();
 
-      // Today (Wed 15 July, 12:00) is the first open day; the slots the server refuses for this
-      // booking (its barber and booked length) are excluded.
+      // Today is Wed 15 July; the booking's own day is preselected although it is more than 14 open
+      // days ahead. The slots the server refuses for this booking (its barber and booked length)
+      // are excluded.
       const busy = availabilityOf('pub-1');
       expect(busy.request.method).toBe('GET');
-      expect(busy.request.params.get('bookingDate')).toBe('2026-07-15');
-      busy.flush(['13:00']);
+      expect(busy.request.params.get('bookingDate')).toBe('2026-08-01');
+      busy.flush(['11:00', '13:00']);
       await fixture.whenStable();
       fixture.detectChanges();
 
@@ -239,10 +240,10 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
         r.url.endsWith('/api/v1/customer/appointments/pub-1/reschedule'),
       );
       expect(move.request.method).toBe('PUT');
-      expect(move.request.body).toEqual({ bookingDate: '2026-07-15', bookingTime: '14:00' });
+      expect(move.request.body).toEqual({ bookingDate: '2026-08-01', bookingTime: '14:00' });
       move.flush({
         ...mockAppointments.content[0]!,
-        bookingDate: '2026-07-15',
+        bookingDate: '2026-08-01',
         bookingTime: '14:00',
       });
       fixture.detectChanges();

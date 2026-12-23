@@ -75,34 +75,38 @@ class AppointmentStatsServiceTest {
     }
 
     @Test
-    void clearAvailabilityCache_shouldAlsoEvictLengthAwareListsOfLongServices() {
+    void clearAvailabilityCache_shouldAlsoEvictTheListOfEveryServiceLength() {
         when(cacheManager.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE)).thenReturn(busySlotsCache);
         when(catalogService.getAllServices())
                 .thenReturn(List.of(
-                        service("Cut", 45), service("Fade", 90), service("Package", 120), service("Fade 2", 90)));
+                        service("Cut", 45),
+                        service("Fade", 90),
+                        service("Package", 120),
+                        service("Fade 2", 90),
+                        service("Unmeasured", null)));
 
         service.clearAvailabilityCache("Alex the Barber", DAY, DAY);
 
         String sentinel = AppointmentBookingService.NO_PREFERENCE_BARBER;
         for (String barber : List.of("Alex the Barber", sentinel)) {
             verify(busySlotsCache).evictIfPresent(barber + "-2026-10-16");
+            verify(busySlotsCache).evictIfPresent(barber + "-2026-10-16-45");
+            verify(busySlotsCache).evictIfPresent(barber + "-2026-10-16-60"); // no duration: the default
             verify(busySlotsCache).evictIfPresent(barber + "-2026-10-16-90");
             verify(busySlotsCache).evictIfPresent(barber + "-2026-10-16-120");
         }
-        // 45 minutes uses the start-minute list, and a duration shared by two services is evicted once.
-        verify(busySlotsCache, never()).evictIfPresent("Alex the Barber-2026-10-16-45");
-        verify(busySlotsCache, times(4)).evictIfPresent(contains("-2026-10-16-"));
+        // A duration shared by two services is evicted once.
+        verify(busySlotsCache, times(8)).evictIfPresent(contains("-2026-10-16-"));
     }
 
     @Test
-    void clearAvailabilityCache_shouldStillEvictTheBaseKeysWhenTheCatalogCannotBeRead() {
+    void clearAvailabilityCache_clearsEverythingWhenTheCatalogCannotBeRead() {
         when(cacheManager.getCache(AppointmentStatsService.BUSY_SLOTS_CACHE)).thenReturn(busySlotsCache);
         when(catalogService.getAllServices()).thenThrow(new RedisConnectionFailureException("down"));
 
         assertDoesNotThrow(() -> service.clearAvailabilityCache("Alex the Barber", DAY, DAY));
 
-        verify(busySlotsCache).evictIfPresent("Alex the Barber-2026-10-16");
-        verify(busySlotsCache).evictIfPresent(AppointmentBookingService.NO_PREFERENCE_BARBER + "-2026-10-16");
+        verify(busySlotsCache).invalidate();
     }
 
     /** A short range: every date key by key, with the catalog read once for the whole range. */
@@ -160,7 +164,7 @@ class AppointmentStatsServiceTest {
                 .evictIfPresent(any());
     }
 
-    private static ServiceItemResponse service(String name, int minutes) {
+    private static ServiceItemResponse service(String name, Integer minutes) {
         return new ServiceItemResponse(1L, name, BigDecimal.TEN, minutes, "hair", null);
     }
 

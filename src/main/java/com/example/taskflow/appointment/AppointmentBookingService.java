@@ -432,12 +432,9 @@ class AppointmentBookingService {
         if (serviceType == null || serviceType.isBlank()) {
             return busySlotsService.getBusySlots(barberName, bookingDate);
         }
-        int duration = bookableServiceDuration(serviceType.trim());
-        // Services that fit in one grid step get the same answer from the cached path; only
-        // longer ones need the length-aware computation (cached per duration).
-        return duration > BusySlotsService.DEFAULT_DURATION_MINUTES
-                ? busySlotsService.getBusySlots(barberName, bookingDate, duration)
-                : busySlotsService.getBusySlots(barberName, bookingDate);
+        // Short services too: when the barber closes off the hour (16:30), even a service that fits in
+        // one grid step can run past closing from the last slot.
+        return busySlotsService.getBusySlots(barberName, bookingDate, bookableServiceDuration(serviceType.trim()));
     }
 
     /**
@@ -446,13 +443,12 @@ class AppointmentBookingService {
      * request, so even a warm cache could not keep that public endpoint off the database.
      */
     private int bookableServiceDuration(String serviceName) {
-        Integer minutes = catalogService.getAllServices().stream()
+        return BusySlotsService.durationOrDefault(catalogService.getAllServices().stream()
                 .filter(service -> service.name().equals(serviceName))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown service: '"
                         + LogSanitizer.stripNewlines(serviceName) + "'. Please select a service from the catalog."))
-                .durationMinutes();
-        return minutes != null && minutes > 0 ? minutes : BusySlotsService.DEFAULT_DURATION_MINUTES;
+                .durationMinutes());
     }
 
     /**
