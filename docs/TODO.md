@@ -8,19 +8,19 @@ current code stays findable. Section numbers are the ones code comments and spec
 | Former section | Issue | Open item |
 | --- | --- | --- |
 | 1.1 | [#215](https://github.com/stefanf81/taskflow-enterprise/issues/215) | Registering a customer's email exposes and cancels their bookings (P0). **Resolved** by email verification (ADR-025); open: the guest manage token (remediation 1-2) |
-| 1.3 | [#216](https://github.com/stefanf81/taskflow-enterprise/issues/216) | Redis runs without authentication |
-| 1.4 | [#217](https://github.com/stefanf81/taskflow-enterprise/issues/217) | The db container receives every secret in .env |
+| 1.3 | [#216](https://github.com/stefanf81/taskflow-enterprise/issues/216) | Redis runs without authentication. **Resolved here** (`REDIS_PASSWORD`, required in prod); the production Redis must set it too |
+| 1.4 | [#217](https://github.com/stefanf81/taskflow-enterprise/issues/217) | The db container receives every secret in .env. **Resolved** (it gets only `POSTGRES_DB/USER/PASSWORD`) |
 | 1.7 | [#218](https://github.com/stefanf81/taskflow-enterprise/issues/218) | Remaining gaps in JWT revocation |
 | 1.9 | [#219](https://github.com/stefanf81/taskflow-enterprise/issues/219) | Verify the production trusted-proxy regex |
 | 1.10 | [#220](https://github.com/stefanf81/taskflow-enterprise/issues/220) | The application connects to PostgreSQL as the superuser |
 | 3.2 | [#221](https://github.com/stefanf81/taskflow-enterprise/issues/221) | Run the OWASP dependency check automatically |
 | 3.3 | [#222](https://github.com/stefanf81/taskflow-enterprise/issues/222) | DAST scans only as admin and ignores error responses |
-| 3.7 | [#223](https://github.com/stefanf81/taskflow-enterprise/issues/223) | `/actuator/prometheus` is unauthenticated |
+| 3.7 | [#223](https://github.com/stefanf81/taskflow-enterprise/issues/223) | `/actuator/prometheus` is unauthenticated. **Resolved** once `APP_METRICS_SCRAPE_TOKEN` is set in the deployment |
 | 3.8 | [#224](https://github.com/stefanf81/taskflow-enterprise/issues/224) | CSP still allows `style-src 'unsafe-inline'` |
 | 5 | [#225](https://github.com/stefanf81/taskflow-enterprise/issues/225) | Blockers for running more than one backend replica |
 | 5 | [#226](https://github.com/stefanf81/taskflow-enterprise/issues/226) | Mobile release prerequisites |
-| 5 | [#227](https://github.com/stefanf81/taskflow-enterprise/issues/227) | Retired services cannot be viewed |
-| 5 | [#228](https://github.com/stefanf81/taskflow-enterprise/issues/228) | Cache metrics are not bound for the wrapped Redis cache manager |
+| 5 | [#227](https://github.com/stefanf81/taskflow-enterprise/issues/227) | Retired services cannot be viewed. **Resolved** (`GET /api/v1/catalog/retired`, admin services tab) |
+| 5 | [#228](https://github.com/stefanf81/taskflow-enterprise/issues/228) | Cache metrics are not bound for the wrapped Redis cache manager. **Resolved** (`CacheMetricsConfig`) |
 | 5 | [#229](https://github.com/stefanf81/taskflow-enterprise/issues/229) | V36 trigram indexes lock `appointments` while they build |
 
 ---
@@ -107,12 +107,13 @@ current code stays findable. Section numbers are the ones code comments and spec
 ## 3. CI/CD, Supply Chain & Configuration Hygiene (P2 — Medium Priority)
 
 ### 3.1 Immutable Commit SHA Pinning for GitHub Actions (Resolved)
-- **Resolved:** every third-party action is pinned to a full commit SHA with a version comment, and `.github/renovate.json` pins new ones (`pinDigests`). GitHub-owned `actions/*` and `github/*` stay on tags. The original finding follows for context.
+- **Resolved:** every action, GitHub-owned `actions/*` and `github/*` included, is pinned to a full commit SHA with a version comment, and `.github/renovate.json` pins new ones (`pinDigests`). The original finding follows for context.
 - **Location:** `.github/workflows/*.yml`
 - **Problem:** Workflows reference third-party actions by mutable release tags (`@v7`, `@v3.5.0`, etc.). If an upstream account or tag is hijacked, malicious code could execute in CI.
 - **Remediation:** Configure Renovate (`helpers:pinGitHubActionDigests`) to pin all actions to full 40-character commit SHAs with trailing version comments (e.g. `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2`).
 
 ### 3.4 Container Hardening Documentation Drift in `AGENTS.md` (Resolved)
+- **Since then (§97):** every Compose service drops all capabilities, the data stores included.
 - **Resolved:** Aligned `AGENTS.md`, `README.md`, and `SYSTEM-HARDENING.md` to accurately document that `cap_drop: [ALL]` and `read_only: true` apply specifically to application edge containers (`backend` and `frontend`), while data stores (`db`, `redis`, `jaeger`) run with standard defaults. `docs/adr/ADR-012-lua-rate-limiter.md` and the comment in `RateLimiterConfig.java` were updated to reflect `server.forward-headers-strategy=native` and Tomcat's `RemoteIpValve`.
 - **Location:** `AGENTS.md`, `README.md`, `docs/adr/ADR-012-lua-rate-limiter.md`, `RateLimiterConfig.java`
 

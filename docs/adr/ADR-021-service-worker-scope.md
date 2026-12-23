@@ -24,10 +24,10 @@ does, because that turns out to decide the question.
 | `main.js`, chunks, CSS | HTTP cache, `immutable` | **0 RTT**, no revalidation |
 | Inter woff2, background image | HTTP cache, `immutable` (content-hashed under `/media/` since BENCHMARKS.md §66; was 1 h + revalidate) | **0 RTT**, no revalidation |
 | `index.html` / `index.csr.html` | `no-cache`, ETag | **1 RTT**, usually a 304 |
-| `/api/v1/catalog`, `/barbers` | `max-age=300, public` | 0 RTT within 5 min, else 1 RTT |
+| `/api/v1/catalog`, `/barbers` | `no-cache, public`, ETag *(was `max-age=300`)* | **1 RTT**, usually a 304 |
 
 So the service worker's achievable win on a warm repeat visit is **one RTT for the shell
-revalidation**, plus the catalog round trip outside its 5-minute window. The immutable
+revalidation**. The catalog round trip has to stay: a cached list hid an owner's own edit. The immutable
 asset caching that normally makes service workers dramatic is already in place and
 already free. The remaining genuine capability is **offline / flaky-network operation**,
 which is a product decision, not a performance one.

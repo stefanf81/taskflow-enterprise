@@ -306,10 +306,13 @@ To run the suite in a secure, high-performance configuration, please adhere to t
 1.  **Production Credentials Security:** Never rely on default passwords. Set `SPRING_SECURITY_PASSWORD` and `SPRING_DATASOURCE_PASSWORD` environment variables in your runtime configuration or secure Kubernetes Secrets.
 2.  **Persistent JWT Cryptography:** Generate a persistent RSA keypair to prevent user logout on container restarts:
     ```bash
-    keytool -genkeypair -alias taskflow -keyalg RSA -keysize 2048 -storetype PKCS12 -keystore temp.p12 -validity 3650
+    umask 077
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt.pem
+    openssl pkcs8 -topk8 -nocrypt -in jwt.pem -outform DER | openssl base64 -A   # APP_RSA_PRIVATE_KEY
+    openssl pkey -in jwt.pem -pubout -outform DER | openssl base64 -A            # APP_RSA_PUBLIC_KEY
     ```
-    And configure `APP_RSA_PRIVATE_KEY` and `APP_RSA_PUBLIC_KEY` environment variables.
+    The values are Base64 of the PKCS#8 and X.509 DER encodings, on one line. Store them as secrets and delete `jwt.pem`.
 3.  **Local Deployment:** Run `./start-docker.sh` for an automated composed deploy.
 4.  **JWT Token Lifetime:** Override the default 1-hour expiry via `APP_JWT_LIFETIME_SECONDS` (maps to `app.jwt.lifetime-seconds`) for environments that require shorter or longer session durations.
-5.  **Mobile TLS Pinning:** Set `TASKFLOW_API_SPKI_PINS` with current and backup Base64 SHA-256 SPKI hashes in the preview and production EAS environments before building.
+5.  **Mobile TLS Pinning:** Set `TASKFLOW_API_SPKI_CA_PINS` with current and backup Base64 SHA-256 SPKI hashes in the preview and production EAS environments before building.
 6.  **Nginx Security Headers:** The frontend Nginx config enforces `Permissions-Policy` (disabling camera, microphone, geolocation, payment, USB, Bluetooth) and a tight CSP `connect-src 'self'`. Verify these headers are present in downstream reverse proxies if you chain TLS termination.

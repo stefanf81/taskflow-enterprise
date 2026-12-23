@@ -30,7 +30,7 @@ Reference points: Spring Modulith's own example application makes the module ser
 - A new cross-module import fails `ModularityTest` unless it is declared (checked by temporarily forbidding `review → appointment`: the test fails).
 - Only the intended API is reachable from other modules; the compiler rejects the rest.
 - `notification` and `review` can no longer change or lazy-load an appointment; the reminder claim and its race checks live with the data they protect (`AppointmentServiceImplTest`).
-- The published OpenAPI document is unchanged (`npm run api:spec:check` against a running backend).
+- The published OpenAPI document is unchanged (compared with a running backend; `npm run api:spec:check` only checks the baseline file itself).
 
 ### Negative
 - ~~The ratings endpoint now loads every `(appointmentId, rating)` pair and issues one `IN` query per 512 reviews instead of a single `GROUP BY`. That is fine at a shop's review volume; if reviews grow into the hundreds of thousands, keep a per-review barber/`counts` column updated from the appointment events instead.~~ Done, see Follow-up 3.

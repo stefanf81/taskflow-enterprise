@@ -27,6 +27,11 @@ To ensure zero downtime and prevent migration lockups on legacy rows:
 2. **Hardened Container Runtime:** The container runs under unprivileged numeric UID `999` with `drop: ["ALL"]` kernel capabilities, runtime-default seccomp, and a read-only root filesystem.
 3. **Mounted Script:** `scripts/prepare-booking-time-migration.sh` is mounted into `/scripts/` as a read-only executable via `booking-time-migration-kustomization.yaml` ConfigMap generator.
 
+> **ArgoCD only.** Flux ignores the `PreSync` annotations, so there nothing makes the Job run before the rollout. With Flux, run the script by hand (or as a Job you wait for) before releasing the new image.
+
+### When V21 Has Run and V22 Failed
+PostgreSQL rolls a failed V22 back without a history row, so the application keeps failing at startup with V21 applied. The script handles this state: scale the backend to zero, take a backup, run it with `--dry-run`, then with `--apply`, and start the backend again. It keeps V21's slot index. If `flyway_schema_history` does hold a row for V21 or V22 with `success = false`, the script refuses to run: repair that first.
+
 ### Deployment Instructions
 When rolling out schema upgrades to production:
 1. Copy `booking-time-migration-presync-job.yaml`, `booking-time-migration-kustomization.yaml`, and `scripts/prepare-booking-time-migration.sh` to the GitOps repository.
@@ -67,7 +72,7 @@ The Compose stack now carries these settings; the manifests in `homelab/TF/gitop
   #   -XX:HeapDumpPath=/var/log/taskflow -Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m
   volumes:
     - name: diagnostics
-      emptyDir: { sizeLimit: 2Gi }   # 1 GiB heap dump + 3 × 10 MB GC logs; a PVC also survives pod deletion
+      emptyDir: { sizeLimit: 2Gi }   # heap dump (up to the maximum heap) + 3 × 10 MB GC logs; a PVC also survives pod deletion
   # in the backend container:
   volumeMounts:
     - { name: diagnostics, mountPath: /var/log/taskflow }
@@ -105,7 +110,7 @@ The frontend image changed how it reaches the backend and what it forwards; chec
 
 Mirror these in `homelab/TF/gitops/apps/taskflow/`:
 
-- **Backend `JAVA_TOOL_OPTIONS`: add `-XX:InitialRAMPercentage=50.0`** next to `-XX:MaxRAMPercentage=50.0`. `-XX:+AlwaysPreTouch` touches only the initial heap, which ergonomics sets to 1/64 of the memory limit (40 MiB at 2560M), so the eager allocation ADR-002 intended never happened and G1 committed the rest during pauses under load. With the flag the pod is resident at about 1.4 GiB right after start (measured on JDK 25: boot 9.97 → 10.61 s, peak RSS 624 → 1418 MiB, GC pauses while booting 54 → 33); the 2560M limit already budgets for that heap. Production's 2Gi limit gives a 1 GiB heap, so its pod should sit at about 1.15 GiB, inside the existing 1536Mi request; no request change is needed there. Prepared in `stefanf81/homelab-TF` on branch `claude/jvm-initial-heap` (not merged: Flux deploys `main`).
+- **Backend `JAVA_TOOL_OPTIONS`: add `-XX:InitialRAMPercentage=50.0`** next to `-XX:MaxRAMPercentage=50.0`. `-XX:+AlwaysPreTouch` touches only the initial heap, which ergonomics sets to 1/64 of the memory limit (40 MiB at 2560M), so the eager allocation ADR-002 intended never happened and G1 committed the rest during pauses under load. With the flag the pod is resident at about 1.4 GiB right after start (measured on JDK 25: boot 9.97 → 10.61 s, peak RSS 624 → 1418 MiB, GC pauses while booting 54 → 33); the 2560M limit already budgets for that heap. Production's limit at the time, 2Gi, gives a 1 GiB heap, so its pod should sit at about 1.15 GiB, inside the existing 1536Mi request; no request change is needed there. Prepared in `stefanf81/homelab-TF` on branch `claude/jvm-initial-heap` (not merged: Flux deploys `main`).
 - **Flyway V42** replaces `idx_appointments_booking_date`, `idx_appointment_status` and `idx_appointment_barber_date` with one `(booking_date, booking_time, id)` index. It is built inside the migration transaction: writes to `appointments` wait for it during the rollout (86 ms at 180k rows). Before the rollout, confirm the two V1 indexes are unused in production too: `SELECT indexrelname, idx_scan FROM pg_stat_user_indexes WHERE relname = 'appointments';`
 
 ## Upgrade Notes (2026-12-19, BENCHMARKS.md §97)
@@ -119,7 +124,7 @@ Mirror these in `homelab/TF/gitops/apps/taskflow/`:
 
 Mirror these in `homelab/TF/gitops/apps/taskflow/`:
 
-- **Backend `JAVA_TOOL_OPTIONS`: remove `-XX:+AlwaysPreTouch` and `-XX:InitialRAMPercentage=50.0`, add `-XX:G1PeriodicGCInterval=300000`.** This reverses the §65 note above. Pre-touching the full heap kept the production pod resident at ~1.15 GiB (local ~1.4 GiB) from start, against a measured heap peak of ~221 MiB; its only gain was fewer GC pauses while booting (54 → 33). The heap now starts at 1/64 of the limit and grows up to the unchanged `MaxRAMPercentage=50.0` ceiling; after 5 minutes without a GC, G1 runs a concurrent cycle and uncommits what a burst grew (JEP 346). With the pod back near its ~588Mi working set, the memory request can drop from 1536Mi to 1Gi; keep the 2Gi limit.
+- **Backend `JAVA_TOOL_OPTIONS`: remove `-XX:+AlwaysPreTouch` and `-XX:InitialRAMPercentage=50.0`, add `-XX:G1PeriodicGCInterval=300000`.** This reverses the §65 note above. Pre-touching the full heap kept the production pod resident at ~1.15 GiB (local ~1.4 GiB) from start, against a measured heap peak of ~221 MiB; its only gain was fewer GC pauses while booting (54 → 33). The heap now starts at 1/64 of the limit and grows up to the unchanged `MaxRAMPercentage=50.0` ceiling; after 5 minutes without a GC, G1 runs a concurrent cycle and uncommits what a burst grew (JEP 346). With the pod back near its ~588Mi working set, the memory request can drop from 1536Mi to 1Gi; keep the 2Gi limit. *(Superseded: the limit is 1280Mi, a 640 MiB maximum heap, since BENCHMARKS.md §98.)*
 
 ## Upgrade Notes (2026-11-12, BENCHMARKS.md §66)
 

@@ -49,3 +49,7 @@ Keys remain globally unique (`appointments.idempotency_key`), so the constraint 
 ## Alternatives Considered
 - **Remove idempotency support entirely** (no client uses it): simplest, but discards a useful retry-safe booking guarantee and the schema constraint that already backs it. Rejected.
 - **Return a minimal body (public id only) on replay:** limits disclosure but breaks the "same response" contract and still confirms key existence. Rejected in favor of ownership verification.
+
+## Update (2026-12-23)
+
+"No current client sends the header" is out of date: the web app sends an `Idempotency-Key` with every booking (`frontend/src/app/features/booking/idempotency-key.ts`) and repeats it when it retries after a lost answer.

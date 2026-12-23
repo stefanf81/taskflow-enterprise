@@ -33,7 +33,7 @@ The resolver reuses the same eligibility rules as the sentinel `busySlots` aggre
 - The receipt/confirmation surfaces the assigned barber (web renders the create response, mobile stores it in `receiptAppointment`), so "First Available" becomes a transparent auto-assignment.
 
 ### Negative
-- A concurrent pair of sentinel bookings can resolve to the same free barber; the loser fails with the existing retryable "slot was just booked" 400 instead of transparently taking the next free barber. Deliberate: retrying inside the same transaction after a constraint hit is unsafe (Hibernate persistence context), and a bounded retry would need a `REQUIRES_NEW` helper.
+- A concurrent pair of sentinel bookings can resolve to the same free barber; the loser is tried once more in a new transaction (`createAppointmentRetryingDeadlock`) and takes the next free barber. If it loses that one too, it gets the retryable "slot was just booked" 400.
 - The resolver is uncached and adds a small per-booking query cost for sentinel requests.
 
 ## Verification

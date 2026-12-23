@@ -39,3 +39,8 @@ Key points of the decision:
 - **CSRF exemptions for public/guest endpoints** — the double-submit CSRF protection is intentionally disabled on public state-changing endpoints (`POST /api/v1/appointments`, `PUT /api/v1/appointments/public/cancel/*`, `POST /api/v1/reviews/public/**`) to allow unauthenticated guest bookings.
 - **Larger cookie size** — JWTs can exceed the 4 KB cookie size limit if they carry many claims. The application keeps claims minimal (sub, roles, iat, exp) to stay well within limits.
 - **No programmatic token inspection** — the frontend cannot inspect the JWT payload to check roles or expiration without a backend call (`/auth/me`), adding a minor latency cost for auth state checks.
+
+## Update (2026-12-23)
+
+- **The interceptor renews sessions.** Points 3 and 4 describe the first version. Since ADR-023, `auth.interceptor.ts` answers a 401 with one renewal through the HttpOnly refresh cookie and one replay. JavaScript still never reads a token.
+- **CSRF exemptions.** The current list is in `SecurityConfig` (`csrfProtection`): login, mobile login and registration, booking, the guest cancel, reschedule, availability and calendar endpoints, guest reviews, telemetry, and requests that carry no web cookie (native sessions, bearer only).

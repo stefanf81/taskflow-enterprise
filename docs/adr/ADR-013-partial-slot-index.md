@@ -70,3 +70,8 @@ Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/SlotContention
 ## Alternatives Considered
 - **Row-level `SELECT … FOR UPDATE` on barber+date:** Serializes correctly but holds locks longer and hurts throughput (Hikari 25-pool contention). Rejected in favor of the declarative partial index.
 - **Application-only busySlots check:** Cheaper but not serialization-guaranteed — TOCTOU remains. Retained only as the first (fast) guard, not the sole guard.
+
+## Update (2026-12-23)
+
+- `findDistinctBookingTimes` is gone. Availability reads the day's PENDING and APPROVED bookings with their start and end times and compares intervals; `appointments_no_overlap` (V35) also blocks overlaps with different start times on PostgreSQL.
+- `SlotContentionBenchmarkTest` books a date seven days ahead, not `2026-06-15`.

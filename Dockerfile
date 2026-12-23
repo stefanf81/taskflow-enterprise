@@ -32,7 +32,7 @@
 # tracks the current Ubuntu release and would drift silently. Renovate updates
 # the digest while the project's Java 25 policy keeps the major. Unlike the
 # Java 21 image, this base ships no curl, wget or gnupg (BENCHMARKS.md §62).
-# The pinned digest (pushed 2026-11-20) ships Temurin 25.0.5.1+2; each digest
+# The pinned digest (created 2026-12-02) ships Temurin 25.0.5.1+2; each digest
 # refresh and its scan are recorded in docs/deployment/java25-image-security.md,
 # along with the known JRE risks outside Trivy's coverage. Retain the digest pin. APT cannot update
 # Temurin. Track Renovate/upstream for the patched image, then rebuild the cache.

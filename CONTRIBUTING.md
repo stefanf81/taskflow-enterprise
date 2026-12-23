@@ -6,7 +6,7 @@
 
 - Git
 - OpenJDK 25 (the Gradle wrapper supplies Gradle 9.9.4)
-- Node.js 26.15.0 and npm 12.2.3 (.nvmrc pins the Node version)
+- Node.js 26.15.1 and npm 12.2.3 (.nvmrc pins the Node version)
 - Docker Desktop with a running daemon for the Docker stack and PostgreSQL tests
 - At least 5 GB available to Docker Desktop for the full Compose stack
 - OpenSSL, needed to create the local Compose RSA key pair
@@ -189,7 +189,7 @@ authentication, testing through Nginx) and its focused tests are in
 
 ### Dependency Updates
 
-Renovate creates dependency-update PRs daily and on demand. Do not manually
+Renovate creates dependency-update PRs on Mondays and on demand. Do not manually
 update a Renovate branch. Patch, pin, and digest updates may automerge only after
 the required CI checks pass and a 3-day release quarantine soak period elapses;
 minor, major, and weekly lock-file-maintenance updates require review. Security

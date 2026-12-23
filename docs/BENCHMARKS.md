@@ -711,6 +711,8 @@ The earlier GC benchmark (§1) used the CPU-bound `/login` path (BCrypt hashing,
 
 ## ⚡ 31. Hibernate 2nd-Level Cache vs Spring @Cacheable vs No Cache
 
+> **Corrected 2026-12-23:** the "Hibernate L2 Entity (by ID)" rows below are invalid. They looked up id 1, which did not exist, so every call was a miss that queried the database. §103 has the figures for real cache hits. The recommendation is unchanged.
+
 **Goal:** Compare four caching strategies for read-mostly reference data endpoints (`GET /api/v1/barbers`, `GET /api/v1/catalog`) and single-entity lookups (`findById`):
 
 1. **No Cache (Baseline)** — JPQL DTO projection, full DB round-trip every call. Current production behavior for catalog services.
@@ -1048,6 +1050,8 @@ proxy_set_header Connection "";
 
 ## ⚡ 38. Bounded Async Executor (P0-1)
 
+> **Corrected 2026-12-23:** the figures below do not show backpressure. The benchmark had 50 callers that each waited for their task, so 8 threads ran, at most 42 tasks queued, and `CallerRunsPolicy` never applied. §103 measures a burst that fills pool and queue. The configuration is unchanged.
+
 **Goal:** Eliminate heap-exhaustion and thread-explosion risk from Spring's unbounded `ThreadPoolTaskExecutor` default (`core=8, max=Integer.MAX_VALUE, queue=Integer.MAX_VALUE`) by enforcing a bounded pool with deterministic backpressure.
 
 **Implementation:** `src/main/java/com/example/taskflow/core/AsyncConfig.java:40` — `AsyncConfig implements AsyncConfigurer` replaces the auto-configured executor. `Logback AsyncAppender` queue `16384` in `logback-spring.xml` was the companion unbounded risk.
@@ -1126,6 +1130,8 @@ On H2 the in-test speedup is **50–90×** (0.6 µs cached vs 42 µs DB); on Pos
 ---
 
 ## ⚡ 40. Lua-Atomic Rate Limiter (P0-3)
+
+> **Changed since:** the script now returns `{count, remaining ms}` and gives any key without a TTL one. The benchmark moved to `src/benchmarkTest/java/com/example/taskflow/core/web/RateLimiterBenchmarkTest.java`, runs that production script, and starts its own Redis container. Current figures: §103.
 
 **Goal:** Fix the `INCR` + `EXPIRE` two-round-trip race in `RateLimiterConfig` that leaks a key without TTL if the process crashes between commands — leaving the client **permanently blocked** (`-1` no-expire) until manual `DEL`.
 
@@ -1339,7 +1345,7 @@ Catalog, public barbers and shop info keep `public, max-age=300`: no client edit
 * `timeout 10s` vs old 15s: user sees an error boundary 5s sooner on flaky mobile networks, while the 10s ceiling still sits above the server's ~9s worst case (5s JPA + 4s Hikari), so most failures surface as a server-side timeout response rather than a client-side abort.
 * **Correction (2026-11):** the ~9 s figure is the worst case of *one* query (pool wait + query timeout), not a whole-request deadline. A request that runs several queries, waits on Redis or on a row lock can take longer than the client's 10 s; nginx's `proxy_read_timeout 30s` bounds silence between reads, not the request.
 
-**Verification:** `P1AndP2BenchmarkTest.p1_4_mobile_tuning` asserts `queryClient.ts` contains `staleTime: 60_000`, `gcTime: 5 * 60_000`, `retryDelay`, and `client.ts` contains `timeout: 10000` and no `timeout: 15000`.
+**Verification (at the time; the test left with the mobile app):** `P1AndP2BenchmarkTest.p1_4_mobile_tuning` asserted `queryClient.ts` contains `staleTime: 60_000`, `gcTime: 5 * 60_000`, `retryDelay`, and `client.ts` contains `timeout: 10000` and no `timeout: 15000`.
 
 **Verdict:** `60s` stale + `5m` GC + one retry for transient failures only is the correct mobile default for read-mostly reference data. Combined with the native `expo-secure-store` bearer flow, it keeps the mobile app responsive on flaky networks without hammering the backend.
 
@@ -1488,7 +1494,7 @@ Each iteration records per-endpoint `Trend` (`catalog_duration`, `barbers_durati
 *   For 4 static items overhead is **~0** (no virtualization needed).
 *   Guard: when catalogue exceeds **50 items**, swap to `FlashList` (shopify) for true recycling — comment at `:55` documents this: `swap to FlashList when catalogue >50`.
 
-**Verification:** `P1AndP2BenchmarkTest.p2_lookbook_virtualization` asserts `LookbookGallery.tsx` contains no `<FlatList` / `scrollEnabled={false}`, uses `LOOKBOOK_DATA.map`, and has the explanatory `FlatList inside parent ScrollView` comment.
+**Verification (at the time; the test left with the mobile app):** `P1AndP2BenchmarkTest.p2_lookbook_virtualization` asserted `LookbookGallery.tsx` contains no `<FlatList` / `scrollEnabled={false}`, uses `LOOKBOOK_DATA.map`, and has the explanatory `FlatList inside parent ScrollView` comment.
 
 **Verdict:** CWV gates now match the web standard for **good** UX (TTFB 800 / FCP 1800 / LCP 2500). The Lookbook fix removes a latent scalability trap with zero cost today and a documented upgrade path to `FlashList`.
 
@@ -3905,3 +3911,24 @@ Nothing moved until the pool's timeout: 30 s by default, 4 s in production. Prod
 - Clients, server and databases share one machine, so the absolute numbers say little about production. Single rounds differ by up to about 80% between slowest and fastest.
 - The in-memory cache (`spring.cache.type=simple`, local H2 runs and tests) can still stall in a similar way: its evictions wait for a running load of the same key. Redis evictions do not.
 - The §32 benchmarks were only run again to see that they work. Their table was not measured again.
+
+---
+
+## 🧪 103. Benchmarks That Did Not Measure Their Subject (2026-12-23)
+
+**Goal:** repeat the parts of §31, §38 and §40 whose benchmarks were wrong or out of date.
+
+**Methodology:** the corrected tests in `src/benchmarkTest`, Java 25, on a Mac that also ran the containers. One run each (§31's twice), so read these as orders of magnitude.
+
+### Results
+
+| Subject | What was wrong | Now |
+| :--- | :--- | :--- |
+| Hibernate L2, entity by id (§31) | looked up a row that did not exist | barber 16.4 / 16.8 µs, service 17.6 / 17.7 µs; the test asserts 10,000 hits and no SQL |
+| Hibernate L2 + query cache, 200 rows (§31) | the services query no longer matched the response record | barbers 79 / 81 µs against 24 / 25 µs without a cache; services 160 µs against 40 µs (H2) |
+| Spring cache, in memory, 200 rows (§31) | nothing | 0.02–0.08 µs |
+| Async executor (§38) | never filled the queue | 500 tasks of 50 ms from one caller: 64 threads, 100 queued, 6 run by the caller, 432 ms in total, none dropped |
+| Rate limiter, Redis in a container (§40) | tested a copy of an old script | script 116 µs, separate `INCR` + `EXPIRE` 173 µs; 1,000 concurrent increments of one key counted exactly |
+
+* No decision changes: the reference lists stay in the Spring cache, L2 stays off, and the executor and limiter settings stay.
+* The GC, JWT and thread-model benchmarks were corrected too, and run without failures. Their single runs are not recorded here, because the order in which they run changes the result.

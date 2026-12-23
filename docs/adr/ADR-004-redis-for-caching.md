@@ -40,3 +40,7 @@ The primary reasons:
 ## Update (2026-10-17)
 
 Redis being unavailable no longer takes the cached endpoints down: see ADR-018 (fail-open caches, one probe per back-off interval, 250 ms command timeout).
+
+## Update (2026-12-23)
+
+The annotations named in the decision are not all in use: reads use `@Cacheable`, but nothing uses `@CacheEvict` or `@CachePut`. Writes publish a change event and a listener evicts after the commit (see ADR-011, Update 2026-12-23).
