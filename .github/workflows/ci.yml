@@ -38,9 +38,13 @@ permissions:
 # The event is part of the group so a push to main cannot cancel the nightly
 # schedule or a manual `run_tests` dispatch that is running on the same ref
 # (run 37227832537 was cancelled this way two minutes after it started).
-# Superseded runs of the same kind (PR, main push, ...) are still cancelled.
+# Superseded runs of the same kind are cancelled, except pushes to main: those
+# get a group per commit. `changes` compares a push only with the commit before
+# it, so what a cancelled run should have tested stayed untested until the
+# nightly. (`cancel-in-progress: false` is not enough: GitHub keeps one pending
+# run per group and cancels it when a third push arrives.)
 concurrency:
-  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -167,6 +171,13 @@ jobs:
               - 'scripts/zap_scan_health.py'
               - 'scripts/test_zap_scan_health.py'
               - '.zap/**'
+              # Read by workflow-policy.test.cjs: image pins, containerConfigTest inputs.
+              - 'Dockerfile'
+              - 'frontend/Dockerfile'
+              - 'docker-compose.yml'
+              - 'docs/deployment/**'
+              - 'build.gradle'
+              - 'src/containerConfigTest/**'
 
             renovate_validator:
               - .github/renovate.json
@@ -217,6 +228,8 @@ jobs:
               - scripts/benchmark-cds-startup.sh
               - scripts/benchmark-glibc-tuning.sh
               - frontend/nginx*.conf
+              - frontend/Dockerfile
+              - frontend/angular.json
               - frontend/src/styles.css
 
             docker_frontend:

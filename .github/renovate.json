@@ -232,10 +232,18 @@
       "groupName": "Angular framework and toolchain"
     },
     {
-      "description": "Trivy: the workflows' TRIVY_VERSION and the version and checksum pinned in the install-trivy action must move in one pull request (the action refuses a version it has no checksum for). Must stay below the catch-all groups.",
+      "description": "Trivy: review every update, since the scan job runs it to write the report that promote signs. The workflows' TRIVY_VERSION and the version and checksum pinned in the install-trivy action must move in one pull request (the action refuses a version it has no checksum for). Must stay below the catch-all groups.",
       "matchPackageNames": ["aquasecurity/trivy"],
       "groupName": "Trivy",
-      "groupSlug": "trivy"
+      "groupSlug": "trivy",
+      "automerge": false
+    },
+    {
+      "description": "BuildKit, the Dockerfile frontend (`# syntax=`) and the SBOM generator run inside the build of the signed release images, in the job that holds the package write token: review every update, patches included. Their own group keeps them out of the automerged all-patch batch (one non-automerge member would hold that whole branch back). Must stay below the catch-all groups.",
+      "matchPackageNames": ["moby/buildkit", "docker/dockerfile", "docker/buildkit-syft-scanner"],
+      "groupName": "Release build images",
+      "groupSlug": "release-build-images",
+      "automerge": false
     },
     {
       "description": "Keep Tailwind CSS and PostCSS plugin aligned",

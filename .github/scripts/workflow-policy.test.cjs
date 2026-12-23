@@ -606,6 +606,9 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
     ['.env.example', ['container_config']],
     ['.github/workflows/pushdockerimage.yml', ['workflows', 'container_config']],
     ['.github/workflows/ci.yml', ['docker_backend']],
+    // Read by this file's own tests.
+    ...['Dockerfile', 'frontend/Dockerfile', 'docker-compose.yml', 'build.gradle', 'docs/deployment/x.yaml',
+      'src/containerConfigTest/java/X.java'].map((file) => [file, ['workflows']]),
     ['docker-compose.yml', ['docker_backend']],
     ['scripts/test_zap_scan_health.py', ['workflows']],
     ['.github/renovate.json', ['workflows', 'renovate_validator']],
@@ -637,7 +640,15 @@ test('CI path filters select the consumers of shared scripts and build inputs', 
   const inputs = task.slice(task.indexOf('inputs.files('), task.indexOf('.withPropertyName("containerConfigFiles")'));
   const declared = [...inputs.matchAll(/"([^"]+)"/g)].map(([, file]) => file);
   assert.ok(declared.includes('docs/BENCHMARKS.md'), `containerConfigTest inputs not found: ${declared}`);
+  const guards = path.resolve(root, '..', 'src/containerConfigTest');
+  const read = new Set(fs.readdirSync(guards, { recursive: true }).filter((name) => name.endsWith('.java'))
+    .flatMap((name) => [...fs.readFileSync(path.join(guards, name), 'utf8').matchAll(/Path\.of\(\s*"([^"]+)"/g)])
+    .map(([, file]) => file));
+  assert.ok(read.has('frontend/angular.json'), `no guarded files found: ${[...read]}`);
+  assert.deepEqual([...read].filter((file) => !declared.includes(file)), [],
+    'files the guards read but build.gradle does not declare as containerConfigTest inputs');
   for (const file of declared) {
+    if (file.startsWith('src/')) continue; // `backend` selects src/**.
     assert.ok(
       ['backend', 'docker_backend', 'container_config'].some((name) => matches(file, name)),
       `${file} (a containerConfigTest input) must select the backend job: add it to container_config`,
@@ -690,6 +701,81 @@ test('actions that can shape the attested scan report or hold a publish token ne
       if (name === 'github/codeql-action') continue; // SARIF upload after the digest is recorded.
       assert.ok(rule.matchPackageNames.includes(name), `${name} (pushdockerimage.yml ${job}) belongs in Privileged GitHub Actions`);
     }
+  }
+});
+
+test('tools that build or scan the release images are never automerged', () => {
+  const { packageRules } = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  for (const name of ['aquasecurity/trivy', 'moby/buildkit', 'docker/dockerfile', 'docker/buildkit-syft-scanner']) {
+    // Later rules override earlier ones, so the last word on both settings counts.
+    const applies = packageRules.filter((rule) => (rule.matchPackageNames ?? [name]).includes(name)
+      && !(rule.matchManagers ?? []).length);
+    assert.equal(applies.filter((rule) => 'automerge' in rule).at(-1).automerge, false, name);
+    const group = applies.filter((rule) => rule.groupName).at(-1);
+    assert.ok(group.matchPackageNames, `${name} needs a group of its own, not "${group.groupName}"`);
+  }
+});
+
+test('every push to main keeps its own CI run', () => {
+  // `changes` diffs a push against the commit before it: a cancelled run's changes are tested by no
+  // later run until the nightly.
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  assert.match(ci, /^concurrency:\n {2}group: .*github\.event_name == 'push' && github\.sha/m);
+});
+
+test('a pull request cannot hide a secret from the scan', () => {
+  // The scan step's own script, with gitleaks replaced by the `git log` it runs.
+  const lines = fs.readFileSync(path.join(workflowDir, 'gitleaks.yml'), 'utf8').split('\n');
+  const step = stepBlock(lines, lines.indexOf('      - name: Run Gitleaks') + 1);
+  const script = step.slice(step.indexOf('        run: |') + 1).join('\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-scan-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'bin'));
+    fs.writeFileSync(path.join(dir, 'bin', 'gitleaks'),
+      '#!/usr/bin/env bash\nfor arg; do case "$arg" in --log-opts=*) git log -p -U0 ${arg#--log-opts=} > "$OUT" ;; esac; done\n',
+      { mode: 0o755 });
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    const out = path.join(dir, 'out');
+    const env = {
+      ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, OUT: out,
+      GITHUB_STEP_SUMMARY: path.join(dir, 'summary'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid',
+    };
+    const git = (...args) => {
+      const run = spawnSync('git', args, { cwd: repo, env, encoding: 'utf8' });
+      assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`);
+      return run.stdout.trim();
+    };
+    const commit = (message, files) => {
+      for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(repo, name), text);
+      git('add', '.');
+      git('commit', '-qm', message);
+    };
+    git('init', '-q', '-b', 'main');
+    commit('base', { a: 'a\n' });
+    const base = git('rev-parse', 'HEAD');
+    git('switch', '-qc', 'pr');
+    commit('attributes', { '.gitattributes': '* -diff\n', b: 'MARK_ATTRIBUTES\n' });
+    commit('nul byte', { c: 'MARK_NUL\n\0\n' });
+    git('switch', '-q', 'main');
+    commit('main', { d: 'd\n' });
+    git('switch', '-q', 'pr');
+    git('merge', '-q', '--no-commit', 'main');
+    commit('merge', { e: 'MARK_MERGE\n' });
+    const head = git('rev-parse', 'HEAD');
+
+    for (const [event, shas] of [['pull_request', { BASE_SHA: base, HEAD_SHA: head }], ['push', {}]]) {
+      const run = spawnSync('bash', ['-eo', 'pipefail', '-c', script],
+        { cwd: repo, encoding: 'utf8', env: { ...env, GITHUB_EVENT_NAME: event, ...shas } });
+      assert.equal(run.status, 0, run.stderr);
+      const scanned = fs.readFileSync(out, 'latin1');
+      for (const mark of ['MARK_ATTRIBUTES', 'MARK_NUL', 'MARK_MERGE']) {
+        assert.ok(scanned.includes(`+${mark}`), `${event}: ${mark} is not scanned`);
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

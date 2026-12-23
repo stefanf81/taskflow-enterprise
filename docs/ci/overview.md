@@ -22,11 +22,11 @@ A daily **schedule** (`0 22 * * *`) runs the full build, test, and Docker build+
 
 ```yaml
 concurrency:
-  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
   cancel-in-progress: true
 ```
 
-**Why:** If a developer (or Renovate) pushes multiple commits to a branch in rapid succession, GitHub Actions cancels the older, now-obsolete pipeline runs. This saves significant compute minutes and prevents a queue of stale builds. `main` is included because merge bursts otherwise queue a full ~6-minute run per commit; the surviving run always verifies the cumulative tree, and required status checks are evaluated per pull request, so cancelling a superseded `main` run has no effect on merge gating.
+**Why:** If a developer (or Renovate) pushes multiple commits to a branch in rapid succession, GitHub Actions cancels the older, now-obsolete pipeline runs. This saves significant compute minutes and prevents a queue of stale builds. Pushes to `main` are the exception: their group holds the commit SHA, so each one runs to the end. `changes` compares a push only with the commit before it, so the surviving run of a merge burst did not test what a cancelled one should have; it waited for the nightly. The cost is a run per merge.
 
 Jobs that must still run when one of their `needs` was skipped (`e2e`, `docker-backend`, `docker-frontend`) start their `if:` with `!cancelled()`, never `always()`. When a run is cancelled, GitHub re-evaluates the `if:` of the jobs already running, and an `always()` job keeps running: a superseded run's E2E or image build would finish its 1–2 minutes of work, and the newer run in the same concurrency group waited for it.
 

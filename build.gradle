@@ -301,14 +301,19 @@ spotbugs {
 	reportLevel = com.github.spotbugs.snom.Confidence.valueOf('HIGH')
 	excludeFilter = file("spotbugs-exclude.xml")
 }
-// The PostgreSQL tests (test and testcontainersTest) take their image from the
-// compose `db` service (PostgresTestServer.IMAGE). Only that image is an input,
-// so an image update reruns both suites instead of restoring them from the build
-// cache, while other docker-compose.yml edits leave their cache alone.
-def composePostgresImage = providers.fileContents(layout.projectDirectory.file("docker-compose.yml")).asText.map { text ->
-	def image = text =~ /(?m)^\s+image: (postgres:\S+)$/
-	image.find() ? image.group(1) : "none"
+// The PostgreSQL tests (test and testcontainersTest) and the Redis ones
+// (testcontainersTest) take their images from docker-compose.yml
+// (PostgresTestServer.IMAGE, RedisTestSupport.IMAGE). Only the images are inputs,
+// so an image update reruns the suites that use it instead of restoring them from
+// the build cache, while other docker-compose.yml edits leave their cache alone.
+def composeImage = { String name ->
+	providers.fileContents(layout.projectDirectory.file("docker-compose.yml")).asText.map { text ->
+		def image = text =~ /(?m)^\s+image: (${name}:\S+)$/
+		image.find() ? image.group(1) : "none"
+	}
 }
+def composePostgresImage = composeImage("postgres")
+def composeRedisImage = composeImage("redis")
 
 // Testcontainers reaches Docker through JNA, which calls System::load from the classpath
 // (unnamed module). JDK 25 warns on every such restricted call and will block it in a
@@ -429,9 +434,11 @@ testing {
 							"frontend/nginx-main.conf", "frontend/nginx-upstream-server.conf",
 							"frontend/nginx-upstream-server-ci.conf", ".github/workflows/ci.yml", ".github/workflows/pushdockerimage.yml", "docs/BENCHMARKS.md",
 							"scripts/benchmark-cds-startup.sh", "scripts/benchmark-glibc-tuning.sh",
-							// Read by the Redis-password and media-cache guards; undeclared, a change to either left
-							// the task UP-TO-DATE.
-							".env.example", "frontend/src/styles.css")
+							// Undeclared, a change to one of these left the task UP-TO-DATE. workflow-policy.test.cjs
+							// compares this list with the paths the guards name.
+							".env.example", ".dockerignore", "frontend/Dockerfile", "frontend/angular.json",
+							"frontend/src/styles.css", "src/main/java/com/example/cdstraining",
+							"src/main/resources/application-prod.properties")
 							.withPropertyName("containerConfigFiles")
 							.withPathSensitivity(PathSensitivity.RELATIVE)
 					testLogging {
@@ -454,6 +461,7 @@ testing {
 					shouldRunAfter(tasks.named("test"))
 					maxParallelForks = 1
 					inputs.property("postgresImage", composePostgresImage)
+					inputs.property("redisImage", composeRedisImage)
 					inputs.file("scripts/prepare-booking-time-migration.sh")
 							.withPathSensitivity(PathSensitivity.RELATIVE)
 					// jacocoTestReport/-Verification read `test` only, so the agent here only
