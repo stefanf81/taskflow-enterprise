@@ -30,7 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Retail products (V44) end to end on H2: the seeded list in the shop's order, admin create /
+ * Retail products (V44) end to end: the seeded list in the shop's order, admin create /
  * update / delete, the public list following every write (the cache is invalidated after commit),
  * unique names (409) and request validation (400).
  */
@@ -81,7 +81,7 @@ class RetailProductIntegrationTest {
         adminToken = "Bearer " + cookie;
     }
 
-    /** Other test classes share the H2 database: leave the V44 seed as it was. */
+    /** Other test classes can share this database: leave the V44 seed as it was. */
     @AfterEach
     void restoreSeed() {
         productRepository.deleteAll();

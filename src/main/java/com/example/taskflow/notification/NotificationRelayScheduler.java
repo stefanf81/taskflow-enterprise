@@ -330,7 +330,7 @@ class NotificationRelayScheduler {
             row.setRetryCount(retries);
             if (retries >= MAX_RETRIES) {
                 row.setStatus("FAILED");
-                logger.error("Outbox id={} abandoned after {} attempts", row.getId(), retries);
+                sender.abandoned(row.getId(), retries);
             } else {
                 row.setStatus("PENDING");
             }

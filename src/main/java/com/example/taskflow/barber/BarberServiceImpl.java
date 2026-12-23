@@ -4,6 +4,7 @@ import com.example.taskflow.barber.internal.BarberRepository;
 import com.example.taskflow.barber.internal.BarberScheduleRepository;
 import com.example.taskflow.barber.internal.BarberTimeOffRepository;
 import com.example.taskflow.core.ConflictException;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -86,7 +87,7 @@ class BarberServiceImpl implements BarberService {
         // The booking flow treats this exact name as "any barber" and never stores it, so a real
         // barber carrying it could be neither booked by name nor approved.
         if (NO_PREFERENCE.equalsIgnoreCase(request.name().trim())) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "'" + NO_PREFERENCE + "' is reserved and cannot be used as a barber name.");
         }
         Barber saved = barberRepository.save(request.toEntity());
@@ -178,10 +179,10 @@ class BarberServiceImpl implements BarberService {
 
     private List<BarberBookings.BookedSlot> timeOffConflicts(Barber barber, BarberTimeOffRequest request) {
         if (!request.isDateRangeValid()) {
-            throw new IllegalArgumentException("End date must not be before start date.");
+            throw new InvalidRequestException("End date must not be before start date.");
         }
         if (request.isTooLong()) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "Time off must not be longer than " + BarberTimeOffRequest.MAX_DAYS + " days.");
         }
         if (timeOffRepository.existsByBarberIdAndStartDateAndEndDate(

@@ -124,6 +124,7 @@ class AppointmentReminderScheduler {
         // gets the e-mail sent. (It used to be inserted as already-SENT and was never dispatched.)
         NotificationOutbox outbox = new NotificationOutbox(
                 appointment.customerEmail(), "EMAIL", message, LocalDateTime.now(clock), "PENDING");
+        outbox.setAppointmentId(appointment.id());
         // A mail outage can outlast the appointment; a reminder after its start is only confusing.
         outbox.setExpiresAt(appointment
                 .bookingDate()

@@ -284,11 +284,6 @@ public class Appointment implements Timestamped {
         return bookingEndTime;
     }
 
-    /** Overrides the derived end time (the booking flow sets the exact interval it validated). */
-    public void setBookingEndTime(LocalTime bookingEndTime) {
-        this.bookingEndTime = bookingEndTime;
-    }
-
     /**
      * Updates date, start and end time atomically without calling {@link #deriveEndTime()} (which
      * would otherwise initialize a lazy {@link ServiceItem} proxy during rescheduling).

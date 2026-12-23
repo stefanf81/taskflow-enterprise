@@ -359,6 +359,11 @@ class AppointmentSelfServiceIntegrationTest {
         long before = outboxRepository.count();
 
         for (int move = 0; move < 7; move++) {
+            // Sent meanwhile: a mail still waiting would be replaced by the next move's.
+            outboxRepository.findAll().forEach(mail -> {
+                mail.setStatus("SENT");
+                outboxRepository.save(mail);
+            });
             mockMvc.perform(put("/api/v1/appointments/public/reschedule/" + publicId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of(
@@ -374,6 +379,29 @@ class AppointmentSelfServiceIntegrationTest {
         assertEquals(before + 5, outboxRepository.count());
         assertTrue(outboxRepository.findAll().stream()
                 .noneMatch(mail -> mail.getMessage().contains("evil.example")));
+    }
+
+    /** Only the newest state is worth mailing, and a delayed older mail must not arrive after it. */
+    @Test
+    void aNewerMailReplacesTheOnesOfTheBookingStillWaiting() throws Exception {
+        String moved = bookThursday("Jane Doe", "jane@taskflow.com", "10:00", "Signature Cut");
+        String other = bookThursday("Jane Doe", "jane@taskflow.com", "15:00", "Signature Cut");
+        outboxRepository.deleteAll();
+        guestMove(other, "jane@taskflow.com", FRIDAY, "15:00").andExpect(status().isOk());
+        guestMove(moved, "jane@taskflow.com", THURSDAY, "14:00").andExpect(status().isOk());
+        var retrying = outboxRepository.findAll().getLast();
+        retrying.setStatus("FAILED");
+        retrying.setRetryCount(1);
+        outboxRepository.save(retrying);
+
+        guestMove(moved, "jane@taskflow.com", FRIDAY, "11:00").andExpect(status().isOk());
+
+        var mails = outboxRepository.findAll().stream()
+                .map(mail -> mail.getMessage())
+                .toList();
+        assertEquals(2, mails.size(), mails.toString());
+        assertTrue(mails.getFirst().contains("at 15:00"), "the other booking's mail stays");
+        assertTrue(mails.getLast().contains("at 11:00"));
     }
 
     private String bookThursday(String name, String email, String time, String serviceType) throws Exception {

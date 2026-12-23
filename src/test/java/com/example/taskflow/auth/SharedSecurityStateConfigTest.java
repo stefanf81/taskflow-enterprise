@@ -87,7 +87,14 @@ class SharedSecurityStateConfigTest {
         LettuceConnectionFactory factory = new LettuceConnectionFactory("127.0.0.1", 1);
         factory.afterPropertiesSet();
         factory.start();
-        RedisMessageListenerContainer container = new RedisMessageListenerContainer();
+        java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+        RedisMessageListenerContainer container = new RedisMessageListenerContainer() {
+            @Override
+            public void start() {
+                attempts.incrementAndGet();
+                super.start();
+            }
+        };
         container.setConnectionFactory(factory);
         container.setAutoStartup(false);
         container.addMessageListener(
@@ -101,8 +108,14 @@ class SharedSecurityStateConfigTest {
             assertTrue(
                     Duration.ofNanos(System.nanoTime() - start).toMillis() < 500,
                     "subscribing never blocks the caller (application startup)");
-            Thread.sleep(300);
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> attempts.get() >= 3);
             assertFalse(subscriber.isListening());
+
+            subscriber.destroy();
+            Thread.sleep(100); // an attempt under way may still finish
+            int afterShutdown = attempts.get();
+            Thread.sleep(300);
+            org.junit.jupiter.api.Assertions.assertEquals(afterShutdown, attempts.get(), "no retry after shutdown");
         } finally {
             subscriber.destroy();
             container.destroy();

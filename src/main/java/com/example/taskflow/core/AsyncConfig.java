@@ -21,12 +21,10 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  * Logback {@code AsyncAppender queue 16384} (logback-spring.xml) would otherwise
  * grow without practical bound.
  *
- * <p>Tuning: core=8 (matches Spring default), max=64, queue=100,
- * keepAlive=60s. At 64 threads the pool can absorb the burst-heavy
- * notification/outbox path without exhausting the 25-connection Hikari pool or
- * the 1.25 GiB heap (MaxRAMPercentage=50 of 2560M). CallerRunsPolicy prevents
- * silent task drops — use {@code @Async} return types ({@code CompletableFuture})
- * if you need explicit rejection handling.
+ * <p>Tuning: core=8 (matches Spring default), max=64, queue=100, keepAlive=60s. Nothing uses
+ * {@code @Async} today (the outbox relay runs on the scheduler), so this only bounds what may be
+ * added later. CallerRunsPolicy prevents silent task drops - use {@code @Async} return types
+ * ({@code CompletableFuture}) if you need explicit rejection handling.
  */
 @Configuration
 public class AsyncConfig implements AsyncConfigurer {

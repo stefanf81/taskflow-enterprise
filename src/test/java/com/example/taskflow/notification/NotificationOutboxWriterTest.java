@@ -166,7 +166,7 @@ class NotificationOutboxWriterTest {
         writer.handleAppointmentCancelled(new AppointmentCancelledEvent(
                 AppointmentDetailsFixtures.of(appointment), CancelledBy.BARBER_UNAVAILABLE));
 
-        assertTrue(captureSaved().getMessage().contains("Barber Alex is unavailable on that day"));
+        assertTrue(captureSaved().getMessage().contains("Barber Alex is unavailable at that time"));
     }
 
     @Test

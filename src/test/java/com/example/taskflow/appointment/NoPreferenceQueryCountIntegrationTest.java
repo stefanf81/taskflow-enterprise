@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * TODO 2.5: "No Preference" resolution runs inside the booking transaction and used to issue
  * {@code 1 + 2N} queries (time off and schedule per barber). It must now issue a constant number of
  * statements whatever the number of barbers. Counted with Hibernate's {@link Statistics} (enabled
- * only around the measured call) against the real H2 schema; the test transaction is rolled back.
+ * only around the measured call) against the real schema; the test transaction is rolled back.
  */
 @SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.schedulers.enabled=false"})
 @Transactional
@@ -66,15 +66,17 @@ class NoPreferenceQueryCountIntegrationTest {
         addWorkingBookedBarbers(2);
         int few = (int) barberRepository.count();
 
-        long fewResolve = statementsDuring(() -> assertTrue(
-                busySlotsService.findFirstAvailableBarber(MONDAY, "10:00", 30).isEmpty()));
+        long fewResolve = statementsDuring(() -> assertTrue(busySlotsService
+                .findFirstAvailableBarber(barberRepository.findAllByOrderByIdAsc(), MONDAY, "10:00", 30)
+                .isEmpty()));
         long fewLongSlots = statementsDuring(this::computeLongSlots);
 
         addWorkingBookedBarbers(10);
         assertEquals(few + 10, barberRepository.count());
 
-        long manyResolve = statementsDuring(() -> assertTrue(
-                busySlotsService.findFirstAvailableBarber(MONDAY, "10:00", 30).isEmpty()));
+        long manyResolve = statementsDuring(() -> assertTrue(busySlotsService
+                .findFirstAvailableBarber(barberRepository.findAllByOrderByIdAsc(), MONDAY, "10:00", 30)
+                .isEmpty()));
         long manyLongSlots = statementsDuring(this::computeLongSlots);
 
         assertEquals(fewResolve, manyResolve, "statement count must not grow with the number of barbers");
@@ -91,7 +93,7 @@ class NoPreferenceQueryCountIntegrationTest {
         assertEquals(
                 firstFree.getId(),
                 busySlotsService
-                        .findFirstAvailableBarber(MONDAY, "10:00", 30)
+                        .findFirstAvailableBarber(barberRepository.findAllByOrderByIdAsc(), MONDAY, "10:00", 30)
                         .orElseThrow()
                         .getId());
     }

@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
 /**
- * Database-backed tests of the outbox pipeline (H2): reminders reach the relay (DATA-1), claim
+ * Database-backed tests of the outbox pipeline: reminders reach the relay (DATA-1), claim
  * ownership, retry cap, backoff and locking (DATA-3) and retention (DATA-12). The shop clock is a
  * {@link MutableTestClock} so time can be moved instead of slept; the live {@code @Scheduled} jobs
  * are switched off and the job methods are called directly.
@@ -218,7 +218,7 @@ class NotificationOutboxIntegrationTest {
         assertTrue(current.claimedAt().isAfter(stale.claimedAt()));
 
         // worker 1 wakes up: it must neither send nor write anything
-        sender.process(stale);
+        sender.process(List.of(stale));
         assertEquals(0, outbox.markSentIfClaimed(row.getId(), stale.claimedBy(), stale.claimedAt()));
         assertEquals(0, outbox.markFailedIfClaimed(row.getId(), stale.claimedBy(), stale.claimedAt(), 5, nowInstant()));
         NotificationOutbox afterStale = reload(row);
@@ -227,11 +227,11 @@ class NotificationOutboxIntegrationTest {
         assertEquals(1, afterStale.getRetryCount());
 
         // worker 2 finishes
-        sender.process(current);
+        sender.process(List.of(current));
         assertEquals("SENT", reload(row).getStatus());
 
         // a very late worker 1 still cannot flip a SENT row back or to FAILED
-        sender.process(stale);
+        sender.process(List.of(stale));
         assertEquals(0, outbox.markFailedIfClaimed(row.getId(), stale.claimedBy(), stale.claimedAt(), 5, nowInstant()));
         assertEquals("SENT", reload(row).getStatus());
     }

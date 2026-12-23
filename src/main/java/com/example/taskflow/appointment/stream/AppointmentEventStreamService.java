@@ -229,7 +229,7 @@ public class AppointmentEventStreamService {
         emittersByAdmin.forEach((adminName, subscriptions) -> {
             for (Subscription subscription : subscriptions) {
                 remove(adminName, subscription.emitter());
-                subscription.emitter().complete();
+                close(subscription.emitter());
             }
         });
     }
@@ -290,7 +290,7 @@ public class AppointmentEventStreamService {
                         && !subscription.expiresAt().isAfter(now)) {
                     logger.debug("Closing dashboard event stream: access token expired");
                     remove(adminName, subscription.emitter());
-                    subscription.emitter().complete();
+                    close(subscription.emitter());
                     continue;
                 }
                 try {
@@ -329,7 +329,7 @@ public class AppointmentEventStreamService {
                 if (affected.test(subscription)) {
                     logger.debug("Closing dashboard event stream: {}", reason);
                     remove(adminName, subscription.emitter());
-                    subscription.emitter().complete();
+                    close(subscription.emitter());
                 }
             }
         });
@@ -348,7 +348,7 @@ public class AppointmentEventStreamService {
             for (Subscription subscription : subscriptions) {
                 logger.debug("Closing dashboard event stream: every token of the account revoked");
                 remove(adminName, subscription.emitter());
-                subscription.emitter().complete();
+                close(subscription.emitter());
             }
         });
     }
@@ -365,13 +365,34 @@ public class AppointmentEventStreamService {
             } catch (IOException | IllegalStateException ignored) {
                 // already gone; completing below is still correct
             } finally {
-                emitter.complete();
+                complete(emitter);
             }
         };
+        runOffCaller(task);
+    }
+
+    /**
+     * Completes a stream. Not on the caller's thread: {@code complete()} waits for a write in progress,
+     * so a dead client would hold up the logout, heartbeat or shutdown that closes its stream.
+     */
+    private void close(SseEmitter emitter) {
+        runOffCaller(() -> complete(emitter));
+    }
+
+    private static void complete(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (IllegalStateException ex) {
+            // Tomcat has already seen the client's disconnect and ended the request itself.
+            logger.debug("Dashboard event stream was already closed");
+        }
+    }
+
+    private void runOffCaller(Runnable task) {
         try {
             dispatcher.execute(task);
         } catch (RejectedExecutionException ex) {
-            emitter.complete();
+            Thread.startVirtualThread(task); // the queue is full (or shut down): closing must still happen
         }
     }
 

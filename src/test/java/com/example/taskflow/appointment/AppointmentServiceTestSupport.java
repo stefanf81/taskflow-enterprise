@@ -90,7 +90,12 @@ abstract class AppointmentServiceTestSupport {
         busySlotsService = new BusySlotsService(barberDirectory, appointmentRepository);
         bookingService = bookingService(CLOCK);
         lifecycleService = new AppointmentLifecycleService(
-                appointmentRepository, changes(CLOCK), busySlotsService, barberDirectory, CLOCK);
+                appointmentRepository,
+                changes(CLOCK),
+                busySlotsService,
+                barberDirectory,
+                new AppointmentOwnership(appointmentRepository),
+                CLOCK);
         queryService = new AppointmentQueryService(appointmentRepository, statsService, CLOCK);
         appointmentService = new AppointmentServiceImpl(appointmentRepository);
 

@@ -1,6 +1,8 @@
 package com.example.taskflow.notification;
 
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -35,6 +37,7 @@ class NotificationSender {
     private final NotificationOutboxRepository outboxRepository;
     private final NotificationGateway gateway;
     private final Clock clock;
+    private final Counter abandoned;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate outcomeTransaction;
 
@@ -42,10 +45,14 @@ class NotificationSender {
             NotificationOutboxRepository outboxRepository,
             NotificationGateway gateway,
             Clock clock,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions,
+            MeterRegistry meters) {
         this.outboxRepository = outboxRepository;
         this.gateway = gateway;
         this.clock = clock;
+        this.abandoned = Counter.builder("taskflow.notification.abandoned")
+                .description("Outbox messages given up after the last delivery attempt")
+                .register(meters);
         readTransaction = new TransactionTemplate(transactions);
         readTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         readTransaction.setReadOnly(true);
@@ -53,21 +60,10 @@ class NotificationSender {
         outcomeTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Prefer a captured claim token; this convenience overload adopts the row's current claim. */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void process(Long outboxId) {
-        deliver(readTransaction.execute(status -> snapshot(outboxId, null)));
-    }
-
-    /** NOT_SUPPORTED also suspends an accidental caller transaction during network I/O. */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public void process(Claim claim) {
-        deliver(readTransaction.execute(status -> snapshot(claim.id(), claim)));
-    }
-
     /**
      * Sends several claimed rows in one gateway call (one SMTP session), then records each outcome
-     * in its own transaction like {@link #process(Claim)}. A claim that was lost meanwhile is skipped.
+     * in its own transaction. A claim that was lost meanwhile is skipped. NOT_SUPPORTED suspends an
+     * accidental caller transaction, so none is open during network I/O.
      * Outcomes are recorded for every row even when one of those writes fails (that failure is
      * rethrown afterwards), so a database error cannot leave delivered rows PROCESSING to be sent
      * again by the stale-claim recovery.
@@ -89,7 +85,7 @@ class NotificationSender {
             }
             List<Delivery> owned = new ArrayList<>(claims.size());
             for (Claim claim : claims) {
-                Delivery delivery = snapshot(claim.id(), claim, rows.get(claim.id()));
+                Delivery delivery = snapshot(claim, rows.get(claim.id()));
                 if (delivery != null) {
                     owned.add(delivery);
                 }
@@ -166,16 +162,12 @@ class NotificationSender {
         }
     }
 
-    private @Nullable Delivery snapshot(Long id, @Nullable Claim expected) {
-        return snapshot(id, expected, outboxRepository.findById(id).orElse(null));
-    }
-
-    private @Nullable Delivery snapshot(Long id, @Nullable Claim expected, @Nullable NotificationOutbox row) {
+    private @Nullable Delivery snapshot(Claim claim, @Nullable NotificationOutbox row) {
+        Long id = claim.id();
         if (row == null) {
             logger.warn("Outbox id={} no longer exists; skipping.", id);
             return null;
         }
-        Claim claim = expected != null ? expected : new Claim(id, row.getClaimedBy(), row.getClaimedAt());
         if (!"PROCESSING".equals(row.getStatus())
                 || claim.claimedBy() == null
                 || claim.claimedAt() == null
@@ -190,25 +182,10 @@ class NotificationSender {
                 new NotificationGateway.Message(id, row.getRecipient(), row.getType(), row.getMessage()));
     }
 
-    private void deliver(@Nullable Delivery delivery) {
-        if (delivery == null) {
-            return;
-        }
-        boolean delivered;
-        try {
-            gateway.send(delivery.message());
-            delivered = true;
-        } catch (RuntimeException e) {
-            // Mail exceptions can contain recipients, credentials or message bodies. Never log their text/cause.
-            logger.warn(
-                    "Dispatch failed for outbox id={} ({})",
-                    delivery.claim().id(),
-                    e.getClass().getSimpleName());
-            delivered = false;
-        }
-        boolean success = delivered;
-        // A DB failure propagates/rolls back; PROCESSING survives until stale-claim recovery counts the attempt.
-        outcomeTransaction.executeWithoutResult(status -> recordOutcome(delivery, success));
+    /** A message nobody will send any more: the one delivery failure an operator has to act on. */
+    void abandoned(Long outboxId, int attempts) {
+        logger.error("Outbox id={} abandoned after {} attempts", outboxId, attempts);
+        abandoned.increment();
     }
 
     private void recordOutcome(Delivery delivery, boolean delivered) {
@@ -222,6 +199,9 @@ class NotificationSender {
                     Instant.now(clock).plus(OutboxBackoff.delayAfter(retries)).truncatedTo(ChronoUnit.MILLIS);
             updated = outboxRepository.markFailedIfClaimed(
                     claim.id(), claim.claimedBy(), claim.claimedAt(), retries, next);
+            if (updated > 0 && retries >= OutboxBackoff.MAX_ATTEMPTS) {
+                abandoned(claim.id(), retries);
+            }
         }
         if (updated == 0) {
             logger.warn(

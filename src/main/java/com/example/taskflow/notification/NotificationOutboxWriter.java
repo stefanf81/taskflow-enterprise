@@ -21,7 +21,7 @@ import org.springframework.stereotype.Component;
  * <p>Kept in the notification slice (it only consumes the appointment slice's
  * {@link AppointmentStatusChangedEvent}, so the dependency stays one-way and the
  * ArchUnit slice-cycle rule is satisfied). The {@link NotificationRelayScheduler}
- * later performs the (simulated) send and records the truthful outcome.
+ * later performs the send and records the truthful outcome.
  */
 @Component
 public class NotificationOutboxWriter {
@@ -62,12 +62,14 @@ public class NotificationOutboxWriter {
     public void handleAppointmentStatusChanged(AppointmentStatusChangedEvent event) {
         AppointmentDetails appointment = event.getAppointment();
         try {
+            outboxRepository.deleteUnsentFor(appointment.id(), OutboxBackoff.MAX_ATTEMPTS);
             NotificationOutbox outbox = new NotificationOutbox(
                     safe(appointment.customerEmail()),
                     "EMAIL",
                     buildStatusChangeMessage(appointment),
                     now(),
                     "PENDING");
+            outbox.setAppointmentId(appointment.id());
             outboxRepository.save(outbox);
         } catch (RuntimeException e) {
             String safeMsg = LogSanitizer.safeMessage(e);
@@ -88,6 +90,7 @@ public class NotificationOutboxWriter {
     public void handleAppointmentCancelled(AppointmentCancelledEvent event) {
         AppointmentDetails appointment = event.appointment();
         try {
+            outboxRepository.deleteUnsentFor(appointment.id(), OutboxBackoff.MAX_ATTEMPTS);
             if (event.cancelledBy() == AppointmentCancelledEvent.CancelledBy.GUEST
                     && guestMailLimitReached(appointment)) {
                 return;
@@ -98,6 +101,7 @@ public class NotificationOutboxWriter {
                     buildCancellationMessage(appointment, event.cancelledBy()),
                     now(),
                     "PENDING");
+            outbox.setAppointmentId(appointment.id());
             outboxRepository.save(outbox);
         } catch (RuntimeException e) {
             logger.error("Failed to enqueue cancellation notification: {}", LogSanitizer.safeMessage(e));
@@ -110,6 +114,7 @@ public class NotificationOutboxWriter {
         AppointmentDetails updated = event.appointment();
         boolean byGuest = event.rescheduledBy() == AppointmentRescheduledEvent.RescheduledBy.GUEST;
         try {
+            outboxRepository.deleteUnsentFor(updated.id(), OutboxBackoff.MAX_ATTEMPTS);
             if (byGuest && guestMailLimitReached(updated)) {
                 return;
             }
@@ -123,8 +128,10 @@ public class NotificationOutboxWriter {
             String message = String.format(
                     "Subject: Appointment RESCHEDULED - %s%s appointment with %s has been moved to %s at %s and is pending confirmation.",
                     greeting(updated, byGuest), service, barber, date, time);
-            outboxRepository.save(
-                    new NotificationOutbox(safe(updated.customerEmail()), "EMAIL", message, now(), "PENDING"));
+            NotificationOutbox outbox =
+                    new NotificationOutbox(safe(updated.customerEmail()), "EMAIL", message, now(), "PENDING");
+            outbox.setAppointmentId(updated.id());
+            outboxRepository.save(outbox);
         } catch (RuntimeException e) {
             logger.error("Failed to enqueue reschedule notification: {}", LogSanitizer.safeMessage(e));
             throw e;
@@ -208,7 +215,7 @@ public class NotificationOutboxWriter {
                 date,
                 time);
         if (cancelledBy == AppointmentCancelledEvent.CancelledBy.BARBER_UNAVAILABLE) {
-            content += String.format(" %s is unavailable on that day. Please book another time.", barber);
+            content += String.format(" %s is unavailable at that time. Please book another time.", barber);
         } else if (cancelledBy == AppointmentCancelledEvent.CancelledBy.ADMIN) {
             content +=
                     " The cancellation was made by the shop. Please book another time if you still need an appointment.";

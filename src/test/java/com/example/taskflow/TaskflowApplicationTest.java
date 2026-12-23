@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.stats.cache.ttl=0"})
+@SpringBootTest(properties = {"app.rate-limit.enabled=false"})
 class TaskflowApplicationTest {
 
     @Autowired
@@ -27,9 +27,11 @@ class TaskflowApplicationTest {
 
     @Test
     void testMain() {
-        assertDoesNotThrow(
-                () -> TaskflowApplication.main(new String[] {"--server.port=0"}),
-                "Main application method should execute without throwing exceptions");
+        try (var started = org.springframework.boot.SpringApplication.from(TaskflowApplication::main)
+                .run("--server.port=0")
+                .getApplicationContext()) {
+            assertTrue(started.isRunning());
+        }
     }
 
     @Test

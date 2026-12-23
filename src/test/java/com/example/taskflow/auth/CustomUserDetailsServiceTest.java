@@ -51,7 +51,7 @@ class CustomUserDetailsServiceTest {
     @Test
     void loadUserByUsername_shouldBeCaseInsensitive() {
         AppUser appUser = new AppUser("Mixed@Example.com", "pwd", "Mixed", null, "ROLE_ADMIN");
-        when(userRepository.findByEmailIgnoreCase("MIXED@EXAMPLE.COM")).thenReturn(Optional.of(appUser));
+        when(userRepository.findByEmailIgnoreCase("mixed@example.com")).thenReturn(Optional.of(appUser));
 
         UserDetails userDetails = userDetailsService.loadUserByUsername("MIXED@EXAMPLE.COM");
 

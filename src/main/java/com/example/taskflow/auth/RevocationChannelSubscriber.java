@@ -12,7 +12,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
  *
  * <p>Starting the listener container as an ordinary lifecycle bean would make startup wait for —
  * and possibly fail on — Redis. Revocations themselves do not depend on the subscription (they are
- * checked in Redis on every request); it only lets other replicas close admin event streams at once.
+ * checked in Redis, with "not revoked" answers cached until the shared generation changes); it only lets other replicas close admin event streams at once.
  * Once subscribed, Lettuce re-subscribes by itself after a reconnect.
  */
 final class RevocationChannelSubscriber implements DisposableBean {

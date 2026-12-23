@@ -55,7 +55,7 @@ class RateLimiterConfig {
      * never become a permanent block either.
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private static final DefaultRedisScript<List<Long>> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
+    static final DefaultRedisScript<List<Long>> RATE_LIMIT_SCRIPT = new DefaultRedisScript<>(
             // KEYS[1]=rate_limit:ip:kind  ARGV[1]=ttlMillis (60000)
             "local c = redis.call('incr', KEYS[1]); "
                     + "local t = redis.call('pttl', KEYS[1]); "

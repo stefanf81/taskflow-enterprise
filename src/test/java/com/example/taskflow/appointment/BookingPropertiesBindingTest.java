@@ -11,10 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         properties = {
             "app.rate-limit.enabled=false",
             "app.booking.max-advance-days=30",
-            "app.booking.max-active-per-email=2",
-            "app.booking.default-shift-start=10:00",
-            "app.booking.default-shift-end=15:30",
-            "app.booking.default-working-days=2,4"
+            "app.booking.max-active-per-email=2"
         })
 class BookingPropertiesBindingTest {
 

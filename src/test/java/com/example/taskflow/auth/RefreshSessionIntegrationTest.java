@@ -243,6 +243,30 @@ class RefreshSessionIntegrationTest {
         assertEquals(Optional.empty(), real.rotate(login.refreshToken()));
     }
 
+    /** The check reads the live row, the logout overtakes it, and only then is the state cached. */
+    @Test
+    void aSessionCheckOvertakenByItsRevocationIsNotCached() {
+        java.util.concurrent.atomic.AtomicReference<Runnable> afterRead =
+                new java.util.concurrent.atomic.AtomicReference<>(() -> {});
+        var delegate = org.mockito.AdditionalAnswers.delegatesTo(jdbc);
+        JdbcTemplate database = mock(JdbcTemplate.class, invocation -> {
+            Object result = delegate.answer(invocation);
+            if (invocation.getArguments().length > 0
+                    && String.valueOf((Object) invocation.getArgument(0)).startsWith("SELECT revoked")) {
+                afterRead.getAndSet(() -> {}).run();
+            }
+            return result;
+        });
+        RefreshSessionService service = new RefreshSessionService(
+                database, new RefreshProperties(3600, 3600, 30), new MutableClock(), event -> {});
+        RefreshSessionService.Issued login = service.create(CUSTOMER);
+        afterRead.set(() -> service.revokeSession(login.id()));
+
+        service.validate(tokenOf(login));
+
+        assertTrue(service.validate(tokenOf(login)).hasErrors());
+    }
+
     @Test
     void reuseAndLogoutAnnounceTheRevokedSession() {
         MutableClock clock = new MutableClock();

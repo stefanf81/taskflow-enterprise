@@ -47,6 +47,11 @@ import org.springframework.cache.CacheManager;
  *       expires; a winner slower than {@code maxWait} costs one extra load per waiting replica);</li>
  *   <li>any Redis error on the lock falls back to the local-only behaviour: load directly.</li>
  * </ul>
+ * <p><b>Evictions.</b> A load that was reading while its key was evicted may hold the old value, and
+ * would store it after the eviction. The eviction therefore marks the flight, which then evicts what
+ * it stored, and takes it off the map, so later callers load again instead of joining it. Only this
+ * replica's loads are covered; one on another replica can still store an old value until its TTL.
+ *
  * Hits never touch a flight or the lease; only misses of {@code get(key, loader)}
  * ({@code @Cacheable(sync = true)}) do.
  */
@@ -125,6 +130,7 @@ class SingleFlightCacheManager implements CacheManager {
         private static final class Flight {
             final CompletableFuture<Object> outcome = new CompletableFuture<>();
             final Thread loader = Thread.currentThread();
+            volatile boolean evicted;
         }
 
         private final Cache delegate;
@@ -191,9 +197,22 @@ class SingleFlightCacheManager implements CacheManager {
                 flight.outcome.completeExceptionally(e);
                 throw e;
             }
+            // After the store: an eviction from here on removes the stored value itself.
+            if (flight.evicted) {
+                delegate.evict(key);
+            }
             flights.remove(key, flight);
             flight.outcome.complete(value);
             return value;
+        }
+
+        /** Before the delegate's eviction: a load of this key under way must not keep what it stores. */
+        private void overtake(Object key) {
+            Flight running = flights.get(key);
+            if (running != null) {
+                running.evicted = true;
+                flights.remove(key, running);
+            }
         }
 
         @SuppressWarnings("unchecked")
@@ -302,21 +321,25 @@ class SingleFlightCacheManager implements CacheManager {
 
         @Override
         public void evict(Object key) {
+            overtake(key);
             delegate.evict(key);
         }
 
         @Override
         public boolean evictIfPresent(Object key) {
+            overtake(key);
             return delegate.evictIfPresent(key);
         }
 
         @Override
         public void clear() {
+            flights.keySet().forEach(this::overtake);
             delegate.clear();
         }
 
         @Override
         public boolean invalidate() {
+            flights.keySet().forEach(this::overtake);
             return delegate.invalidate();
         }
     }

@@ -115,12 +115,10 @@ class AppointmentTest {
     @Test
     void endTimeIsFilledOnPersistWhenNeverDerived() {
         Appointment appointment = new Appointment();
-        appointment.setBookingEndTime(null);
         appointment.onCreate();
         assertEquals(null, appointment.getBookingEndTime(), "nothing to derive from without a start time");
 
-        appointment.setBookingTime("09:00");
-        appointment.setBookingEndTime(null);
+        appointment.setBookingSlot(null, "09:00", null);
         appointment.onCreate();
         assertEquals(LocalTime.of(10, 0), appointment.getBookingEndTime());
     }

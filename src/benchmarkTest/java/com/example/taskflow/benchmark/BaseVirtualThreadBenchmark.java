@@ -335,6 +335,7 @@ abstract class BaseVirtualThreadBenchmark {
         System.out.println();
 
         // --- Assert ---
+        assertTrue(failures.sum() == 0, failures.sum() + " requests failed; their latencies mean nothing");
         assertTrue(
                 avg < MAX_AVG_LATENCY_MS,
                 String.format("Average latency %.2f ms exceeds %.2f ms SLA", avg, MAX_AVG_LATENCY_MS));
@@ -349,6 +350,8 @@ abstract class BaseVirtualThreadBenchmark {
     // =========================================================================
     //  LOAD GENERATOR
     // =========================================================================
+
+    private final java.util.concurrent.atomic.LongAdder failures = new java.util.concurrent.atomic.LongAdder();
 
     /**
      * Sends {@code count} requests concurrently using the weighted workload mix.
@@ -370,6 +373,7 @@ abstract class BaseVirtualThreadBenchmark {
                     try {
                         executeRandomRequest(seed);
                     } catch (Exception e) {
+                        failures.increment();
                         System.err.println("  Request failed: " + e.getMessage());
                     }
                     long t1 = System.nanoTime();
@@ -430,6 +434,7 @@ abstract class BaseVirtualThreadBenchmark {
                 baseUrl + "/api/v1/appointments?page=0&size=10&status=PENDING", HttpMethod.GET, entity, String.class);
 
         if (!response.getStatusCode().is2xxSuccessful()) {
+            failures.increment();
             System.err.println("  GET appointments failed: " + response.getStatusCode());
         }
     }
@@ -439,6 +444,7 @@ abstract class BaseVirtualThreadBenchmark {
         ResponseEntity<String> response = http.getForEntity(baseUrl + "/api/v1/barbers", String.class);
 
         if (!response.getStatusCode().is2xxSuccessful()) {
+            failures.increment();
             System.err.println("  GET barbers failed: " + response.getStatusCode());
         }
     }
@@ -448,6 +454,7 @@ abstract class BaseVirtualThreadBenchmark {
         ResponseEntity<String> response = http.getForEntity(baseUrl + "/api/v1/catalog", String.class);
 
         if (!response.getStatusCode().is2xxSuccessful()) {
+            failures.increment();
             System.err.println("  GET catalog failed: " + response.getStatusCode());
         }
     }
@@ -475,18 +482,9 @@ abstract class BaseVirtualThreadBenchmark {
         HttpEntity<AppointmentCreateRequest> entity = new HttpEntity<>(body, headers);
 
         try {
-            ResponseEntity<String> response =
-                    http.exchange(baseUrl + "/api/v1/appointments", HttpMethod.POST, entity, String.class);
-
-            if (!response.getStatusCode().is2xxSuccessful()) {
-                // Expect some 400s for duplicate time slots — that's okay,
-                // the DB write still happens on the server side.
-                if (!response.getStatusCode().equals(HttpStatus.BAD_REQUEST)) {
-                    System.err.println("  POST appointment failed: " + response.getStatusCode());
-                }
-            }
-        } catch (Exception ignored) {
-            // Slot conflicts are expected; swallow harmless errors
+            http.exchange(baseUrl + "/api/v1/appointments", HttpMethod.POST, entity, String.class);
+        } catch (org.springframework.web.client.HttpClientErrorException.BadRequest expected) {
+            // The random slot is already taken. Anything else reaches runLoad and counts as a failure.
         }
     }
 

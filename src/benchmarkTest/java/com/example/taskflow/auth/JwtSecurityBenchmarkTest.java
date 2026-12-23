@@ -24,11 +24,11 @@ import org.springframework.util.StopWatch;
  * Why this is used:
  * In a stateless REST API, JWT signature parsing and verification occur on every single incoming HTTP call.
  * This makes cryptographic token parsing the primary CPU bottleneck of your backend security gateway.
- * Isolating this micro-benchmark from Database and network I/O allows us to measure the raw cryptographic
- * throughput (Operations per Second) of our native Spring Security OAuth2 resource server encoder/decoder layer under load.
+ * Signing is measured alone. Decoding goes through the application's decoder, so its figure is the signature
+ * check plus the claim, revocation and account checks (the account's state is cached after the first token).
  */
 @Tag("benchmark")
-@SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.stats.cache.ttl=0"})
+@SpringBootTest(properties = {"app.rate-limit.enabled=false"})
 public class JwtSecurityBenchmarkTest {
 
     @Autowired

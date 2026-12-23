@@ -33,7 +33,7 @@ class AppointmentBarberBookingsTest {
                 new Appointment("Cust " + id, "c" + id + "@test.com", "1", "Alex", date, time, "Haircut");
         appointment.setId(id);
         appointment.setStatus(AppointmentStatus.APPROVED);
-        appointment.setBookingEndTime(LocalTime.parse(time).plusMinutes(30));
+        appointment.setBookingSlot(date, time, LocalTime.parse(time).plusMinutes(30));
         return appointment;
     }
 

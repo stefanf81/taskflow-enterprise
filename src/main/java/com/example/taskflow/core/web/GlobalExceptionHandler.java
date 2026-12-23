@@ -1,11 +1,13 @@
 package com.example.taskflow.core.web;
 
 import com.example.taskflow.core.DomainException;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.LogSanitizer;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -72,9 +74,8 @@ class GlobalExceptionHandler {
         return new ResponseEntity<>(errorResponse, HttpStatus.CONFLICT);
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ErrorResponse> handleIllegalArgumentException(
-            IllegalArgumentException ex, HttpServletRequest request) {
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(InvalidRequestException ex, HttpServletRequest request) {
 
         ErrorResponse errorResponse = new ErrorResponse(
                 now(),
@@ -83,6 +84,36 @@ class GlobalExceptionHandler {
                 ex.getMessage(),
                 request.getRequestURI());
         return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * Thrown by a library or a bug, not by a rule of ours: its text is for the log, not the client.
+     * Still a 400, since the usual cause is a value the client sent.
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArgumentException(
+            IllegalArgumentException ex, HttpServletRequest request) {
+        if (ex instanceof InvalidRequestException invalid) {
+            return handleInvalidRequest(invalid, request);
+        }
+        logger.warn("Unexpected illegal argument on {}: ", LogSanitizer.stripNewlines(request.getRequestURI()), ex);
+        ErrorResponse errorResponse = new ErrorResponse(
+                now(),
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.getReasonPhrase(),
+                "The request could not be processed.",
+                request.getRequestURI());
+        return new ResponseEntity<>(errorResponse, HttpStatus.BAD_REQUEST);
+    }
+
+    /** The client went away while its response was written: nobody to answer, and no server error. */
+    @ExceptionHandler({
+        org.springframework.web.context.request.async.AsyncRequestNotUsableException.class,
+        org.apache.catalina.connector.ClientAbortException.class
+    })
+    public @Nullable ResponseEntity<ErrorResponse> handleClientDisconnect(Exception ex, HttpServletRequest request) {
+        logger.debug("Client disconnected from {}", LogSanitizer.stripNewlines(request.getRequestURI()));
+        return null;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -435,8 +466,13 @@ class GlobalExceptionHandler {
         int status = ex.getStatusCode().value();
         String message =
                 ex.getReason() == null ? "Request could not be processed." : LogSanitizer.stripNewlines(ex.getReason());
-        ErrorResponse errorResponse =
-                new ErrorResponse(now(), status, ex.getStatusCode().toString(), message, request.getRequestURI());
+        HttpStatus known = HttpStatus.resolve(status);
+        ErrorResponse errorResponse = new ErrorResponse(
+                now(),
+                status,
+                known == null ? String.valueOf(status) : known.getReasonPhrase(),
+                message,
+                request.getRequestURI());
         return ResponseEntity.status(ex.getStatusCode())
                 .headers(ex.getHeaders())
                 .body(errorResponse);

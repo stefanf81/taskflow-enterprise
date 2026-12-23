@@ -2,6 +2,7 @@ package com.example.taskflow.auth.internal;
 
 import com.example.taskflow.auth.AppUser;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -21,6 +22,9 @@ public interface UserRepository extends JpaRepository<AppUser, Long> {
      */
     @Query("SELECT u FROM AppUser u WHERE lower(u.email) = lower(:email)")
     Optional<AppUser> findByEmailIgnoreCase(@Param("email") String email);
+
+    @Query("SELECT u.id FROM AppUser u WHERE u.role = 'ROLE_ADMIN' AND lower(u.email) <> lower(:email) ORDER BY u.id")
+    List<Long> findOtherAdminIds(@Param("email") String email);
 
     /** The account, row-locked: serialises verification-code guesses and resends (ADR-025). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

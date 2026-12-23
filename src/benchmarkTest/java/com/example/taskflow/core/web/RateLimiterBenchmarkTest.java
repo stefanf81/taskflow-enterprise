@@ -1,4 +1,4 @@
-package com.example.taskflow.benchmark;
+package com.example.taskflow.core.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -8,43 +8,39 @@ import com.example.taskflow.core.RedisTestSupport;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.utility.DockerImageName;
 
 /**
  * Benchmark & correctness proof for P0-3: Lua-atomic rate limiter.
  *
  * <p>Old code did {@code INCR} + {@code EXPIRE} in two round-trips.
  * Crash between them leaks a key without TTL → permanent block.
- * Fix uses single {@code EVAL} Lua:
- * {@code local c=redis.call('incr',KEYS[1]); if c==1 then redis.call('pexpire',KEYS[1],ARGV[1]) end; return c}
+ * The fix is one {@code EVAL}; the script measured here is {@link RateLimiterConfig}'s own.
  *
- * <p>Requires a running Redis at localhost:6379 (the docker-compose {@code redis} service, or
- * {@code docker run -p 6379:6379} with its image, {@link RedisTestSupport#IMAGE}).
+ * <p>Uses the server in {@code TASKFLOW_TEST_REDIS_URL}, or starts a container with
+ * {@link RedisTestSupport#IMAGE}. Its keys all start with {@code bench:<random>:} and are deleted
+ * afterwards; nothing else on the server is touched.
  *
  * <p>Run:
  * <pre>{@code ./gradlew benchmarkTest --tests "*RateLimiterBenchmarkTest*"}</pre>
  */
 @Tag("benchmark")
-@SpringBootTest(
-        properties = {
-            "app.rate-limit.enabled=false",
-            "spring.cache.type=simple",
-            "spring.data.redis.host=localhost",
-            "spring.data.redis.port=6379",
-            "spring.data.redis.timeout=2000",
-            "spring.jpa.properties.hibernate.cache.use_second_level_cache=false"
-        })
 class RateLimiterBenchmarkTest {
 
     private static final int WARMUP = 2_000;
@@ -53,34 +49,37 @@ class RateLimiterBenchmarkTest {
     private static final int BURST_PER_THREAD = 20;
     private static final long TTL_MILLIS = 60000;
 
-    private static final DefaultRedisScript<Long> RATE_LIMIT_SCRIPT;
+    private static GenericContainer<?> container;
+    private static LettuceConnectionFactory connections;
+    private static StringRedisTemplate redisTemplate;
 
-    static {
-        String lua = "local c = redis.call('incr', KEYS[1]); "
-                + "if c == 1 then redis.call('pexpire', KEYS[1], ARGV[1]) end; "
-                + "return c";
-        RATE_LIMIT_SCRIPT = new DefaultRedisScript<>();
-        RATE_LIMIT_SCRIPT.setScriptText(lua);
-        RATE_LIMIT_SCRIPT.setResultType(Long.class);
+    private final String prefix = "bench:" + UUID.randomUUID() + ":";
+
+    @BeforeAll
+    static void connect() {
+        String url = System.getenv(RedisTestSupport.ENV);
+        if (url == null || url.isBlank()) {
+            container = new GenericContainer<>(DockerImageName.parse(RedisTestSupport.IMAGE)).withExposedPorts(6379);
+            container.start();
+            url = "redis://" + container.getHost() + ":" + container.getMappedPort(6379);
+        }
+        connections = RedisTestSupport.connect(url);
+        redisTemplate = new StringRedisTemplate(connections);
     }
 
-    @Autowired
-    private StringRedisTemplate redisTemplate;
+    @AfterAll
+    static void disconnect() {
+        connections.destroy();
+        if (container != null) {
+            container.stop();
+        }
+    }
 
-    @BeforeEach
-    void flush() {
-        try {
-            redisTemplate
-                    .getConnectionFactory()
-                    .getConnection()
-                    .serverCommands()
-                    .flushAll();
-        } catch (Exception e) {
-            // If Redis not available, fail fast with clear message
-            throw new IllegalStateException(
-                    "Redis not available at localhost:6379 — start with `docker run -p 6379:6379 "
-                            + RedisTestSupport.IMAGE + "`",
-                    e);
+    @AfterEach
+    void deleteOwnKeys() {
+        try (Cursor<String> keys = redisTemplate.scan(
+                ScanOptions.scanOptions().match(prefix + "*").count(1000).build())) {
+            keys.forEachRemaining(redisTemplate::delete);
         }
     }
 
@@ -96,7 +95,10 @@ class RateLimiterBenchmarkTest {
     }
 
     private Long incrLua(String key) {
-        return redisTemplate.execute(RATE_LIMIT_SCRIPT, Collections.singletonList(key), String.valueOf(TTL_MILLIS));
+        return redisTemplate
+                .execute(
+                        RateLimiterConfig.RATE_LIMIT_SCRIPT, Collections.singletonList(key), String.valueOf(TTL_MILLIS))
+                .getFirst();
     }
 
     private void warmup(int n, Runnable r) {
@@ -135,18 +137,18 @@ class RateLimiterBenchmarkTest {
     void benchmark_twoStep_vs_lua_throughput() {
         System.out.println("\n" + "=".repeat(80));
         System.out.println("  ▸ RATE LIMITER THROUGHPUT: INCR+EXPIRE (2 RTT) vs LUA EVAL (1 RTT)");
-        System.out.println("  Redis: localhost:6379 (docker: " + RedisTestSupport.IMAGE + ")");
+        System.out.println("  Redis: " + RedisTestSupport.IMAGE);
         System.out.println("  Iterations: " + MEASUREMENT + "  warmup: " + WARMUP);
         System.out.println("=".repeat(80));
 
         // Two-step baseline: distinct keys to avoid key-reuse effects (each INCR starts at 1 → EXPIRE)
         warmup(WARMUP, () -> {
-            String k = "bench:twostep:" + System.nanoTime();
+            String k = prefix + "twostep:" + System.nanoTime();
             incrTwoStep(k);
             redisTemplate.delete(k);
         });
         BenchmarkResult twoStep = measure(MEASUREMENT, () -> {
-            String k = "bench:twostep:" + System.nanoTime();
+            String k = prefix + "twostep:" + System.nanoTime();
             incrTwoStep(k);
             redisTemplate.delete(k);
         });
@@ -154,12 +156,12 @@ class RateLimiterBenchmarkTest {
 
         // Lua
         warmup(WARMUP, () -> {
-            String k = "bench:lua:" + System.nanoTime();
+            String k = prefix + "lua:" + System.nanoTime();
             incrLua(k);
             redisTemplate.delete(k);
         });
         BenchmarkResult lua = measure(MEASUREMENT, () -> {
-            String k = "bench:lua:" + System.nanoTime();
+            String k = prefix + "lua:" + System.nanoTime();
             incrLua(k);
             redisTemplate.delete(k);
         });
@@ -189,7 +191,7 @@ class RateLimiterBenchmarkTest {
         System.out.println("  ▸ BURST ATOMICITY: 50 threads × 20 INCR = 1000 expected, single key, Lua EVAL");
         System.out.println("=".repeat(80));
 
-        String key = "burst:atomic:" + System.nanoTime();
+        String key = prefix + "burst:atomic:" + System.nanoTime();
         int totalOps = CONCURRENCY * BURST_PER_THREAD;
 
         ExecutorService pool = Executors.newFixedThreadPool(CONCURRENCY);
@@ -222,7 +224,7 @@ class RateLimiterBenchmarkTest {
         Long ttl = redisTemplate.getExpire(key, TimeUnit.MILLISECONDS);
         assertNotNull(ttl);
         System.out.printf("  TTL after burst: %d ms (expected ~60000, >0)%n", ttl);
-        assertTrue(ttl > 0 && ttl <= TTL_MILLIS, "TTL must be set (Lua pexpire on first INCR)");
+        assertTrue(ttl > 0 && ttl <= TTL_MILLIS, "TTL must be set (Lua pexpire)");
 
         // Verify TTL is not reset on each increment (fixed window, not sliding)
         Thread.sleep(120);
@@ -247,7 +249,7 @@ class RateLimiterBenchmarkTest {
         System.out.println("  ▸ TTL CORRECTNESS: first INCR sets TTL, no leak without TTL");
         System.out.println("=".repeat(80));
 
-        String key = "ttl:check:" + System.nanoTime();
+        String key = prefix + "ttl:check:" + System.nanoTime();
         Long c1 = incrLua(key);
         assertEquals(1L, c1);
         Long ttl1 = redisTemplate.getExpire(key, TimeUnit.MILLISECONDS);
@@ -277,14 +279,14 @@ class RateLimiterBenchmarkTest {
         System.out.println("  ▸ DOCUMENTED LEAK: two-step INCR then crash before EXPIRE → no TTL (-1)");
         System.out.println("=".repeat(80));
 
-        String key = "leak:sim:" + System.nanoTime();
+        String key = prefix + "leak:sim:" + System.nanoTime();
         Long c = redisTemplate.opsForValue().increment(key);
         System.out.printf("  Simulated crash: INCR returned %d, skipped EXPIRE%n", c);
         Long ttl = redisTemplate.getExpire(key, TimeUnit.SECONDS);
         System.out.printf("  TTL after leaked INCR: %d (Redis returns -1 = no expire)%n", ttl);
         assertEquals(-1L, ttl, "Leaked key has no TTL — permanent block until manual DEL or restart");
 
-        String key2 = "leak:lua:" + System.nanoTime();
+        String key2 = prefix + "leak:lua:" + System.nanoTime();
         Long c2 = incrLua(key2);
         Long ttl2 = redisTemplate.getExpire(key2, TimeUnit.SECONDS);
         System.out.printf("  Lua EVAL: count=%d TTL=%d seconds (atomic, no leak)%n", c2, ttl2);

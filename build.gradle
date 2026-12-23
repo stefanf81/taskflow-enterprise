@@ -370,6 +370,7 @@ def bomProbeDeps = configurations.dependencyScope("bootBomProbe")
 def bomProbe = configurations.resolvable("bootBomProbeClasspath") { extendsFrom(bomProbeDeps.get()) }
 def bomOverrides = [
 	(libs.logback.classic.get().module.toString()): libs.versions.logback.get(),
+	(libs.commons.lang3.get().module.toString()): libs.commons.lang3.get().version,
 ]
 dependencies {
 	add("bootBomProbe", platform(libs.spring.boot.dependencies))
@@ -451,9 +452,8 @@ testing {
 			}
 		}
 
-		// PostgreSQL parity suite. The default test task intentionally stays Docker-
-		// independent, while this explicit task runs the Testcontainers tests against the
-		// production database engine and migration dialect.
+		// PostgreSQL and Redis parity suite: starts its own containers (or uses
+		// TASKFLOW_TEST_POSTGRES_URL / TASKFLOW_TEST_REDIS_URL). `test` needs PostgreSQL too, but no Redis.
 		testcontainersTest(JvmTestSuite) {
 			targets.configureEach {
 				testTask.configure {
@@ -580,7 +580,4 @@ tasks.withType(JavaCompile).configureEach {
 	options.encoding = "UTF-8"
 	options.incremental = true
 	options.compilerArgs << "-Xlint:deprecation" << "-Xlint:unchecked"
-}
-tasks.matching { it.name in ["spotbugsMain", "spotbugsTest"] }.configureEach {
-	enabled = true
 }

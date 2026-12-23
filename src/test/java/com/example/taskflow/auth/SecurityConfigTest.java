@@ -46,33 +46,46 @@ class SecurityConfigTest {
 
         SecurityConfig config = createConfig("admin", "pass", privBase64, pubBase64);
 
-        assertNotNull(config.jwtDecoder(
-                new TokenRevocationList(), mock(AccountTokenCheck.class), mock(RefreshSessionService.class)));
-        assertNotNull(config.jwkSource());
-        assertNotNull(config.jwtEncoder(config.jwkSource()));
+        String token = signAndDecode(config);
+        // Signed with the configured key, not with a generated one.
+        org.springframework.security.oauth2.jwt.NimbusJwtDecoder.withPublicKey(
+                        (java.security.interfaces.RSAPublicKey) kp.getPublic())
+                .build()
+                .decode(token);
     }
 
-    @Test
-    void testLoadRsaKeyInvalid() throws Exception {
-        SecurityConfig config = createConfig("admin", "pass", "invalid-base64", "invalid-base64");
-        assertNotNull(config.jwtDecoder(
-                new TokenRevocationList(),
-                mock(AccountTokenCheck.class),
-                mock(RefreshSessionService.class))); // Should fallback to ephemeral keys
+    /** Outside production, missing or unusable keys are replaced by a generated pair that works. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"invalid-base64, invalid-base64", "'', '   '", "valid-fake-base, ''"})
+    void unusableKeysFallBackToAGeneratedPair(String privateKey, String publicKey) {
+        signAndDecode(createConfig("admin", "pass", privateKey, publicKey));
     }
 
-    @Test
-    void testLoadRsaKeyBlank() throws Exception {
-        SecurityConfig config = createConfig("admin", "pass", "", "   ");
-        assertNotNull(config.jwtDecoder(
-                new TokenRevocationList(), mock(AccountTokenCheck.class), mock(RefreshSessionService.class)));
-    }
-
-    @Test
-    void testLoadRsaKeyPartiallyBlank() throws Exception {
-        SecurityConfig config = createConfig("admin", "pass", "valid-fake-base", "");
-        assertNotNull(config.jwtDecoder(
-                new TokenRevocationList(), mock(AccountTokenCheck.class), mock(RefreshSessionService.class)));
+    private static String signAndDecode(SecurityConfig config) {
+        AccountTokenCheck accounts = mock(AccountTokenCheck.class);
+        RefreshSessionService sessions = mock(RefreshSessionService.class);
+        when(accounts.validate(any()))
+                .thenReturn(org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success());
+        when(sessions.validate(any()))
+                .thenReturn(org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success());
+        java.time.Instant now = java.time.Instant.now();
+        String token = config.jwtEncoder(config.jwkSource())
+                .encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(
+                        org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                                .id("jti-1")
+                                .issuer("taskflow")
+                                .audience(java.util.List.of("taskflow-api"))
+                                .subject("jane@example.com")
+                                .issuedAt(now)
+                                .expiresAt(now.plusSeconds(60))
+                                .build()))
+                .getTokenValue();
+        assertEquals(
+                "jane@example.com",
+                config.jwtDecoder(new TokenRevocationList(), accounts, sessions)
+                        .decode(token)
+                        .getSubject());
+        return token;
     }
 
     @Test
@@ -224,7 +237,9 @@ class SecurityConfigTest {
                         "admin",
                         "n/a",
                         java.util.List.of(
-                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))));
+                                new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))),
+                null,
+                0);
 
         AccountTokenCheck anyAccount = mock(AccountTokenCheck.class);
         RefreshSessionService anySession = mock(RefreshSessionService.class);
@@ -397,6 +412,30 @@ class SecurityConfigTest {
 
         verify(users, never()).save(any());
         assertTrue(encoder.matches("customer-chosen", customer.getPasswordHash()));
+    }
+
+    /** Renaming the configured admin leaves the old account able to sign in: say so at every start. */
+    @Test
+    void initAdminUser_warnsAboutOtherAdminsAndACustomerWithTheConfiguredName() throws Exception {
+        SecurityConfig config = createConfig("owner", "whatever", null, null);
+        AppUser customer = new AppUser("owner", "hash", "Not Admin", "", "ROLE_CUSTOMER");
+        UserRepository users = mock(UserRepository.class);
+        when(users.findByEmailIgnoreCase("owner")).thenReturn(Optional.of(customer));
+        when(users.findOtherAdminIds("owner")).thenReturn(java.util.List.of(7L));
+        var log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SecurityConfig.class);
+        var lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        log.addAppender(lines);
+        try {
+            config.initAdminUser(users, new BCryptPasswordEncoder(), accounts).run();
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertEquals(
+                java.util.List.of(ch.qos.logback.classic.Level.ERROR, ch.qos.logback.classic.Level.WARN),
+                lines.list.stream().map(line -> line.getLevel()).toList());
+        assertTrue(lines.list.getLast().getFormattedMessage().contains("[7]"));
     }
 
     @Test

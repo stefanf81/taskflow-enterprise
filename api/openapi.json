@@ -2499,6 +2499,16 @@
               }
             },
             "description": "Invalid barber data"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A barber with that name or e-mail exists"
           }
         },
         "summary": "Add a new barber",

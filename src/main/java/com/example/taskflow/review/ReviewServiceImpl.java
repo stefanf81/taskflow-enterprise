@@ -3,6 +3,7 @@ package com.example.taskflow.review;
 import com.example.taskflow.appointment.AppointmentDetails;
 import com.example.taskflow.appointment.AppointmentService;
 import com.example.taskflow.appointment.AppointmentStatus;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import com.example.taskflow.review.internal.ReviewRepository;
 import java.sql.SQLException;
@@ -93,18 +94,18 @@ class ReviewServiceImpl implements ReviewService {
         // String view of the status (which would silently miss a typo or a
         // future status renaming caught only at runtime).
         if (appointment.status() != AppointmentStatus.APPROVED) {
-            throw new IllegalArgumentException("Only completed appointments can be reviewed.");
+            throw new InvalidRequestException("Only completed appointments can be reviewed.");
         }
 
         // APPROVED only means the shop accepted the booking. A review is only meaningful once the
         // appointment has actually taken place, so reject it until its start has passed in the
         // shop's time zone (otherwise anyone could pre-load ratings for future bookings).
         if (!hasStarted(appointment)) {
-            throw new IllegalArgumentException("This appointment has not taken place yet and cannot be reviewed.");
+            throw new InvalidRequestException("This appointment has not taken place yet and cannot be reviewed.");
         }
 
         if (reviewRepository.existsByAppointmentId(appointment.id())) {
-            throw new IllegalArgumentException(ALREADY_REVIEWED);
+            throw new InvalidRequestException(ALREADY_REVIEWED);
         }
 
         Review review = new Review(appointment.id(), appointment.barberName(), request.rating(), request.comment());
@@ -118,7 +119,7 @@ class ReviewServiceImpl implements ReviewService {
             // transaction is already aborted ("current transaction is aborted") after the
             // failed statement.
             if (isUniqueViolation(ex)) {
-                throw new IllegalArgumentException(ALREADY_REVIEWED, ex);
+                throw new InvalidRequestException(ALREADY_REVIEWED, ex);
             }
             // Any other integrity violation (e.g. FK, not-null) is unexpected — rethrow so the
             // global handler maps it.

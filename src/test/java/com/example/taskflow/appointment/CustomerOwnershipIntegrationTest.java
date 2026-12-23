@@ -4,7 +4,6 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -297,9 +296,10 @@ class CustomerOwnershipIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message", containsString("not found or unauthorized")));
 
-        assertNotNull(
-                appointmentRepository.findByPublicId(publicId),
-                "a failed cross-customer cancel must not delete the booking");
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "PENDING",
+                appointmentRepository.findByPublicId(publicId).getStatus(),
+                "a failed cross-customer cancel must not cancel the booking");
     }
 
     /**

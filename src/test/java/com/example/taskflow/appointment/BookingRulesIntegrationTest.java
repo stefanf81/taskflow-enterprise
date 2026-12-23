@@ -62,7 +62,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * End-to-end regression tests (MockMvc + the real H2 schema, Flyway V1-V28) for the booking
+ * End-to-end regression tests (MockMvc + the real schema on PostgreSQL) for the booking
  * rules: grid/duration/overlap (BKG-1), date window and per-e-mail limit (BKG-2), admin status
  * transitions (BKG-3), busy-slot failure handling (BKG-4), soft cancel and its notifications
  * (BKG-5), roster changes (BKG-6), unknown barber (BKG-9), search/status filter/price snapshot
@@ -310,19 +310,15 @@ class BookingRulesIntegrationTest {
 
     @Test
     void noPreferenceNeverAssignsABarberWhoIsAlreadyBooked() throws Exception {
-        book("named@example.com", TUE, "10:00");
+        // The first one gets the barber who is tried first; the second must get somebody else.
+        String first = book("first@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT)
+                .get("barberName")
+                .asText();
+        String second = book("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT)
+                .get("barberName")
+                .asText();
 
-        ResultActions result = postBooking(
-                request("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT));
-        String assigned = result.andReturn().getResponse().getStatus() == 201
-                ? objectMapper
-                        .readTree(result.andReturn().getResponse().getContentAsString())
-                        .get("barberName")
-                        .asText()
-                : null;
-        if (assigned != null) {
-            assertTrue(!BARBER.equals(assigned), "the busy barber must not be assigned, got " + assigned);
-        }
+        assertTrue(!first.equals(second), "the busy barber must not be assigned, got " + second + " twice");
         postBooking(request("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:30", CUT))
                 .andExpect(status().isBadRequest());
     }
@@ -504,7 +500,7 @@ class BookingRulesIntegrationTest {
     // ── BKG-5 ─────────────────────────────────────────────────────────────────
 
     @Test
-    void cancellingSoftCancelsFreesTheSlotAndTheSlotCanBeRebookedOnH2() throws Exception {
+    void cancellingSoftCancelsFreesTheSlotAndTheSlotCanBeRebooked() throws Exception {
         JsonNode created = book("cancel@example.com", TUE, "10:00");
         long id = created.get("id").asLong();
         assertEquals(List.of("10:00"), busySlots(BARBER, TUE));
@@ -716,8 +712,10 @@ class BookingRulesIntegrationTest {
                 mails.get(0).getMessage());
         assertTrue(
                 mails.get(0).getMessage().contains("unavailable"), mails.get(0).getMessage());
-        // wed was APPROVED earlier (1 mail) and is now cancelled (second mail)
-        assertEquals(2, outboxFor("wed@example.com").size());
+        // wed was APPROVED earlier; that mail was still waiting, so the cancellation replaced it
+        List<NotificationOutbox> wedMails = outboxFor("wed@example.com");
+        assertEquals(1, wedMails.size());
+        assertTrue(wedMails.getFirst().getMessage().contains("has been cancelled"));
         assertEquals(0, outboxFor("thu@example.com").size());
         assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
     }

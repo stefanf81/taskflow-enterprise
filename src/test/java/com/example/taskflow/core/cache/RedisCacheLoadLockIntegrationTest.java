@@ -5,7 +5,7 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 /**
  * Runs {@link AbstractRedisCacheLoadLockTest} against the Redis named by {@code TASKFLOW_TEST_REDIS_URL}.
- * Skipped unless it is set, so the default {@code test} task stays server-free:
+ * Skipped unless it is set, so the default {@code test} task needs no Redis (it runs in {@code testcontainersTest}):
  * <pre>
  *   redis-server --port 6390 --save '' --daemonize yes
  *   TASKFLOW_TEST_REDIS_URL=redis://127.0.0.1:6390 ./gradlew cleanTest test --no-build-cache --tests '*Redis*'

@@ -243,6 +243,8 @@ abstract class AbstractDataMigrationsTest {
                             "SELECT COUNT(*) FROM appointments WHERE public_id IN "
                                     + "('f47ac10b-58cc-4372-a567-0e02b2c3d479', '6a8b0c1d-2e3f-4a5b-7c8d-9e0f1a2b3c4d')"));
             assertEquals(1, count(c, "SELECT COUNT(*) FROM reviews"), "only the real review is left");
+            // V38 copied what the public rating needs from its (approved) appointment.
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM reviews WHERE counted AND barber_name = 'Alex the Barber'"));
             assertEquals(
                     0,
                     count(
@@ -1169,7 +1171,10 @@ abstract class AbstractDataMigrationsTest {
                             + "claimed_at, claimed_by, next_attempt_at) VALUES "
                             + "('skew@x.test', 'EMAIL', 'm', CURRENT_TIMESTAMP, 'PROCESSING', 1, "
                             + "CAST('2099-01-01 12:00:00' AS TIMESTAMP), 'worker-1', "
-                            + "CAST('2099-01-01 15:00:00' AS TIMESTAMP))");
+                            + "CAST('2099-01-01 15:00:00' AS TIMESTAMP)), "
+                            + "('normal@x.test', 'EMAIL', 'm', CURRENT_TIMESTAMP, 'PROCESSING', 1, "
+                            + "CAST('2026-01-01 12:00:00' AS TIMESTAMP), 'worker-1', "
+                            + "CAST('2026-01-01 15:00:00' AS TIMESTAMP))");
         }
 
         flyway(url, DEV_MIGRATION).load().migrate();
@@ -1179,6 +1184,25 @@ abstract class AbstractDataMigrationsTest {
                     0,
                     count(c, "SELECT COUNT(*) FROM notification_outbox WHERE claimed_at > CURRENT_TIMESTAMP"),
                     "future-skewed claimed_at is clamped to now");
+            for (String column : List.of("claimed_at", "next_attempt_at")) {
+                assertEquals(
+                        1,
+                        count(
+                                c,
+                                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = CURRENT_SCHEMA "
+                                        + "AND LOWER(table_name) = 'notification_outbox' AND LOWER(column_name) = ? "
+                                        + "AND LOWER(data_type) = 'timestamp with time zone'",
+                                column),
+                        column + " is an instant");
+            }
+            assertEquals(
+                    1,
+                    count(
+                            c,
+                            "SELECT COUNT(*) FROM notification_outbox WHERE recipient = 'normal@x.test' "
+                                    + "AND CAST(claimed_at AS TIMESTAMP) = TIMESTAMP '2026-01-01 12:00:00' "
+                                    + "AND CAST(next_attempt_at AS TIMESTAMP) = TIMESTAMP '2026-01-01 15:00:00'"),
+                    "an ordinary value keeps its wall-clock time in the session's zone");
             if (isPostgres()) {
                 assertEquals(
                         0,
@@ -1257,6 +1281,107 @@ abstract class AbstractDataMigrationsTest {
             assertThrows(
                     SQLException.class,
                     () -> exec(c, "INSERT INTO retail_products (name, price, sort_order) VALUES ('BALM', 10, 0)"));
+        }
+    }
+
+    // ------------------------------------------------------------------ V50 schema rules
+
+    @Test
+    void v50CleansAndThenRefusesRowsTheApplicationAssumesImpossible() throws Exception {
+        String url = newUrl();
+        flyway(url, DEV_MIGRATION).target("49").load().migrate();
+        String outbox = "INSERT INTO notification_outbox (recipient, type, message, sent_at, status, retry_count) "
+                + "VALUES ('r@x.test', 'EMAIL', 'm', CURRENT_TIMESTAMP, 'RETRYING', 0)";
+        String shift = "UPDATE barber_schedules SET start_time = TIME '18:00' "
+                + "WHERE day_of_week = 1 AND barber_id = (SELECT MIN(id) FROM barbers)";
+        String timeOff = "INSERT INTO barber_time_off (barber_id, start_date, end_date) "
+                + "SELECT MIN(id), DATE '2031-01-05', DATE '2031-01-01' FROM barbers";
+        int schedules;
+        int timeOffs;
+        try (Connection c = open(url)) {
+            schedules = count(c, "SELECT COUNT(*) FROM barber_schedules");
+            timeOffs = count(c, "SELECT COUNT(*) FROM barber_time_off");
+            exec(c, outbox);
+            exec(c, shift);
+            exec(c, timeOff);
+        }
+
+        flyway(url, DEV_MIGRATION).load().migrate();
+
+        try (Connection c = open(url)) {
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM notification_outbox WHERE status = 'PENDING'"));
+            assertEquals(schedules - 1, count(c, "SELECT COUNT(*) FROM barber_schedules"));
+            assertEquals(timeOffs, count(c, "SELECT COUNT(*) FROM barber_time_off"));
+            for (String refused : List.of(
+                    outbox,
+                    timeOff,
+                    "UPDATE barber_schedules SET start_time = end_time",
+                    "UPDATE barber_schedules SET day_of_week = day_of_week + 7")) {
+                assertThrows(SQLException.class, () -> exec(c, refused), refused);
+            }
+            assertEquals(
+                    0,
+                    count(
+                            c,
+                            "SELECT COUNT(*) FROM information_schema.columns WHERE LOWER(table_name) = 'appointments' "
+                                    + "AND LOWER(column_name) = 'reminder_sent' AND is_nullable = 'YES'"));
+        }
+    }
+
+    // ------------------------------------------------------------------ V38 / V47 backfills
+
+    @Test
+    void v38CountsOnlyReviewsOfApprovedAppointmentsAndV47VerifiesOnlyAdmins() throws Exception {
+        String url = newUrl();
+        flyway(url, DEV_MIGRATION).target("37").load().migrate();
+        try (Connection c = open(url)) {
+            for (String[] row : List.of(
+                    new String[] {"Alex the Barber", "APPROVED", "aaaaaaaa-0000-0000-0000-000000000038"},
+                    new String[] {"Sara the Stylist", "CANCELLED", "bbbbbbbb-0000-0000-0000-000000000038"})) {
+                exec(
+                        c,
+                        "INSERT INTO appointments (customer_name, customer_email, customer_phone, barber_name, "
+                                + "booking_date, booking_time, booking_end_time, service_type, status, public_id, "
+                                + "created_at, updated_at) VALUES ('Jane', 'jane@x.test', '1', ?, "
+                                + "DATE '2026-05-05', TIME '10:00', TIME '11:00', 'Classic Haircut', ?, ?, "
+                                + "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                        row[0],
+                        row[1],
+                        row[2]);
+                exec(
+                        c,
+                        "INSERT INTO reviews (appointment_id, rating, comment, created_at) SELECT id, 5, 'r', "
+                                + "CURRENT_TIMESTAMP FROM appointments WHERE public_id = ?",
+                        row[2]);
+            }
+            for (String role : List.of("ROLE_ADMIN", "ROLE_CUSTOMER")) {
+                exec(
+                        c,
+                        "INSERT INTO app_users (email, password_hash, full_name, phone, role, created_at) "
+                                + "VALUES (?, 'hash', 'N', '1', ?, CURRENT_TIMESTAMP)",
+                        role + "@x.test",
+                        role);
+            }
+        }
+
+        flyway(url, DEV_MIGRATION).load().migrate();
+
+        try (Connection c = open(url)) {
+            assertEquals(1, count(c, "SELECT COUNT(*) FROM reviews WHERE counted AND barber_name = 'Alex the Barber'"));
+            assertEquals(
+                    1, count(c, "SELECT COUNT(*) FROM reviews WHERE NOT counted AND barber_name = 'Sara the Stylist'"));
+            assertEquals(
+                    1,
+                    count(
+                            c,
+                            "SELECT COUNT(*) FROM app_users WHERE email = 'ROLE_ADMIN@x.test' "
+                                    + "AND email_verified_at IS NOT NULL"));
+            assertEquals(
+                    1,
+                    count(
+                            c,
+                            "SELECT COUNT(*) FROM app_users WHERE email = 'ROLE_CUSTOMER@x.test' "
+                                    + "AND email_verified_at IS NULL"));
         }
     }
 }

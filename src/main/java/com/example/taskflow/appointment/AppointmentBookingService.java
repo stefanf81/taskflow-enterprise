@@ -9,6 +9,7 @@ import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.CatalogService;
 import com.example.taskflow.catalog.ServiceItem;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.LogSanitizer;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -162,7 +163,7 @@ class AppointmentBookingService {
                         LogSanitizer.stripNewlines(request.barberName()),
                         LogSanitizer.stripNewlines(request.bookingTime()),
                         request.bookingDate());
-                throw new IllegalArgumentException(
+                throw new InvalidRequestException(
                         "This time slot was just booked by someone else. Please select a different time.");
             }
             // Unknown constraint violation (FK, NOT NULL, CHECK, etc.)
@@ -171,7 +172,7 @@ class AppointmentBookingService {
                     "Unexpected data integrity violation during appointment creation ({}, SQLState {})",
                     ex.getClass().getSimpleName(),
                     SqlStates.of(ex));
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "Unable to process the booking due to a data conflict. Please try again.");
         } finally {
             emailLock.unlock();
@@ -185,7 +186,8 @@ class AppointmentBookingService {
      * transaction is rolled back, so the attempt is run once more: by then the survivor has
      * committed (the in-transaction check rejects the slot) or is still running (the insert
      * waits for it and fails with 23P01). Either way the caller gets the slot-collision 400
-     * instead of a 503. Lock timeouts and other locking failures are not retried.
+     * instead of a 503. Lock timeouts and other locking failures are not retried. A "No Preference"
+     * booking that lost its slot is retried once too, for the next free barber (ADR-014).
      */
     private AppointmentCreationResult createAppointmentRetryingDeadlock(
             AppointmentCreateRequest request, String trimmedKey) {
@@ -200,6 +202,14 @@ class AppointmentBookingService {
                     LogSanitizer.stripNewlines(request.barberName()),
                     LogSanitizer.stripNewlines(request.bookingTime()),
                     request.bookingDate());
+            return createAppointmentInTransaction(request, trimmedKey);
+        } catch (DataIntegrityViolationException ex) {
+            // "No Preference": the barber this attempt picked was taken meanwhile, but another may be
+            // free. A new transaction picks again. (If it was the idempotency key that collided, the
+            // second attempt collides too and the caller resolves the replay.)
+            if (!NO_PREFERENCE_BARBER.equals(request.barberName()) || !SqlStates.isSlotConstraintViolation(ex)) {
+                throw ex;
+            }
             return createAppointmentInTransaction(request, trimmedKey);
         }
     }
@@ -222,25 +232,25 @@ class AppointmentBookingService {
             // (busy-slot list, unique index) is keyed on the exact start time, so an
             // off-grid start such as 10:30 would slip past them.
             if (!BusySlotsService.isGridSlot(request.bookingTime())) {
-                throw new IllegalArgumentException("Booking time must be one of the available time slots: "
+                throw new InvalidRequestException("Booking time must be one of the available time slots: "
                         + String.join(", ", BusySlotsService.ALL_SLOTS) + ".");
             }
             LocalTime bookingTime = LocalTime.parse(request.bookingTime().trim());
 
             // BKG-2: not in the past (shop time zone), not too far ahead.
             if (!LocalDateTime.of(bookingDate, bookingTime).isAfter(now)) {
-                throw new IllegalArgumentException(
+                throw new InvalidRequestException(
                         "The appointment must be in the future. Please choose a later date or time.");
             }
             if (bookingDate.isAfter(today.plusDays(bookingProperties.maxAdvanceDays()))) {
-                throw new IllegalArgumentException("Appointments can be booked at most "
+                throw new InvalidRequestException("Appointments can be booked at most "
                         + bookingProperties.maxAdvanceDays() + " days in advance.");
             }
 
             // A1: resolve the catalog service first - its duration drives every availability rule.
             ServiceItem service = catalogService
                     .findServiceByName(request.serviceType())
-                    .orElseThrow(() -> new IllegalArgumentException(
+                    .orElseThrow(() -> new InvalidRequestException(
                             "Unknown service: '" + LogSanitizer.stripNewlines(request.serviceType())
                                     + "'. Please select a service from the catalog."));
             int durationMinutes = service.getDurationMinutes() != null && service.getDurationMinutes() > 0
@@ -275,7 +285,7 @@ class AppointmentBookingService {
                 busySlotsService
                         .findConflict(resolvedBarber, bookingDate, bookingTime, durationMinutes, null)
                         .ifPresent(message -> {
-                            throw new IllegalArgumentException(message);
+                            throw new InvalidRequestException(message);
                         });
             }
 
@@ -285,7 +295,7 @@ class AppointmentBookingService {
                     today,
                     now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")));
             if (upcoming >= bookingProperties.maxActivePerEmail()) {
-                throw new IllegalArgumentException("This email address already has "
+                throw new InvalidRequestException("This email address already has "
                         + bookingProperties.maxActivePerEmail() + " upcoming appointments, which is the maximum. "
                         + "Please cancel one before booking another.");
             }
@@ -362,7 +372,7 @@ class AppointmentBookingService {
     }
 
     /**
-     * Compares the complete canonical creation payload to its immutable fingerprint. Moving the
+     * Compares the canonical creation payload (without name and phone, ADR-015) to its immutable fingerprint. Moving the
      * appointment must never bind the key to its new slot. The No Preference input retains the
      * historical wildcard behavior: it is compared using the originally assigned real barber
      * (rescheduling never changes barber or service).
@@ -403,13 +413,13 @@ class AppointmentBookingService {
                     .findFirstAvailableBarber(
                             lockedBarbers, request.bookingDate(), request.bookingTime(), durationMinutes)
                     .map(barber -> new ResolvedBarber(barber, true))
-                    .orElseThrow(() -> new IllegalArgumentException(
+                    .orElseThrow(() -> new InvalidRequestException(
                             "No barber is available for the selected time. Please choose another time or barber."));
         }
         return barberRepository
                 .findByNameForBooking(request.barberName())
                 .map(barber -> new ResolvedBarber(barber, false))
-                .orElseThrow(() -> new IllegalArgumentException(
+                .orElseThrow(() -> new InvalidRequestException(
                         "Unknown barber: '" + LogSanitizer.stripNewlines(request.barberName())
                                 + "'. Please select a barber from the list."));
     }
@@ -446,7 +456,7 @@ class AppointmentBookingService {
         return BusySlotsService.durationOrDefault(catalogService.getAllServices().stream()
                 .filter(service -> service.name().equals(serviceName))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown service: '"
+                .orElseThrow(() -> new InvalidRequestException("Unknown service: '"
                         + LogSanitizer.stripNewlines(serviceName) + "'. Please select a service from the catalog."))
                 .durationMinutes());
     }

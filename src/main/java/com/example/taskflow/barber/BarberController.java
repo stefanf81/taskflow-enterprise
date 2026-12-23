@@ -1,5 +1,6 @@
 package com.example.taskflow.barber;
 
+import com.example.taskflow.core.InvalidRequestException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -54,7 +55,8 @@ class BarberController {
     @ApiResponses(
             value = {
                 @ApiResponse(responseCode = "201", description = "Barber created successfully"),
-                @ApiResponse(responseCode = "400", description = "Invalid barber data")
+                @ApiResponse(responseCode = "400", description = "Invalid barber data"),
+                @ApiResponse(responseCode = "409", description = "A barber with that name or e-mail exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<BarberResponse> createBarber(@Valid @RequestBody BarberRequest request) {
@@ -135,7 +137,7 @@ class BarberController {
     private void validateTimeOffStart(BarberTimeOffRequest request) {
         // Today is the shop's today (app.shop.time-zone), not the JVM's.
         if (request.startDate().isBefore(LocalDate.now(clock))) {
-            throw new IllegalArgumentException("Start date must be today or in the future.");
+            throw new InvalidRequestException("Start date must be today or in the future.");
         }
     }
 }

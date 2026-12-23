@@ -3,6 +3,7 @@ package com.example.taskflow.appointment;
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import jakarta.persistence.criteria.Predicate;
 import java.time.Clock;
@@ -42,11 +43,6 @@ class AppointmentQueryService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
-    public AppointmentDashboardResponse getAllAppointments(String status, String searchName, int page, int size) {
-        return getAllAppointments(status, searchName, null, null, page, size);
-    }
-
     /**
      * The dashboard list, optionally limited to bookings from {@code from} to {@code to} (both
      * inclusive, either may be omitted).
@@ -55,7 +51,7 @@ class AppointmentQueryService {
     public AppointmentDashboardResponse getAllAppointments(
             String status, String searchName, LocalDate from, LocalDate to, int page, int size) {
         if (from != null && to != null && from.isAfter(to)) {
-            throw new IllegalArgumentException("'from' must not be after 'to'.");
+            throw new InvalidRequestException("'from' must not be after 'to'.");
         }
         // Newest first: the dashboard opens on the latest (and upcoming) bookings, not on the oldest
         // history. Several barbers share a slot, so (date, time) alone is not a total order: id
@@ -135,7 +131,7 @@ class AppointmentQueryService {
     public List<CalendarAppointmentResponse> getCalendarAppointments(LocalDate from, LocalDate to) {
         long daysBetween = ChronoUnit.DAYS.between(from, to);
         if (daysBetween < 0 || daysBetween >= MAX_CALENDAR_DAYS) {
-            throw new IllegalArgumentException("The calendar range must contain between 1 and 7 days.");
+            throw new InvalidRequestException("The calendar range must contain between 1 and 7 days.");
         }
         return appointmentRepository.findCalendarAppointments(from, to);
     }
@@ -181,7 +177,7 @@ class AppointmentQueryService {
      */
     private static Pageable newestFirstPageable(int page, int size) {
         if (page < 0 || size < 1 || (long) page * size > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("Invalid pagination parameters.");
+            throw new InvalidRequestException("Invalid pagination parameters.");
         }
         return PageRequest.of(
                 page,

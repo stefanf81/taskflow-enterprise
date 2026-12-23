@@ -151,8 +151,8 @@ public class AppointmentControllerTestcontainersTest {
         specificRequest.put("customerEmail", "other@example.com");
         specificRequest.put("barberName", assignedBarber);
 
-        // The partial unique index on (barber_name, booking_date, booking_time)
-        // WHERE status IN ('PENDING','APPROVED') must reject the second booking.
+        // Refused by the availability check in the booking transaction; the constraint behind it is
+        // tested by AppointmentOverlapConstraintPostgresTest, which bypasses that check.
         mockMvc.perform(post("/api/v1/appointments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(specificRequest)))

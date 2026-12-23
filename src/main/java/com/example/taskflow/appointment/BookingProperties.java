@@ -8,8 +8,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * <ul>
  *   <li>{@code max-advance-days} (default 90): how far ahead a booking may be made.</li>
- *   <li>{@code max-active-per-email} (default 5): PENDING/APPROVED bookings dated today or
- *       later one e-mail address may hold at the same time.</li>
+ *   <li>{@code max-active-per-email} (default 5): PENDING/APPROVED bookings that have not
+ *       started yet one e-mail address may hold at the same time.</li>
  * </ul>
  *
  * <p>The new-barber schedule ({@code app.booking.default-*}) is {@code BarberProperties} in the barber module.

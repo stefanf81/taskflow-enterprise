@@ -15,9 +15,14 @@ shared/schemas/
 ├── src/
 │   ├── index.ts        # Re-exports all schemas and types
 │   ├── appointment.ts  # Booking creation, updates, SSE events, and dashboard models
+│   ├── admin-calendar.ts # The owner's calendar
 │   ├── auth.ts         # Login, registration, and user identity models
 │   ├── catalog.ts      # Services and barber catalog models
+│   ├── errors.ts       # Error bodies
+│   ├── formats.ts      # Shared field formats
 │   ├── review.ts       # Customer reviews and barber ratings models
+│   ├── shop.ts         # Shop clock, rules and opening hours
+│   ├── storefront.ts   # Retail products and the announcement
 │   └── generated/      # Structural response contracts generated from api/openapi.json (not exported)
 └── package.json
 ```
