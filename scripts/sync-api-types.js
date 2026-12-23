@@ -15,7 +15,7 @@
  * The response DTOs are the schemas reachable from any operation's 2xx response, so a new endpoint
  * needs no list to be edited here.
  *
- * Usage: node scripts/sync-api-types.js [--check] [openapi_file]
+ * Usage: node scripts/sync-api-types.js [--check] [openapi_file]   (in any order)
  *
  * Only a local file is accepted: generating from a live server would write unreviewed network data
  * into committed sources (CodeQL js/http-to-file-access).
@@ -118,7 +118,10 @@ function mapSchemaType(schema, schemas, schemaName, pathLabel = schemaName || 's
     case 'boolean':
       return 'boolean';
     case 'array':
-      return `${mapSchemaType(schema.items, schemas, undefined, `${pathLabel}[]`)}[]`;
+      // `"A" | "B"[]` would mean `"A" | ("B"[])`.
+      return schema.items?.enum
+        ? `(${mapSchemaType(schema.items, schemas, undefined, `${pathLabel}[]`)})[]`
+        : `${mapSchemaType(schema.items, schemas, undefined, `${pathLabel}[]`)}[]`;
     case 'object':
       if (schema.properties) {
         const props = Object.entries(schema.properties)
@@ -162,18 +165,24 @@ const TYPE_OVERRIDES = {
 
 /**
  * An override replaces the generated type wholesale, so a property added to the DTO would silently
- * be missing from the clients' type (it happened to LoginResponse.emailVerified). Fail instead,
- * naming what the override has to add.
+ * be missing from the clients' type (it happened to LoginResponse.emailVerified), and a removed or
+ * newly optional one would stay as it was. Fail instead, naming what the override has to change.
  */
-function assertOverrideCoversSchema(name, schema) {
-  const declared = new Set(
-    [...TYPE_OVERRIDES[name].matchAll(/^\s*(\w+)\??:/gm)].map((match) => match[1]),
+function assertOverrideMatchesSchema(name, schema) {
+  const declared = new Map(
+    [...TYPE_OVERRIDES[name].matchAll(/^\s*(\w+)(\??):/gm)].map((match) => [match[1], match[2] === '?']),
   );
-  const missing = Object.keys(schema.properties || {}).filter((property) => !declared.has(property));
-  if (missing.length > 0) {
-    throw new Error(
-      `TYPE_OVERRIDES.${name} is missing ${missing.join(', ')} from api/openapi.json; add them to the override.`,
-    );
+  const properties = Object.keys(schema.properties || {});
+  const optional = (property) => !schema.required?.includes(property);
+  const problems = [
+    ...properties.filter((property) => !declared.has(property)).map((property) => `add ${property}`),
+    ...[...declared.keys()].filter((property) => !properties.includes(property)).map((property) => `remove ${property}`),
+    ...properties
+      .filter((property) => declared.has(property) && declared.get(property) !== optional(property))
+      .map((property) => `make ${property} ${optional(property) ? 'optional' : 'required'}`),
+  ];
+  if (problems.length > 0) {
+    throw new Error(`TYPE_OVERRIDES.${name} does not match api/openapi.json: ${problems.join(', ')}.`);
   }
 }
 
@@ -201,7 +210,7 @@ function generateTypesFromSchemas(schemas) {
   for (const [name, schema] of Object.entries(schemas).sort(([left], [right]) => left.localeCompare(right))) {
     assertSupportedSchema(schema, name);
     if (schema.enum || schema.type) {
-      if (TYPE_OVERRIDES[name]) assertOverrideCoversSchema(name, schema);
+      if (TYPE_OVERRIDES[name]) assertOverrideMatchesSchema(name, schema);
       const typeDef = TYPE_OVERRIDES[name] || mapSchemaType(schema, schemas, name);
       if (schema.description) {
         lines.push(`/** ${sanitizeComment(schema.description)} */`);
@@ -321,8 +330,15 @@ function writeOrCheck(file, content, check, label) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const check = args[0] === '--check';
-  const source = args.find((arg) => arg !== '--check') || DEFAULT_SPEC;
+  // Anything unexpected stops here: without --check the script overwrites the generated files.
+  const check = args.includes('--check');
+  const sources = args.filter((arg) => arg !== '--check');
+  if (sources.length > 1 || sources.some((arg) => arg.startsWith('-'))) {
+    console.error('Usage: node scripts/sync-api-types.js [--check] [openapi_file]');
+    process.exitCode = 2;
+    return;
+  }
+  const source = sources[0] || DEFAULT_SPEC;
   console.log(`Loading OpenAPI spec from ${source} ...`);
 
   try {

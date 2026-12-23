@@ -6,8 +6,8 @@
 # and spins up the entire application stack in isolated Docker networks.
 # =========================================================================================
 
-# Exit immediately if any command fails. This ensures we don't accidentally spin up
-# the cluster if a build step or security scan fails midway through the pipeline.
+# Exit immediately if any command fails, so a failed build step never starts the cluster.
+# Dockerfile lint findings (section 3) are reported but do not stop it; CI gates on them.
 set -e
 
 # Enforce BuildKit for parallelized, high-performance container compilations
@@ -79,17 +79,29 @@ echo "📦 Building images..."
 
 # =========================================================================================
 # 3. Shift-Left Security: Static Lints
-# We intercept the pipeline here. If Hadolint detects any issues, it will log warnings.
+# Same ignored rules as ci.yml's Dockerfile Lint job, which is the gate. Here a finding, or a
+# linter that could not run (e.g. offline), is reported and the start continues.
 # 
 # [PERFORMANCE TWEAK] These IO/CPU-heavy scans are now backgrounded to run concurrently!
 # =========================================================================================
 echo "🔍 Running static lints in parallel..."
 
-(docker run --rm -i hadolint/hadolint < Dockerfile || echo "⚠️  Hadolint found backend Dockerfile issues.") &
-(docker run --rm -i hadolint/hadolint < frontend/Dockerfile || echo "⚠️  Hadolint found frontend Dockerfile issues.") &
+# hadolint-image: tracked by the dedicated regex manager in .github/renovate.json
+HADOLINT_IMAGE="hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569"
 
-wait
-echo "✅ Security scans complete!"
+docker run --rm -i "$HADOLINT_IMAGE" hadolint --ignore DL3008 - < Dockerfile &
+BACKEND_LINT=$!
+docker run --rm -i "$HADOLINT_IMAGE" hadolint --ignore DL3018 - < frontend/Dockerfile &
+FRONTEND_LINT=$!
+
+LINT_FAILED=""
+wait "$BACKEND_LINT" || LINT_FAILED="Dockerfile"
+wait "$FRONTEND_LINT" || LINT_FAILED="${LINT_FAILED:+$LINT_FAILED and }frontend/Dockerfile"
+if [ -n "$LINT_FAILED" ]; then
+    echo "⚠️  Hadolint reported issues or could not run for ${LINT_FAILED} (see above); starting anyway." >&2
+else
+    echo "✅ Dockerfile lint passed."
+fi
 
 # =========================================================================================
 # 4. Spin up Containers

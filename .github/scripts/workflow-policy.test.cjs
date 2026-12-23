@@ -250,14 +250,9 @@ test('published images are signed, attested and verified before they are promote
   assert.match(job.join('\n'), /^ {6}SCAN_PREDICATE: https:\/\/cosign\.sigstore\.dev\/attestation\/vuln\/v1$/m);
   assert.ok(body('Verify Signature and Attestation').includes('--predicate-type "$SCAN_PREDICATE"'));
 
-  // Tags are written by the promote step only, and `latest` only for a run from main: any other
-  // run is signed with its own ref, which a verifier pinned to main rejects.
+  // Tags are written by the promote step only; the next test covers when `latest` moves.
   const tagging = names.filter((name, i) => steps[i].some((line) => line.includes('imagetools create')));
   assert.deepEqual(tagging, ['Promote Image to Final Tags']);
-  assert.match(
-    body('Promote Image to Final Tags'),
-    /if \[\[ "\$REF" == "refs\/heads\/main" \]\]; then\n\s+published\+=\("\$\{IMAGE\}:latest"\)/,
-  );
   for (const other of ['push', 'scan']) {
     assert.doesNotMatch(jobBlock(workflow, other).join('\n'), /imagetools create|:latest/);
   }
@@ -276,6 +271,90 @@ test('published images are signed, attested and verified before they are promote
     for (const line of digestLines) {
       assert.doesNotMatch(line, /&&|\|\|/, `pick the digest by component, not with && / ||: ${line.trim()}`);
     }
+  }
+});
+
+test('latest moves only forward, from main and to a scanned image', () => {
+  // "Re-run failed jobs" on an old run moved `latest` back to that run's image. The step's own
+  // script, with docker and gh stubbed.
+  const lines = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8').split('\n');
+  const step = stepBlock(lines, lines.indexOf('      - name: Promote Image to Final Tags') + 1);
+  const script = step.slice(step.indexOf('        run: |') + 1).join('\n');
+  const image = (revision) => JSON.stringify({
+    config: { Labels: revision ? { 'org.opencontainers.image.revision': revision } : {} },
+  });
+  const run = (settings) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'promote-'));
+    try {
+      const stub = (name, body) => fs.writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+      stub('docker', `case "$*" in
+  *'imagetools create'*) printf '%s\\n' "$*" > "$RUNNER_TEMP/created" ;;
+  *'{{json .Image}}'*) [ -z "$LATEST_ERROR" ] || { echo "$LATEST_ERROR" >&2; exit 1; }; printf '%s\\n' "$LATEST" ;;
+  *) echo '{"digest":"sha256:new"}' ;;
+esac`);
+      stub('gh', '[ -n "$RELATION" ] || exit 1; [ "$2" = "repos/o/r/compare/old...new" ] || exit 1; echo "$RELATION"');
+      const result = spawnSync('bash', ['-eo', 'pipefail', '-c', script], {
+        encoding: 'utf8',
+        env: {
+          ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: path.join(dir, 'summary'),
+          IMAGE: 'ghcr.io/o/i', TAG: 'new', DIGEST: 'sha256:new', REF: 'refs/heads/main', COMMIT_SHA: 'new',
+          REPOSITORY: 'o/r', SCAN: 'passed', IDENTITY: 'id', OIDC_ISSUER: 'issuer', SCAN_PREDICATE: 'p',
+          LATEST: image('old'), LATEST_ERROR: '', RELATION: 'ahead', ...settings,
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const created = fs.readFileSync(path.join(dir, 'created'), 'utf8');
+      assert.match(created, /--tag ghcr\.io\/o\/i:new /, 'the image tag is always published');
+      const moved = created.includes('ghcr.io/o/i:latest');
+      const summary = fs.readFileSync(path.join(dir, 'summary'), 'utf8');
+      assert.equal(summary.includes('`latest` was not moved'), !moved, 'the summary says when latest stays');
+      return moved;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.equal(run({}), true, 'a newer commit');
+  assert.equal(run({ RELATION: 'identical' }), true, 'a rebuild of the same commit');
+  assert.equal(run({ LATEST_ERROR: 'ERROR: ghcr.io/o/i:latest: not found' }), true, 'the first publication');
+  assert.equal(run({ RELATION: 'behind' }), false, 'an older commit');
+  assert.equal(run({ RELATION: 'diverged' }), false, 'a commit that does not contain the current one');
+  assert.equal(run({ RELATION: '' }), false, 'the commits could not be compared');
+  assert.equal(run({ LATEST: image('') }), false, 'the current image names no commit');
+  assert.equal(run({ LATEST_ERROR: 'ERROR: unexpected status: 503' }), false, 'the registry did not answer');
+  assert.equal(run({ SCAN: 'skipped' }), false, 'an unscanned image');
+  assert.equal(run({ REF: 'refs/heads/other' }), false, 'another branch');
+});
+
+test('a waiting publication is queued, not replaced', () => {
+  // Without `queue: max` GitHub keeps one pending run per group and cancels it for the next.
+  const workflow = fs.readFileSync(path.join(workflowDir, 'pushdockerimage.yml'), 'utf8');
+  assert.match(workflow, /^concurrency:\n {2}group: .*\n {2}cancel-in-progress: false\n {2}queue: max$/m);
+});
+
+test('[gradle-refresh] runs the backend job whatever the commit changed', () => {
+  // The marker was read only inside a step, so an empty or docs-only commit skipped the job.
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const job = jobBlock(ci, 'backend').join('\n');
+  const condition = job.slice(job.indexOf('\n    if: |'), job.indexOf('\n    runs-on:'));
+  assert.match(condition,
+    /\(github\.event_name == 'push' && contains\(github\.event\.head_commit\.message, '\[gradle-refresh\]'\)\) \|\|/);
+});
+
+test('CI runs every script test, also when only the tested script changes', () => {
+  // scripts/update-mcp.test.cjs existed for months without a job that ran it.
+  const ci = fs.readFileSync(path.join(workflowDir, 'ci.yml'), 'utf8');
+  const job = jobBlock(ci, 'workflow-lint').join('\n');
+  const filter = ci.slice(ci.indexOf('\n            workflows:\n'), ci.indexOf('\n            renovate_validator:\n'));
+  const scripts = path.resolve(root, '..', 'scripts');
+  const tests = fs.readdirSync(scripts).filter((name) => name.endsWith('.test.cjs'));
+  assert.ok(tests.includes('update-mcp.test.cjs'), String(tests));
+  for (const name of tests) {
+    assert.ok(job.includes(`run: node --test scripts/${name}`), `workflow-lint must run scripts/${name}`);
+    assert.ok(filter.includes(`- 'scripts/${name}'`), `scripts/${name} must select workflow-lint`);
+  }
+  for (const file of ['update-mcp.sh', 'start-docker.sh', 'scripts/sync-api-types.js',
+    'scripts/benchmark-cds-startup.sh', 'scripts/benchmark-glibc-tuning.sh']) {
+    assert.ok(filter.includes(`- '${file}'`), `${file} must select workflow-lint`);
   }
 });
 
@@ -700,6 +779,32 @@ test('actions that can shape the attested scan report or hold a publish token ne
     for (const name of used) {
       if (name === 'github/codeql-action') continue; // SARIF upload after the digest is recorded.
       assert.ok(rule.matchPackageNames.includes(name), `${name} (pushdockerimage.yml ${job}) belongs in Privileged GitHub Actions`);
+    }
+  }
+  // Every action in Renovate's job runs beside RENOVATE_TOKEN. The package name is owner/repo, also
+  // for a sub-action such as actions/cache/restore.
+  const renovate = fs.readFileSync(path.join(workflowDir, 'renovate.yml'), 'utf8');
+  const beside = [...renovate.matchAll(/^\s*(?:- )?uses:\s*([\w.-]+\/[\w.-]+)[^@\s]*@/gm)].map(([, name]) => name);
+  assert.ok(beside.includes('actions/cache'), String(beside));
+  for (const name of beside) {
+    assert.ok(rule.matchPackageNames.includes(name), `${name} (renovate.yml) belongs in Privileged GitHub Actions`);
+  }
+});
+
+test('each Jackson version updates in one pull request', () => {
+  // `com.fasterxml.jackson:**` misses the group com.fasterxml.jackson.core, so the BOM and
+  // databind of one release came as two pull requests (118 and 119, 122 and 123).
+  const { packageRules } = JSON.parse(fs.readFileSync(path.join(root, 'renovate.json'), 'utf8'));
+  const catalog = fs.readFileSync(path.resolve(root, '..', 'gradle', 'libs.versions.toml'), 'utf8');
+  for (const [prefix, groupName] of [
+    ['com.fasterxml.jackson', 'Jackson 2 dependencies'], ['tools.jackson', 'Jackson 3 dependencies'],
+  ]) {
+    const modules = [...catalog.matchAll(/module = "([^"]+)"/g)].map(([, name]) => name).filter((name) => name.startsWith(prefix));
+    assert.ok(modules.some((name) => name.startsWith(`${prefix}:`)) && modules.some((name) => name.startsWith(`${prefix}.`)),
+      `expected the BOM and a sub-group module: ${modules}`);
+    const rule = packageRules.find((r) => r.groupName === groupName);
+    for (const name of modules) {
+      assert.ok(rule.matchPackageNames.some((pattern) => path.matchesGlob(name, pattern)), `${name} is not in "${groupName}"`);
     }
   }
 });

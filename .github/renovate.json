@@ -75,6 +75,16 @@
       "datasourceTemplate": "docker"
     },
     {
+      "description": "Update the hadolint image tag and digest together in start-docker.sh",
+      "customType": "regex",
+      "managerFilePatterns": ["/^start-docker\\.sh$/"],
+      "matchStrings": [
+        "# hadolint-image: tracked by the dedicated regex manager in \\.github/renovate\\.json\\s+HADOLINT_IMAGE=\\\"hadolint/hadolint:(?<currentValue>[^@\\\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\\\""
+      ],
+      "depNameTemplate": "hadolint/hadolint",
+      "datasourceTemplate": "docker"
+    },
+    {
       "description": "Update the zizmor image tag and digest together in ci.yml",
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
@@ -292,15 +302,15 @@
       "groupName": "Log4j API and SLF4J bridge"
     },
     {
-      "description": "Keep Jackson 2 security pins and BOM aligned",
+      "description": "Keep Jackson 2 security pins and BOM aligned. No colon before the wildcard: databind and core live in the group com.fasterxml.jackson.core, the BOM in com.fasterxml.jackson",
       "matchManagers": ["gradle"],
-      "matchPackageNames": ["com.fasterxml.jackson:**"],
+      "matchPackageNames": ["com.fasterxml.jackson**"],
       "groupName": "Jackson 2 dependencies"
     },
     {
       "description": "Keep Jackson 3 security pins and BOM aligned",
       "matchManagers": ["gradle"],
-      "matchPackageNames": ["tools.jackson:**"],
+      "matchPackageNames": ["tools.jackson**"],
       "groupName": "Jackson 3 dependencies"
     },
     {
@@ -357,11 +367,12 @@
       "automerge": false
     },
     {
-      "description": "Actions that publish, sign or attest the release images, shape or hand over the scan report the signing job attests, or run Renovate (pushdockerimage.yml push/scan/promote: packages: write, id-token: write, attestations: write; renovate.yml: RENOVATE_TOKEN). actions/checkout receives the push job's package write token through its default `token` input; aquasecurity/trivy-action runs in the scan job before `Write Scan Report`, so through $GITHUB_PATH or the database cache it could change the report promote signs. No check of the update pull request runs their new version with those credentials, so review every update, patches included. Their own group keeps them out of the automerged batches (one non-automerge member would hold that whole branch back). Must stay below the first rule (automerge) and below 'Group GitHub Actions updates'; add an action here when it starts to run in such a job.",
+      "description": "Actions that publish, sign or attest the release images, shape or hand over the scan report the signing job attests, or run Renovate (pushdockerimage.yml push/scan/promote: packages: write, id-token: write, attestations: write; renovate.yml: RENOVATE_TOKEN). actions/checkout receives the push job's package write token through its default `token` input; aquasecurity/trivy-action runs in the scan job before `Write Scan Report`, so through $GITHUB_PATH or the database cache it could change the report promote signs; actions/cache restores files in renovate.yml's job right before the step that holds RENOVATE_TOKEN. No check of the update pull request runs their new version with those credentials, so review every update, patches included. Their own group keeps them out of the automerged batches (one non-automerge member would hold that whole branch back). Must stay below the first rule (automerge) and below 'Group GitHub Actions updates'; add an action here when it starts to run in such a job.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": [
         "renovatebot/github-action",
         "actions/checkout",
+        "actions/cache",
         "aquasecurity/trivy-action",
         "sigstore/cosign-installer",
         "actions/attest",

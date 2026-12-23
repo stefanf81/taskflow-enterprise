@@ -8,13 +8,15 @@
 #      end up on the same canonical slot - and installs a PARTIAL unique index of the same name
 #      over PENDING/APPROVED rows only, so double-booking stays impossible until V21 replaces it;
 #   2. makes unknown statuses valid (-> DENIED) and denies rows whose time text is malformed;
-#   3. canonicalises 9:00 -> 09:00;
-#   4. resolves active-slot collisions that canonicalising (or the legacy index, which included
-#      `status` and so allowed PENDING+APPROVED at one slot) left behind: per
+#   3. resolves active-slot collisions that canonicalising would cause (or that the legacy index
+#      allowed, which included `status`: PENDING+APPROVED at one slot): per
 #      (barber_name, booking_date, time) the APPROVED row wins, otherwise the earliest (lowest id)
 #      PENDING row - the same keep rule V25 applies - and every other active row becomes DENIED,
 #      so V21's CREATE UNIQUE INDEX cannot fail;
+#   4. canonicalises 9:00 -> 09:00;
 #   5. asserts no duplicate active slot remains before COMMIT, else aborts with a clear message.
+# It also works when V21 has run and V22 failed (PostgreSQL rolls V22 back without a history row):
+# V21's own index then stays, and no interim index is created.
 set -euo pipefail
 
 usage() {
@@ -122,21 +124,16 @@ SET booking_time = '00:00',
     updated_at = CURRENT_TIMESTAMP
 WHERE trim(booking_time) !~ '^(?:[01]?[0-9]|2[0-3]):[0-5][0-9]$';
 
--- 3. Canonical strings let V21 compare slots without dialect-specific casts and
---    ensure V22 can convert the column to TIME.
-UPDATE appointments
-SET booking_time = LPAD(split_part(trim(booking_time), ':', 1), 2, '0')
-                    || ':' || split_part(trim(booking_time), ':', 2),
-    updated_at = CURRENT_TIMESTAMP
-WHERE trim(booking_time) ~ '^(?:[01]?[0-9]|2[0-3]):[0-5][0-9]$';
-
--- 4. Canonicalising may have put two active rows on one slot ('9:00' and '09:00'), and the legacy
---    index let PENDING and APPROVED rows share a slot. Keep one row per active slot - the APPROVED
+-- 3. Canonicalising would put two active rows on one slot ('9:00' and '09:00'), and the legacy
+--    index let PENDING and APPROVED rows share a slot. Resolved before the rewrite: if V21 already ran
+--    (and V22 failed), its unique index is in place and would reject the rewrite. Keep one row per active slot - the APPROVED
 --    one, else the earliest PENDING one (lowest id) - and deny the rest.
 WITH ranked AS (
   SELECT id,
          ROW_NUMBER() OVER (
-           PARTITION BY barber_name, booking_date, booking_time
+           PARTITION BY barber_name, booking_date,
+                        LPAD(split_part(trim(booking_time), ':', 1), 2, '0')
+                          || ':' || split_part(trim(booking_time), ':', 2)
            ORDER BY (status = 'APPROVED') DESC, id) AS keep_rank
   FROM appointments
   WHERE status IN ('PENDING', 'APPROVED')
@@ -145,6 +142,14 @@ UPDATE appointments
 SET status = 'DENIED', updated_at = CURRENT_TIMESTAMP
 FROM ranked
 WHERE appointments.id = ranked.id AND ranked.keep_rank > 1;
+
+-- 4. Canonical strings let V21 compare slots without dialect-specific casts and
+--    ensure V22 can convert the column to TIME.
+UPDATE appointments
+SET booking_time = LPAD(split_part(trim(booking_time), ':', 1), 2, '0')
+                    || ':' || split_part(trim(booking_time), ':', 2),
+    updated_at = CURRENT_TIMESTAMP
+WHERE trim(booking_time) ~ '^(?:[01]?[0-9]|2[0-3]):[0-5][0-9]$';
 
 -- 5. Verify before committing: canonical times, valid statuses, and no duplicate active slot
 --    (the condition V21's CREATE UNIQUE INDEX needs).
@@ -167,10 +172,16 @@ BEGIN
   END IF;
 END $$;
 
--- Interim protection until V21 replaces it (see step 1).
+-- Interim protection until V21 replaces it (see step 1). Not once V21 has run: its own index
+-- protects the slots, and no later migration would drop this one.
+SELECT NOT EXISTS (
+  SELECT 1 FROM flyway_schema_history WHERE version = '21' AND success
+) AS v21_pending \gset
+\if :v21_pending
 CREATE UNIQUE INDEX idx_appointment_slot
   ON appointments (barber_name, booking_date, booking_time)
   WHERE status IN ('PENDING', 'APPROVED');
+\endif
 COMMIT;
 SQL
 

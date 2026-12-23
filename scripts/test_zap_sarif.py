@@ -6,7 +6,7 @@ import re
 import tempfile
 import unittest
 
-from zap2sarif import main
+from zap2sarif import clean_uri, main
 
 
 class ZapSarifTest(unittest.TestCase):
@@ -106,6 +106,28 @@ class ZapSarifTest(unittest.TestCase):
             self.alert('10024', 'http://localhost:4200/allowed', 'http://localhost:4200/admin'),
         ], rules)
         self.assertEqual([result['ruleId'] for result in run['results']], ['ZAP-10024'])
+
+    def test_rule_severity_sits_on_the_rule_and_the_description_is_plain_text(self):
+        alert = {**self.alert('10024', 'http://localhost:4200/admin'), 'riskcode': '3', 'desc': '<p>Leaks data.</p>'}
+        run = self.convert([alert])
+        rule = run['tool']['driver']['rules'][0]
+        self.assertEqual(rule['defaultConfiguration'], {'level': 'error'})
+        self.assertNotIn('defaultConfiguration', rule['properties'])
+        self.assertIn('**Description:** Leaks data.\n', run['results'][0]['message']['text'])
+        self.assertNotIn('<p>', run['results'][0]['message']['text'])
+
+    def test_clean_uri_removes_only_the_scheme_the_port_and_the_paths_trailing_slash(self):
+        for uri, expected in {
+            'http://localhost:8080': 'localhost',
+            'http://localhost:8080/api/v1/': 'localhost/api/v1',
+            'http://localhost:8080/x?t=10:30': 'localhost/x?t=10:30',
+            'http://localhost/slots/10:30': 'localhost/slots/10:30',
+            'http://localhost:8080?t=10:30': 'localhost?t=10:30',
+            'http://localhost:4200/?next=/': 'localhost/?next=/',
+            'http://[::1]:8080/x': '[::1]/x',
+            '': 'unknown-url',
+        }.items():
+            self.assertEqual(clean_uri(uri), expected, uri)
 
     def test_invalid_scope_regex_fails_instead_of_silently_ignoring_findings(self):
         rules = self.directory / 'rules.tsv'

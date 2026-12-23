@@ -97,7 +97,7 @@ function serialize(document) {
 
 async function main() {
   const args = process.argv.slice(2);
-  const write = args[0] === '--write';
+  const write = args.includes('--write');
   const authenticateRequest = args.includes('--auth');
   const source = args.find((arg) => arg !== '--write' && arg !== '--auth');
   if (!source) {

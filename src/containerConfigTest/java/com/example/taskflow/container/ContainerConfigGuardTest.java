@@ -36,10 +36,11 @@ class ContainerConfigGuardTest {
         assertTrue(Files.exists(nginx), "frontend/nginx.conf must exist");
         String content = Files.readString(nginx);
         long t0 = System.nanoTime();
-        boolean hasJsCssImmutable =
-                content.contains("location ~* \\.(?:js|css)$") && content.contains("immutable, max-age=15552000");
-        boolean hasIcoPublic = content.contains("location ~* \\.(?:ico|gif")
-                && content.contains("public, max-age=3600, must-revalidate");
+        // Each block on its own: /media/ carries the same immutable header as the js/css block.
+        boolean hasJsCssImmutable = block(content, "location ~* \\.(?:js|css)$ {")
+                .contains("add_header Cache-Control \"public, immutable, max-age=15552000\";");
+        boolean hasIcoPublic = block(content, "location ~* \\.(?:ico|gif|jpe?g|png|svg|woff2?|eot|ttf|otf)$ {")
+                .contains("add_header Cache-Control \"public, max-age=3600, must-revalidate\";");
         boolean oldSingle = content.contains("location ~* \\.(?:ico|css|js|gif");
         long us = (System.nanoTime() - t0) / 1000;
 
@@ -646,19 +647,92 @@ class ContainerConfigGuardTest {
                 "Redis must not evict: every key has a TTL, so volatile-* would drop revoked:<jti> too");
         assertFalse(yml.contains("- \"volatile-") || yml.contains("- \"allkeys-"), "no evicting maxmemory-policy");
 
-        Pattern published = Pattern.compile("^\\s+- \"([0-9.]+:)?\\d+:\\d+\"");
-        List<String> ports = yml.lines()
-                .filter(line -> published.matcher(line).find())
-                .map(line -> line.strip().split("\\s+#")[0])
-                .toList();
-        assertFalse(ports.isEmpty(), "expected published ports in docker-compose.yml");
-        for (String port : ports) {
-            assertTrue(port.startsWith("- \"127.0.0.1:"), "Compose ports must be published on loopback, found " + port);
-        }
+        assertEquals(5, portEntries(yml).size(), "the published ports of docker-compose.yml: " + portEntries(yml));
+        assertEquals(List.of(), publicPorts(yml), "Compose ports must be published on loopback");
         assertTrue(composeService(yml, "frontend").contains("\"127.0.0.1:4200:8080\""));
         assertTrue(composeService(yml, "backend").contains("- APP_REQUIRE_STRONG_ADMIN_PASSWORD=true"));
         String e2e = Files.readString(Path.of("docker-compose.e2e.yml"));
+        assertEquals(List.of(), publicPorts(e2e), "the E2E override must not publish beyond loopback either");
         assertTrue(composeService(e2e, "backend").contains("APP_REQUIRE_STRONG_ADMIN_PASSWORD: \"false\""));
+    }
+
+    /** Every way Compose can write a port that is reachable from outside this host. */
+    @Test
+    void the_loopback_guard_sees_every_port_syntax() {
+        for (String entry : List.of(
+                "- \"5432:5432\"",
+                "- 5432:5432",
+                "- '5432:5432'",
+                "- \"5432:5432/tcp\"",
+                "- \"0.0.0.0:5432:5432\"",
+                "- \"[::]:5432:5432\"",
+                "- \"5432\"",
+                "- target: 5432\n        published: \"5432\"")) {
+            String yml = "services:\n  db:\n    ports:\n      # comment\n      - \"127.0.0.1:1:1\"\n      " + entry
+                    + "\n    user: postgres\n";
+            assertEquals(1, publicPorts(yml).size(), entry);
+        }
+        assertEquals(
+                1, publicPorts("services:\n  db:\n    ports: [\"5432:5432\"]\n").size(), "flow style");
+        assertEquals(
+                1,
+                publicPorts("services:\n  db:\n    ports:\n    - 5432:5432\n").size(),
+                "unindented list");
+        assertEquals(
+                List.of(),
+                publicPorts("services:\n  db:\n    ports:\n      - \"127.0.0.1:1:1\" # why\n    a:\n      - b\n"));
+    }
+
+    /** The {@code ports:} entries of a compose file that are not plainly bound to 127.0.0.1. */
+    private static List<String> publicPorts(String yml) {
+        return portEntries(yml).stream()
+                .filter(entry -> !entry.matches("- ([\"']?)127\\.0\\.0\\.1:\\d+:\\d+(/\\w+)?\\1(\\s+#.*)?"))
+                .toList();
+    }
+
+    /** The list items (or the inline value) of every {@code ports:} key, stripped. */
+    private static List<String> portEntries(String yml) {
+        List<String> entries = new java.util.ArrayList<>();
+        int key = -1; // indentation of the `ports:` key being read
+        for (String line : yml.lines().toList()) {
+            String text = line.strip();
+            if (text.isEmpty() || text.startsWith("#")) {
+                continue;
+            }
+            int indent = line.indexOf(text);
+            if (key >= 0 && indent >= key && text.startsWith("-")) {
+                entries.add(text);
+            } else if (key < 0 || indent <= key) {
+                key = text.startsWith("ports:") ? indent : -1;
+                String inline = key < 0
+                        ? ""
+                        : text.substring("ports:".length())
+                                .replaceAll("#.*", "")
+                                .strip();
+                if (!inline.isEmpty()) {
+                    entries.add(inline);
+                }
+            }
+        }
+        return entries;
+    }
+
+    /**
+     * nginx must start on the image alone and stop inside Docker's 10 s stop timeout: the runtime user
+     * owns only /var/cache/nginx, and an open event stream never ends on its own.
+     */
+    @Test
+    void nginx_starts_without_mounts_and_stops_with_open_streams() throws Exception {
+        String main = Files.readString(Path.of("frontend/nginx-main.conf"));
+        assertEquals(
+                List.of("pid /var/cache/nginx/nginx.pid;"),
+                directives(main).filter(line -> line.startsWith("pid ")).toList(),
+                "the PID file belongs in the directory the image gives UID 10001");
+        assertTrue(Files.readString(Path.of("frontend/Dockerfile"))
+                .contains("install -d -o \"${NGINX_UID}\" -g \"${NGINX_GID}\" -m 0755 /var/cache/nginx"));
+        assertTrue(
+                directives(main).anyMatch(line -> line.equals("worker_shutdown_timeout 8s;")),
+                "an open dashboard would hold the shutdown until SIGKILL");
     }
 
     /**

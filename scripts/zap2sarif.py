@@ -7,10 +7,11 @@ def clean_uri(uri):
         return "unknown-url"
     # Remove scheme (http:// or https://)
     cleaned = re.sub(r'^\w+://', '', uri)
-    # Remove port (e.g. :8080)
-    cleaned = re.sub(r':\d+', '', cleaned)
-    # Remove trailing slash
-    cleaned = cleaned.rstrip('/')
+    # Remove the port (e.g. :8080), but keep a `:30` in the path or query
+    cleaned = re.sub(r'^([^/?#]*):\d+(?=[/?#]|$)', r'\1', cleaned)
+    # Remove the path's trailing slash; one that ends a query belongs to its value
+    if '?' not in cleaned and '#' not in cleaned:
+        cleaned = cleaned.rstrip('/')
     return cleaned
 
 def ignored_rule_ids(rules_file):
@@ -130,10 +131,10 @@ def main(file_in, file_out, rules_file=None, target=None):
                         "text": clean_html(alert.get("solution", "")), 
                         "markdown": clean_html(alert.get("solution", ""))
                     },
-                    "properties": {
-                        "tags": tags,
-                        "defaultConfiguration": {"level": level}
-                    }
+                    # A property of the rule itself (SARIF 2.1.0 §3.49.14); consumers ignore
+                    # one inside the free-form property bag.
+                    "defaultConfiguration": {"level": level},
+                    "properties": {"tags": tags}
                 })
                 rule_ids[rule_id] = True
 
@@ -144,7 +145,7 @@ def main(file_in, file_out, rules_file=None, target=None):
                 # Create detailed message matching SvanBoxel design
                 message_parts = [
                     f"**{alert.get('name', 'ZAP Alert')}**",
-                    f"\n\n**Description:** {alert.get('desc', '')}",
+                    f"\n\n**Description:** {clean_html(alert.get('desc', ''))}",
                     f"\n**URI:** {uri}",
                     f"\n**Method:** {instance.get('method', '')}"
                 ]

@@ -26,9 +26,10 @@ name: TaskFlow Push Docker Images
 #      skip_scan is set, which publishes no scan attestation). The signature
 #      carries a signed `scan=passed` or `scan=skipped` annotation.
 #   5. Verifies the signature and the attestations, then promotes the digest
-#      to :<tag> (and to :latest when dispatched from main) with the buildx
-#      imagetools command and checks that the tags resolve to the scanned
-#      digest (bit-for-bit identity).
+#      to :<tag> (and to :latest for a scanned image from main that is not
+#      older than the current one) with the buildx imagetools command and
+#      checks that the tags resolve to the scanned digest (bit-for-bit
+#      identity).
 #
 # Caches: none. A release build restores nothing another workflow wrote (a
 # poisoned Gradle, npm, Angular, BuildKit or Trivy cache would otherwise flow
@@ -77,10 +78,13 @@ permissions:
 cache-mode: none
 
 # Repository-wide, not per ref: every run from main promotes `latest`,
-# so they are serialized instead of racing on it. Never cancel a publication.
+# so they are serialized instead of racing on it. Never cancel a publication:
+# without `queue: max` GitHub keeps one pending run per group, and a third
+# dispatch cancels the one that was waiting.
 concurrency:
   group: taskflow-push-${{ github.workflow }}
   cancel-in-progress: false
+  queue: max
 
 env:
   JAVA_VERSION: "25"
@@ -633,8 +637,10 @@ jobs:
     # stores the attestations on GitHub. It checks out no code and runs
     # nothing but `actions/download-artifact` (the scan report), the cosign
     # installer, cosign, `actions/attest`, `gh`, `jq` and `docker`
-    # (workflow-policy.test.cjs keeps it that way).
+    # (workflow-policy.test.cjs keeps it that way). `contents: read` lets it
+    # compare the commit of the current `latest` with this one.
     permissions:
+      contents: read
       packages: write
       id-token: write
       attestations: write
@@ -866,9 +872,11 @@ jobs:
       # Tags the scanned digest on GHCR without rebuilding. With a
       # single index source the index is reused unchanged, so the final
       # tags carry the scanned digest; the check below fails the run
-      # otherwise. `latest` moves only for a run dispatched from main:
-      # the signature of any other run names its own ref, and a verifier
-      # pinned to main would reject what `latest` points at.
+      # otherwise. `latest` moves only for a run dispatched from main
+      # (the signature of any other run names its own ref, and a verifier
+      # pinned to main would reject what `latest` points at), only for a
+      # scanned image (the cluster refuses any other), and never back to
+      # an older commit, which "Re-run failed jobs" on an old run did.
       ##########################################################
 
       - name: Promote Image to Final Tags
@@ -877,14 +885,34 @@ jobs:
           TAG: ${{ needs.resolve.outputs.image_tag }}
           DIGEST: ${{ steps.image.outputs.digest }}
           REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           published=("${IMAGE}:${TAG}")
-          if [[ "$REF" == "refs/heads/main" ]]; then
+
+          # Why `latest` stays where it is; empty when it moves. It moves only
+          # when this commit is known to contain the one it was built from.
+          keep_latest=""
+          if [[ "$REF" != "refs/heads/main" ]]; then
+            keep_latest="dispatched from ${REF}, not main, so verifiers pinned to main reject this image"
+          elif [[ "$SCAN" != "passed" ]]; then
+            keep_latest="this image was not scanned, so the cluster refuses it"
+          elif current="$(docker buildx imagetools inspect "${IMAGE}:latest" --format '{{json .Image}}' 2> "$RUNNER_TEMP/latest-error")"; then
+            revision="$(jq -r '[.. | objects | .["org.opencontainers.image.revision"]? // empty] | first // empty' <<< "$current")"
+            relation="$(gh api "repos/${REPOSITORY}/compare/${revision:-unknown}...${COMMIT_SHA}" --jq .status || true)"
+            if [[ "$relation" != "ahead" && "$relation" != "identical" ]]; then
+              keep_latest="the current one was built from ${revision:-an unknown commit}, which this commit does not contain (${relation:-could not be compared})"
+            fi
+          elif ! grep -q ': not found$' "$RUNNER_TEMP/latest-error"; then
+            # Not the first publication: the registry could not be read.
+            keep_latest="the current one could not be read: $(tail -n 1 "$RUNNER_TEMP/latest-error")"
+          fi
+          if [[ -z "$keep_latest" ]]; then
             published+=("${IMAGE}:latest")
           else
-            echo "::warning::dispatched from ${REF}, not main: 'latest' is not moved, and verifiers pinned to main reject this image"
+            echo "::warning::'latest' is not moved: ${keep_latest}"
           fi
 
           tag_args=()
@@ -910,9 +938,9 @@ jobs:
             echo "- Deploy by digest: \`${IMAGE}@${DIGEST}\`"
             echo "- Signed by: \`${IDENTITY}\`"
             echo "- Scan: ${SCAN}"
-            if [[ "$REF" != "refs/heads/main" ]]; then
+            if [[ -n "$keep_latest" ]]; then
               echo
-              echo "> **Not built from main** (\`${REF}\`): \`latest\` was not moved, and a verifier pinned to \`@refs/heads/main\` rejects this image."
+              echo "> **\`latest\` was not moved:** ${keep_latest}."
             fi
             echo
             echo '```bash'

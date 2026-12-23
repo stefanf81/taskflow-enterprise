@@ -413,7 +413,6 @@ services:
     tmpfs:
       - /tmp:uid=10001,gid=10001
       - /var/cache/nginx:uid=10001,gid=10001
-      - /var/run:uid=10001,gid=10001
     security_opt:
       - no-new-privileges:true
     cap_drop:

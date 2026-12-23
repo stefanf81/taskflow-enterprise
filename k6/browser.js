@@ -299,22 +299,18 @@ export async function bookingFlowScenario() {
       scenario = 'wizard-step4-form';
       console.log('--- 5. Wizard — Customer info form ---');
 
-      const nameInput = page.locator('#customerName');
-      if ((await nameInput.count()) > 0) {
-        await nameInput.fill('K6 Test User');
-        check(true, { '5.1 customer name filled': () => true });
-      }
-
-      const emailInput = page.locator('#customerEmail');
-      if ((await emailInput.count()) > 0) {
-        await emailInput.fill('k6-test@example.com');
-        check(true, { '5.2 customer email filled': () => true });
-      }
-
-      const phoneInput = page.locator('#customerPhone');
-      if ((await phoneInput.count()) > 0) {
-        await phoneInput.fill('+1-555-0000');
-        check(true, { '5.3 customer phone filled': () => true });
+      // A missing field is a failed check: skipping it let a renamed one pass unnoticed.
+      for (const [label, selector, value] of [
+        ['5.1 customer name filled', '#customerName', 'K6 Test User'],
+        ['5.2 customer email filled', '#customerEmail', 'k6-test@example.com'],
+        ['5.3 customer phone filled', '#customerPhone', '+1-555-0000'],
+      ]) {
+        const input = page.locator(selector);
+        const found = (await input.count()) === 1;
+        if (found) {
+          await input.fill(value);
+        }
+        check(found, { [label]: (v) => v === true });
       }
 
       // Verify the submit button exists (do NOT click — we don't want to

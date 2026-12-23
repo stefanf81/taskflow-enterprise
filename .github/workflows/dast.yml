@@ -442,7 +442,6 @@ jobs:
             --read-only \
             --tmpfs /tmp:uid=10001,gid=10001 \
             --tmpfs /var/cache/nginx:uid=10001,gid=10001 \
-            --tmpfs /var/run:uid=10001,gid=10001 \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
             taskflow-dast-frontend
