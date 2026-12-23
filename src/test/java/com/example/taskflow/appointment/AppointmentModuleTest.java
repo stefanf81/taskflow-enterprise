@@ -54,7 +54,7 @@ class AppointmentModuleTest {
         barberName = "Module Barber " + suffix;
         serviceName = "Module Cut " + suffix;
         barbers.createBarber(new BarberRequest(barberName, "barber-" + suffix + "@example.com", "555-0199"));
-        catalog.createService(new ServiceItemRequest(serviceName, new BigDecimal("20.00"), 30, "hair", null));
+        catalog.createService(new ServiceItemRequest(serviceName, new BigDecimal("20.00"), 30, "hair", null, null));
     }
 
     private static LocalDate aWorkingDayInTwoWeeks() {

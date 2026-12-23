@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,6 +23,10 @@ public record BarberTimeOffRequest(
         @Size(max = 255, message = "Reason must be at most 255 characters") String reason,
 
         @Nullable @Size(max = 64) String expectedConflicts) {
+
+    /** Longest period in days, both ends included: a mistyped year must not close a barber for decades. */
+    static final int MAX_DAYS = 366;
+
     public BarberTimeOff toEntity(Barber barber) {
         BarberTimeOff timeOff = new BarberTimeOff();
         timeOff.setBarber(barber);
@@ -37,5 +42,10 @@ public record BarberTimeOffRequest(
     @JsonIgnore
     public boolean isDateRangeValid() {
         return startDate != null && endDate != null && !endDate.isBefore(startDate);
+    }
+
+    @JsonIgnore
+    public boolean isTooLong() {
+        return ChronoUnit.DAYS.between(startDate, endDate) >= MAX_DAYS;
     }
 }

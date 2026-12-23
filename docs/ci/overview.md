@@ -22,11 +22,11 @@ A daily **schedule** (`0 22 * * *`) runs the full build, test, and Docker build+
 
 ```yaml
 concurrency:
-  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
   cancel-in-progress: true
 ```
 
-**Why:** If a developer (or Renovate) pushes multiple commits to a branch in rapid succession, GitHub Actions cancels the older, now-obsolete pipeline runs. This saves significant compute minutes and prevents a queue of stale builds. `main` is included because merge bursts otherwise queue a full ~6-minute run per commit; the surviving run always verifies the cumulative tree, and required status checks are evaluated per pull request, so cancelling a superseded `main` run has no effect on merge gating.
+**Why:** If a developer (or Renovate) pushes multiple commits to a branch in rapid succession, GitHub Actions cancels the older, now-obsolete pipeline runs. This saves significant compute minutes and prevents a queue of stale builds. Pushes to `main` are the exception: their group holds the commit SHA, so each one runs to the end. `changes` compares a push only with the commit before it, so the surviving run of a merge burst did not test what a cancelled one should have; it waited for the nightly. The cost is a run per merge.
 
 Jobs that must still run when one of their `needs` was skipped (`e2e`, `docker-backend`, `docker-frontend`) start their `if:` with `!cancelled()`, never `always()`. When a run is cancelled, GitHub re-evaluates the `if:` of the jobs already running, and an `always()` job keeps running: a superseded run's E2E or image build would finish its 1–2 minutes of work, and the newer run in the same concurrency group waited for it.
 
@@ -66,7 +66,7 @@ This job handles the Spring Boot backend compilation, testing, and quality gates
 - **Critical Path (BENCHMARKS.md §67, run 43024758583):** Detect Changes → `backend` (2m38s, of which the `test` task ≈ 116s) → `backend-gate`, 3m04s in total. `docker-backend` finishes 11s before `backend`, `backend-integration` 48s before, Playwright 53s before, so shortening any of them does not shorten the run until the unit suite gets more than 11s shorter. The configuration cache is not an option (see the bullet above).
 - **Gradle Caching Write Access:** setup-gradle disables cache writes on non-default branches by default; this job overrides that on pushes and pull requests so PR branches can cache new or updated dependencies and avoid slow downloads on subsequent commits. The nightly and manual dispatches are read-only (`cache-read-only: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}`): they build with `--no-build-cache`, so an entry they saved (on a SHA that a frontend-only push left without one) held no build outputs, and `package`, DAST, image publishing and PRs restored it with an empty build cache until the next backend push. `backend-integration` follows the same rule for its own entry (§6b).
 - **Unit Suite and Coverage Gate:** A single Gradle invocation runs `assemble`, `test`, `containerConfigTest`, `compileBenchmarkTestJava` (no job runs the benchmarks, so they must at least compile), `jacocoTestReport`, and `jacocoTestCoverageVerification`, so the enforced JaCoCo coverage gate (≥ 0.80, computed from `test` only) blocks the build instead of only producing reports. `testcontainersTest` and `spotbugsMain` run in the parallel `backend-integration` job (§6b), so the unit suite (this job's long pole) has the runner to itself. `containerConfigTest` runs the file-reading guards on the Dockerfile targets, compose, nginx and the image workflows (tag `container-config`); it is a separate task so those files' inputs never invalidate the cached `test` suite, and the `docker_backend` (ci.yml) and `container_config` (pushdockerimage.yml) filters include the image workflows so a workflow-only edit runs it. When `run_tests` is disabled, the packaging-only `assemble` fallback still compiles the backend.
-- **Unit-Test JVM Tuning (`build.gradle`):** The first Spring context in each test fork boots from a cold JVM (~36s on the 4-vCPU runner versus ~5s once warm), so the `test` task runs at most 2 forks with `-XX:TieredStopAtLevel=1` (C1 JIT only). Measured locally on equivalent 4-core hardware, median of 3: 92s with 3 forks → 64s. Each Spring context gets its own H2 database (`spring.datasource.url=jdbc:h2:mem:${random.uuid}…`). The shared `tododb` URL leaked rows between contexts in the same fork, so changing the fork count made `AppointmentControllerIntegrationTest` fail. The JaCoCo agent instruments only this project's classes (`jacoco.includes = ['com.example.*', 'db.migration.*']`); by default it instrumented every class a fork loads (Spring, Hibernate, Tomcat, H2), which the report never covers. One cold Spring context started in 12.0–13.3 s instead of 23.3–24.0 s (2 paired local samples). `testcontainersTest`, `containerConfigTest` and `benchmarkTest` run without the agent: the coverage report and gate read `test` only. The forks get a 1 GiB heap (`maxHeapSize`): each keeps its ~8 cached Spring contexts alive, 285–370 MB stayed live after GC in Gradle's default 512 MB, and 1 GiB cut GC pauses from 5.0 to 2.7–3.2 s per fork (fork CPU −2%); the setting is headroom for new contexts rather than a speed-up.
+- **Unit-Test JVM Tuning (`build.gradle`):** The first Spring context in each test fork boots from a cold JVM (~36s on the 4-vCPU runner versus ~5s once warm), so the `test` task runs at most 2 forks with `-XX:TieredStopAtLevel=1` (C1 JIT only). Measured locally on equivalent 4-core hardware, median of 3: 92s with 3 forks → 64s. Each Spring context gets its own PostgreSQL database, cloned from a migrated template (`testsupport/PostgresTestDatabases`). An earlier shared H2 database leaked rows between contexts in the same fork, so changing the fork count made `AppointmentControllerIntegrationTest` fail. The JaCoCo agent instruments only this project's classes (`jacoco.includes = ['com.example.*', 'db.migration.*']`); by default it instrumented every class a fork loads (Spring, Hibernate, Tomcat, H2), which the report never covers. One cold Spring context started in 12.0–13.3 s instead of 23.3–24.0 s (2 paired local samples). `testcontainersTest`, `containerConfigTest` and `benchmarkTest` run without the agent: the coverage report and gate read `test` only. The forks get a 1 GiB heap (`maxHeapSize`): each keeps its ~8 cached Spring contexts alive, 285–370 MB stayed live after GC in Gradle's default 512 MB, and 1 GiB cut GC pauses from 5.0 to 2.7–3.2 s per fork (fork CPU −2%); the setting is headroom for new contexts rather than a speed-up.
 - **Direct Artifact Uploads:** Instead of manually compressing reports into a `.tar.gz` archive, we upload the `build/reports` and `build/test-results` directories directly using `actions/upload-artifact@v7` with a 14-day retention period. The production JAR artifact (`backend-jar`) is published by the separate `package` job (see §6a) so the fan-out jobs do not wait for the test suite.
 - **OpenAPI Contract Gate:** runs in the dedicated `contract` job (§6c) against the packaged JAR. Running it here added ~12s after the test suite on the critical path.
 
@@ -82,7 +82,7 @@ Runs `./gradlew testcontainersTest spotbugsMain` on its own runner, in parallel 
 
 Produces the production JAR artifact consumed by downstream jobs, independently of the test suite.
 
-- **Fan-Out From Testing:** `package` runs `./gradlew assemble` (served from the Gradle build cache, ~35-65s) and uploads `backend-jar`. `docker-backend` declares `needs: [changes, package]` and `e2e` declares `needs: [changes, package, frontend]`, so the image build/scan and Playwright start as soon as their artifacts exist (measured start ≈65s) instead of waiting for the backend test suites. On the PR/dispatch path this buys ~100s of wall-clock (run wall 308s → ~210s).
+- **Fan-Out From Testing:** `package` runs `./gradlew assemble` (served from the Gradle build cache, ~35-65s) and uploads `backend-jar`. `docker-backend` declares `needs: [changes, package]` and `e2e` declares `needs: [changes, package, frontend-bundle]`, so the image build/scan and Playwright start as soon as their artifacts exist (measured start ≈65s) instead of waiting for the backend test suites. On the PR/dispatch path this buys ~100s of wall-clock (run wall 308s → ~210s).
 - **Gating:** `package` mirrors the `backend` job's path filters, so documentation-only diffs skip it. A `package` failure skips `docker-backend` and `e2e`; because a skipped job reports *success* to branch protection, the `e2e-gate` treats a failed `package`/`frontend` as a failure so the required `End-to-End Tests` context cannot pass on a silently skipped run.
 - **Single Source of Truth for the Artifact:** Only `package` uploads `backend-jar`, so the artifact name is unique per run.
 - **Restores the `backend` Job's Gradle State:** setup-gradle keys Gradle User Home by job id and only writes from writable jobs, so the read-only `package` and `dependency-submission` jobs (and the read-only Gradle jobs in `dast.yml` and `security.yml`; `pushdockerimage.yml` builds without a Gradle cache) never refreshed their own entries. `package` kept restoring a frozen entry with a Gradle 9.8.0 wrapper (9.8.1 was downloaded on every run), stale dependencies and an empty build cache, so `compileJava` ran (Build JAR 45–49 s vs 18 s for the same `assemble` in `backend`, run `39180950242`); `backend-integration` fell through to the newest Linux entry of any job, the Android build's 1.8 GB Gradle User Home (Set up Gradle 15–22 s), and then downloaded the backend's dependencies (it now keeps its own entry, see §6b). The read-only jobs set `GRADLE_BUILD_ACTION_CACHE_KEY_JOB: backend` on the setup step, so they restore the newest `backend` entry (wrapper, dependencies, build cache); the gradle/actions integration tests use the variable the same way. The CodeQL Java build in `security.yml` restores it too (its own frozen entry had a 9.8.0 wrapper, so 9.8.1 was downloaded every night) but runs `--no-build-cache`: a FROM-CACHE `compileJava` never runs javac, so CodeQL's tracer would see no sources.
@@ -147,7 +147,7 @@ The standalone workflow has no change-detection dependency — it always scans a
 
 Runs Playwright E2E tests against a real, running backend and database.
 
-- **Decoupled dependencies (`needs: [changes, package, frontend]`)**:
+- **Decoupled dependencies (`needs: [changes, package, frontend-bundle]`)**:
   The E2E job depends on the packaged backend JAR and the production frontend bundle — not on the test suite — so Playwright starts as soon as the artifacts exist while unit/integration tests run concurrently in the `Backend build` and `Backend integration` jobs (whose results the required `Backend` gate mirrors).
 - **Overlapped Backend Startup:** `start-backend` runs with `wait: "false"` right after the JAR download (before Node setup, which it does not need), so JVM startup (~11–18s) overlaps Node setup, the frontend `npm ci`, the bundle download, the image build, and the Playwright browser restore. The `wait-backend` composite then polls `/actuator/health/readiness` every second before the ingress container starts.
 - **Cached Install:** the job's `npm-ci` call sets `cache-node-modules: "true"`. On an exact-match hit it restores `frontend/node_modules` and `shared/schemas/node_modules` and skips the npm self-upgrade and `npm ci` (~11 s). The key covers OS, architecture, Node and npm versions, install flags, the lockfiles, both `package.json` files (npm 12 `allowScripts`), the `.npmrc` files and the action itself, so any change that would alter the installed tree misses.
@@ -202,7 +202,7 @@ to this manual process because it cannot execute Gradle in its current configura
 
 ## 9d. Cache Housekeeping
 
-GitHub evicts caches unused for 7 days and evicts least-recently-used entries once a repository passes 10 GB. Three jobs remove entries earlier, where it is known they will never be read again:
+GitHub evicts caches unused for 7 days and evicts least-recently-used entries once a repository passes 10 GB. Two jobs remove entries earlier, where it is known they will never be read again:
 
 - **`cleanup-pr-caches.yml`:** when a same-repository pull request closes or merges, deletes every cache scoped to `refs/pull/<n>/merge`. Only later runs of that PR could restore them. Fork PRs are skipped: their read-only token cannot delete, and `pull_request_target` is deliberately not used.
 - **`security.yml` `trivy-cache-retention`:** keeps the newest Trivy vulnerability and Java DB entry per family.
@@ -260,14 +260,14 @@ Our Docker build configurations (the backend `Dockerfile` with its shared stages
 
 ## 12. Repository & GHCR Setup
 
-The Docker push workflow (`.github/workflows/pushdockerimage.yml`) pushes images to the GitHub Container Registry (GHCR) using the default `GITHUB_TOKEN`. The workflow default is `contents: read`; the `push` job (image build) is granted `packages: write`, the `scan` job (Trivy) only `packages: read` and `security-events: write`, and only the `promote` job is granted `id-token: write` (the OIDC token for keyless signing) and `attestations: write` (plus `packages: write`), so the jobs that run Gradle and npm hold no write token, the scanner can pull but not push, and no job that builds or scans an image can sign.
+The Docker push workflow (`.github/workflows/pushdockerimage.yml`) pushes images to the GitHub Container Registry (GHCR) using the default `GITHUB_TOKEN`. The workflow default is `contents: read`; the `push` job (image build) is granted `packages: write`, the `scan` job (Trivy) only `packages: read` and `security-events: write`, and only the `promote` job is granted `id-token: write` (the OIDC token for keyless signing) and `attestations: write` (plus `packages: write`, and `contents: read` to compare the commit of the current `latest`), so the jobs that run Gradle and npm hold no write token, the scanner can pull but not push, and no job that builds or scans an image can sign.
 
-The workflow reads and writes no Actions cache: `cache-mode: none` at the top makes the cache service refuse both for every job, and no step asks for a cache (the backend JAR builds with `gradle-cache: disabled`, the frontend without the `node_modules` or Angular cache, the image without a `type=gha` layer cache, Trivy with `cache: false`). A release build therefore cannot pick up a cache entry that another workflow or a pull request saved. It costs a cold Gradle and npm build and a fresh Trivy database download per run (~1 GiB for the backend's Java DB). `workflow-policy.test.cjs` fails if any of it comes back. actionlint 1.7.12 does not know the `cache-mode` key yet; `.github/actionlint.yaml` ignores that one error for this file. The `image_tag` input is passed through `env` and validated against Docker tag syntax (and must not end in `-scan`, the staging suffix) before use.
+The workflow reads and writes no Actions cache: `cache-mode: none` at the top makes the cache service refuse both for every job, and no step asks for a cache (the backend JAR builds with `gradle-cache: disabled`, the frontend without the `node_modules` or Angular cache, the image without a `type=gha` layer cache, Trivy with `cache: false`). A release build therefore cannot pick up a cache entry that another workflow or a pull request saved. It costs a cold Gradle and npm build and a fresh Trivy database download per run (~1 GiB for the backend's Java DB). `workflow-policy.test.cjs` fails if any of it comes back. Publications run one at a time and queue (`queue: max`): by default GitHub keeps one waiting run per group and cancels it when another is dispatched. actionlint 1.7.12 does not know the `cache-mode` and `queue` keys yet; `.github/actionlint.yaml` ignores those two errors for this file. The `image_tag` input is passed through `env` and validated against Docker tag syntax (and must not end in `-scan`, the staging suffix) before use.
 
 ### Workflow permissions
 
 1. Repository **Settings → Actions → General**.
-2. Under **Workflow permissions**, select **Read and write permissions** (required so the token can push packages and write security events).
+2. Under **Workflow permissions**, select **Read repository contents and packages permissions**, and leave **Allow GitHub Actions to create and approve pull requests** off. This is only the default for a workflow without a `permissions:` block; every workflow here declares one, and the jobs that push packages or upload SARIF request that write access themselves.
 3. Click **Save**.
 
 ### Linking packages to the repository (if they already exist)
@@ -301,7 +301,7 @@ gh attestation verify oci://ghcr.io/<owner>/taskflow-backend@sha256:<digest> \
 ```
 
 - **Pin the identity.** Both commands name the workflow file and the ref. The workflow can be dispatched from any branch and the certificate records which one, so a verifier that pins `@refs/heads/main` accepts only images built from `main`. `gh attestation verify --repo` without `--cert-identity` accepts an attestation from any workflow at any ref of the repository.
-- **`latest` comes from `main` only.** A run dispatched from another ref publishes `:<tag>` but does not move `:latest`, and its summary says so: its signature names that ref, and a verifier pinned to `main` rejects it. For the same reason `image_tag: latest` is rejected; a run from `main` moves `latest` on its own.
+- **`latest` comes from `main` only.** A run dispatched from another ref publishes `:<tag>` but does not move `:latest`, and its summary says so: its signature names that ref, and a verifier pinned to `main` rejects it. For the same reason `image_tag: latest` is rejected; a run from `main` moves `latest` on its own, unless it was dispatched with `skip_scan` (the cluster refuses that image) or its commit does not contain the one the current `latest` was built from. Re-running an old run therefore publishes its `:<tag>` and leaves `latest` alone; the summary gives the reason.
 - **What the signature says.** It proves the digest was built by this workflow in this repository, and it carries a signed annotation: `scan=passed`, or `scan=skipped` for a `skip_scan` run. `-a scan=passed` makes the verifier reject an unscanned image. Keep `-a` in every `cosign verify` command and admission policy: cosign 3 accepts any Sigstore bundle attached to the digest, and the provenance attestation carries the same identity, so `cosign verify` without `-a` passes on the attestation alone, even if the cosign signature is missing.
 - **What it covers.** The signed digest is the image index, which references the BuildKit provenance and SBOM by digest, so those are covered as well. The attestation from `actions/attest` is the one `gh attestation verify` and admission controllers read. It is stored twice: on GitHub, which `gh attestation verify` reads by default, and in GHCR, which admission controllers read (`gh attestation verify --bundle-from-oci` checks that copy). The workflow verifies both before it promotes.
 - **What the scan attestation says.** The `scan` job scans once: the gate writes Trivy's JSON report, which `trivy convert` turns into the `cosign-vuln` report (and, separately, SARIF) without a second scan, and the report is handed over as an artifact, with the digest it scanned as a job output. `promote` signs the digest from the `push` job, never one the scanner names, and fails before signing unless the `scan` job reported that same digest. Before signing, `promote` also checks that the report is Trivy's, names exactly the digest it is about to sign, and lists no vulnerability or secret; only then does it attest it. Which findings fail the gate: a HIGH or CRITICAL vulnerability that has a fix (`ignore-unfixed`), or a HIGH/CRITICAL secret (`severity: HIGH,CRITICAL` and `ignore-unfixed: true` on the gate); the report is the gate's own, so it lists no finding for a digest that passed.
@@ -352,7 +352,8 @@ Four kinds of update are never merged unattended, whatever their type:
 - **Actions that publish, sign or attest the release images, shape or hand
   the scan report to the signing job, or run Renovate** (group "Privileged
   GitHub Actions": the Renovate action, `actions/checkout` (it receives the
-  `push` job's package write token), `aquasecurity/trivy-action` (it runs in
+  `push` job's package write token), `actions/cache` (it restores files in the
+  Renovate job, before the step that holds the token), `aquasecurity/trivy-action` (it runs in
   the `scan` job before the attested report is written), the cosign installer,
   `actions/attest`,
   `actions/upload-artifact`, `actions/download-artifact`, and the Docker login,
@@ -400,11 +401,11 @@ the backend image `pushdockerimage.yml` publishes.
 
 The following version-coupled ecosystems are grouped into cohesive Renovate
 PRs: Angular and its toolchain, Tailwind CSS, Zod across monorepo packages,
-Spring Boot plugin/BOM, Flyway, Hibernate, Netty, Log4j, Jackson (including BOMs),
+Spring Boot plugin/BOM, Flyway, Hibernate, Log4j, Jackson (including BOMs),
 Tomcat Embed, OpenTelemetry, Testcontainers, Byte Buddy, SLF4J, and GitHub Actions.
 Grouped patch updates automerge automatically after required CI checks pass and
 the soak period elapses; grouped updates containing minor or major version releases
-remain review-only. PostgreSQL container images are pinned to major version 18 to
+remain review-only. PostgreSQL container images are pinned to major version 19 to
 prevent incompatible data volume upgrades.
 
 The active `Protect main and require CI` ruleset protects `main`, requires
@@ -418,8 +419,9 @@ complete:
 GitHub's platform automerge waits for these three contexts. The `Backend`
 gate requires the PR secret scan and includes workflow lint, Dockerfile lint,
 and the backend image build and Trivy scan when they run. The `Frontend`
-gate includes the frontend image build and Trivy scan when selected. Major, pin, digest, and
-lock-file-maintenance updates remain reviewable PRs.
+gate includes the frontend image build and Trivy scan when selected. Major, minor and
+lock-file-maintenance updates remain reviewable PRs; patch, pin and digest updates automerge,
+except the groups `renovate.json` marks `automerge: false`.
 
 The `Backend`, `Frontend` and `End-to-End Tests` contexts are emitted by
 dedicated aggregator jobs (`backend-gate`, `frontend-gate`, `e2e-gate`), not
@@ -454,7 +456,7 @@ the same implementation is not copied across workflows (and cannot drift):
   push with attestations): `pushdockerimage.yml` only. It costs ~7–10 s per job, so
   `e2e` and both `Build Docker` jobs use the default `docker` builder instead.
 - `install-trivy` — installs the Trivy CLI (`TRIVY_VERSION`) from its GitHub
-  release, checked against the release's checksums file, and puts it on
+  release, checked against the SHA-256 pinned in the action, and puts it on
   `PATH`. Every `trivy-action` step runs with `skip-setup-trivy: true`: the
   action's own setup (`aquasecurity/setup-trivy`) downloads the tarball from
   `get.trivy.dev`, which stopped resolving on 2026-11-03 (NXDOMAIN), and both
@@ -477,6 +479,6 @@ such as `permissions` and `services` remain in the calling job.
 
 ### `denied: permission_denied: write_package` during `docker push` (in `pushdockerimage.yml`)
 
-- Confirm **Read and write permissions** is enabled under **Settings → Actions → General**.
+- Confirm the failing job still requests `packages: write` in its `permissions:` block (the repository default does not matter, see [Workflow permissions](#workflow-permissions)).
 - If the package already exists, link it to the repository as described above.
 - Otherwise fall back to the `CR_PAT` secret method.

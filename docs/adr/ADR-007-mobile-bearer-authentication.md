@@ -33,3 +33,7 @@ public-key hashes in `TASKFLOW_API_SPKI_CA_PINS` (CA/intermediate hashes; the fo
 `plugins/withTaskflowTlsPinning.js` generates Android network-security and iOS
 `NSPinnedDomains` configuration during prebuild, so the platform networking
 stack enforces pinning for the existing Axios client.
+
+## Update (2026-12-23)
+
+"Mobile logout is local token deletion" no longer holds. Logout revokes the session on the server, and mobile sessions renew with rotating refresh credentials: see ADR-023.

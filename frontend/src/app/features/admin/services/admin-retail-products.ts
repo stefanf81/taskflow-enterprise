@@ -9,6 +9,7 @@ import { formatUsd } from '../../../core/format';
 import { Alert } from '../../../core/ui/alert';
 import { Button } from '../../../core/ui/button';
 import { EmptyState } from '../../../core/ui/empty-state';
+import { injectPanelFocus } from './panel-focus';
 import { sprayCanIcon } from '../../../core/ui/icons/spray-can';
 
 interface ProductDraft {
@@ -37,7 +38,9 @@ const emptyDraft = (position: number): ProductDraft => ({
     <section class="space-y-4 pt-2" aria-labelledby="retail-products-heading">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="retail-products-heading" class="text-white font-bold text-lg">Retail products</h2>
+          <h2 id="retail-products-heading" tabindex="-1" class="text-white font-bold text-lg">
+            Retail products
+          </h2>
           <p class="text-xs text-zinc-400 font-light">
             Shown on the landing page and in the app. Display only: they are not booked.
           </p>
@@ -65,7 +68,7 @@ const emptyDraft = (position: number): ProductDraft => ({
           (submit)="save($event)"
           aria-labelledby="product-editor-heading"
         >
-          <h3 id="product-editor-heading" class="text-white font-bold">
+          <h3 id="product-editor-heading" tabindex="-1" class="text-white font-bold">
             {{ editingId() === null ? 'Add product' : 'Edit product' }}
           </h3>
           <fieldset class="grid gap-4 sm:grid-cols-2" [disabled]="isSaving()">
@@ -129,7 +132,7 @@ const emptyDraft = (position: number): ProductDraft => ({
               type="button"
               appButton="secondary"
               [disabled]="isSaving()"
-              (click)="editorOpen.set(false)"
+              (click)="closeEditor()"
             >
               Cancel
             </button>
@@ -181,9 +184,10 @@ const emptyDraft = (position: number): ProductDraft => ({
                     type="button"
                     appButton="secondary"
                     [disabled]="isSaving()"
-                    (click)="deletingId.set(null)"
+                    [id]="'keep-product-' + product.id"
+                    (click)="keep(product.id)"
                   >
-                    Keep
+                    Keep<span class="sr-only"> {{ product.name }}</span>
                   </button>
                 } @else {
                   <button
@@ -198,7 +202,8 @@ const emptyDraft = (position: number): ProductDraft => ({
                     type="button"
                     appButton="secondary"
                     [disabled]="isSaving()"
-                    (click)="deletingId.set(product.id)"
+                    [id]="'delete-product-' + product.id"
+                    (click)="askDelete(product.id)"
                   >
                     Delete<span class="sr-only"> {{ product.name }}</span>
                   </button>
@@ -214,12 +219,15 @@ const emptyDraft = (position: number): ProductDraft => ({
 export class AdminRetailProducts {
   private readonly api = inject(RetailProductsApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly focus = injectPanelFocus();
   protected readonly store = inject(RetailProductStore);
   protected readonly formatUsd = formatUsd;
   protected readonly sprayCanIcon = sprayCanIcon;
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<number | null>(null);
+  /** The version the edit started from, so a change someone else made since is not undone. */
+  private editingVersion: number | undefined;
   protected readonly deletingId = signal<number | null>(null);
   protected readonly draft = signal<ProductDraft>(emptyDraft(1));
   protected readonly isSaving = signal(false);
@@ -230,6 +238,7 @@ export class AdminRetailProducts {
     if (this.isSaving()) return;
     const last = this.store.products().at(-1)?.sortOrder ?? 0;
     this.editingId.set(product?.id ?? null);
+    this.editingVersion = product?.version;
     this.draft.set(
       product
         ? {
@@ -243,6 +252,23 @@ export class AdminRetailProducts {
     this.deletingId.set(null);
     this.actionError.set(null);
     this.editorOpen.set(true);
+    this.focus.moveTo('product-editor-heading');
+  }
+
+  protected closeEditor(): void {
+    this.editorOpen.set(false);
+    this.focus.restore('retail-products-heading');
+  }
+
+  /** The question replaces the pressed button: focus its harmless answer. */
+  protected askDelete(id: number): void {
+    this.deletingId.set(id);
+    this.focus.moveTo(`keep-product-${id}`);
+  }
+
+  protected keep(id: number): void {
+    this.deletingId.set(null);
+    this.focus.restore(`delete-product-${id}`);
   }
 
   protected updateDraft(field: keyof ProductDraft, value: string): void {
@@ -259,6 +285,7 @@ export class AdminRetailProducts {
       price: Number(draft.price),
       // Number('') is 0: a cleared field would move the product to the top instead of failing.
       sortOrder: draft.sortOrder.trim() ? Number(draft.sortOrder) : Number.NaN,
+      version: this.editingVersion,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the product details.');
@@ -268,7 +295,7 @@ export class AdminRetailProducts {
     this.run(
       id === null ? this.api.createProduct(parsed.data) : this.api.updateProduct(id, parsed.data),
       (saved) => {
-        this.editorOpen.set(false);
+        this.closeEditor();
         return `${saved.name} ${id === null ? 'added' : 'updated'}.`;
       },
       'Could not save the product. Please try again.',
@@ -281,6 +308,7 @@ export class AdminRetailProducts {
       this.api.deleteProduct(product.id),
       () => {
         this.deletingId.set(null);
+        this.focus.restore('retail-products-heading');
         return `${product.name} removed.`;
       },
       'Could not delete the product. Please try again.',
@@ -304,6 +332,8 @@ export class AdminRetailProducts {
       error: (error) => {
         this.isSaving.set(false);
         this.actionError.set(extractApiError(error, fallbackError));
+        // Changed by someone else: opening it again must show (and start from) the current one.
+        if (error?.status === 409) this.store.reload();
       },
     });
   }

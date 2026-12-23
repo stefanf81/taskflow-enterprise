@@ -23,6 +23,14 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     /** Whether this exact message was already enqueued for the recipient since {@code since}. */
     boolean existsByRecipientAndMessageAndSentAtAfter(String recipient, String message, LocalDateTime since);
 
+    /** Mails enqueued for the recipient (any letter case) since {@code since} whose text matches a LIKE pattern. */
+    @Query("SELECT COUNT(n) FROM NotificationOutbox n WHERE n.sentAt > :since "
+            + "AND lower(n.recipient) = lower(:recipient) AND n.message LIKE :pattern")
+    long countMailsLike(
+            @Param("recipient") String recipient,
+            @Param("pattern") String pattern,
+            @Param("since") LocalDateTime since);
+
     /**
      * Atomically claim claimable rows for delivery. Uses PESSIMISTIC_WRITE with
      * a SKIP LOCKED hint (jakarta.persistence.lock.timeout = -2 → PostgreSQL
@@ -90,6 +98,28 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
             @Param("claimedAt") Instant claimedAt,
             @Param("retryCount") int retryCount,
             @Param("nextAttemptAt") Instant nextAttemptAt);
+
+    /**
+     * Deletes the mails about a booking that still wait to be sent (first attempt or a retry), because
+     * a newer one is being enqueued. Without this a retried "approved" could arrive after "cancelled".
+     * A row being sent right now (PROCESSING) is left alone, and so are abandoned ones.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = false)
+    @Query("DELETE FROM NotificationOutbox n WHERE n.appointmentId = :appointmentId "
+            + "AND (n.status = 'PENDING' OR (n.status = 'FAILED' AND n.retryCount < :max))")
+    int deleteUnsentFor(@Param("appointmentId") Long appointmentId, @Param("max") int maxAttempts);
+
+    /**
+     * Gives up unsent rows whose {@code expiresAt} has passed: FAILED at the retry cap, which is never
+     * claimed again and is purged by the retention job. Returns the number of rows.
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE NotificationOutbox n SET n.status = 'FAILED', n.retryCount = :max, n.nextAttemptAt = NULL "
+            + "WHERE n.expiresAt <= :now "
+            + "AND (n.status = 'PENDING' OR (n.status = 'FAILED' AND n.retryCount < :max))")
+    int giveUpExpired(@Param("max") int maxAttempts, @Param("now") Instant now);
 
     /** Return an unstarted claim without charging a delivery attempt; never touch a newer claim. */
     @Transactional

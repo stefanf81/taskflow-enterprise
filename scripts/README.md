@@ -8,6 +8,9 @@ This directory contains utility, benchmarking, and CI/CD security automation scr
 | :--- | :--- | :--- |
 | `check-openapi-contract.js` | Node.js | Fetches `/v3/api-docs` from a running backend, canonicalizes key ordering, and validates or writes the canonical `api/openapi.json` contract baseline. |
 | `sync-api-types.js` | Node.js | Deterministically generates the API DTO types (`shared/schemas/src/generated/api-types.ts`, re-exported by both clients' `types/api.ts`) and the response contracts (`api-responses.ts`) from `api/openapi.json`. |
+| `check-component-map.js` | Node.js | Fails when a path in `frontend/src/component-map.json` does not exist (part of `lint:all`). |
+| `check-dependency-tree.js` | Node.js | Fails when an installed npm package is outside the range that asks for it (part of `lint:all`). |
+| `check-verification-ports.cjs` | Node.js | Checks that the ports `verify.sh` needs are free. |
 | `zap2sarif.py` | Python 3 | Parses OWASP ZAP DAST API and Web JSON reports and converts them to SARIF format for GitHub Advanced Security ingestion. |
 | `zap_scan_health.py` | Python 3 | Reads the scanned backend's `http_server_requests` counters after a DAST run and reports whether the scan exercised the application (enough requests served, an admin-only URI answered 2xx) and how many requests ended in 5xx. Used by the `zap-report` action. |
 | `benchmark-cds-startup.sh` | Bash | Measures Spring Boot cold-start latency with and without the Java 25 AOT cache (`application.aot`); also supports older CDS images. |
@@ -61,11 +64,13 @@ python3 scripts/zap2sarif.py <path-to-zap-report.json> <output.sarif>
 ### 3. Performance & Benchmark Scripts
 
 #### Benchmark JVM CDS Cold Start
+`IMAGES` is required; the script's header lists the optional variables.
 ```bash
-./scripts/benchmark-cds-startup.sh
+IMAGES="taskflow-backend:before taskflow-backend:after" ./scripts/benchmark-cds-startup.sh
 ```
 
 #### Benchmark glibc Memory Allocator (`MALLOC_ARENA_MAX`)
+`IMAGE` and `LABEL` are required. It starts its own Compose stack and refuses to run when one exists.
 ```bash
-./scripts/benchmark-glibc-tuning.sh
+IMAGE=taskflow-backend:latest LABEL=ubuntu-default ./scripts/benchmark-glibc-tuning.sh
 ```

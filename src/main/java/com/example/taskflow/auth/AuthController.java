@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -227,7 +228,8 @@ class AuthController {
      * The same answer whether or not the address already has an account, so registration cannot be
      * used to find out who is a customer: 201 with {@link #REGISTRATION_RECEIVED}, and the password is
      * hashed on both paths so the timing does not tell either. The owner of an existing account is
-     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). An existing account that
+     * told by e-mail instead ({@link RegistrationForExistingAccountEvent}). Signing in afterwards does
+     * still tell a verified address apart: an accepted risk, see ADR-025. An existing account that
      * was never verified is replaced by this registration and gets a code like a new one.
      */
     @PostMapping("/register")
@@ -267,7 +269,7 @@ class AuthController {
 
         AppUser user = new AppUser(email, passwordHash, request.fullName(), request.phone(), "ROLE_CUSTOMER");
         try {
-            userRepository.save(user);
+            verification.register(user);
         } catch (DataIntegrityViolationException e) {
             // Two concurrent registrations both passed the check above; the unique
             // constraint on email picked the winner. Answer the loser exactly like
@@ -282,14 +284,6 @@ class AuthController {
         // must not outlive the new account: it would carry another account's verification or reject
         // this one's tokens for up to AccountTokenCheck.CACHE_TTL.
         accounts.forget(email);
-        try {
-            verification.issueFor(user);
-        } catch (RuntimeException e) {
-            // The account exists either way; the customer requests a new code from the portal.
-            logger.warn(
-                    "Could not issue the verification code ({})", e.getClass().getSimpleName());
-        }
-
         return registrationReceived();
     }
 
@@ -418,9 +412,10 @@ class AuthController {
         // after the user "logged out". Anonymous callers (already expired) still
         // revoke the refresh credential they present and get the cookies cleared.
         if (authentication instanceof JwtAuthenticationToken jwtAuthentication) {
+            Instant expiresAt = jwtAuthentication.getToken().getExpiresAt();
             tokenRevocationList.revoke(
                     jwtAuthentication.getToken().getId(),
-                    jwtAuthentication.getToken().getExpiresAt());
+                    expiresAt == null ? null : expiresAt.plus(TokenRevocationList.DECODER_LEEWAY));
             String sessionId = jwtAuthentication.getToken().getClaimAsString(RefreshSessionService.SESSION_CLAIM);
             if (sessionId != null) {
                 refreshSessions.revokeSession(sessionId);

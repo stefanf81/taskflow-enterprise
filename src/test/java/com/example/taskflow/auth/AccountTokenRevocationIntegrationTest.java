@@ -23,7 +23,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * https://github.com/stefanf81/taskflow-enterprise/issues/218 through the real filter chain and the H2
+ * https://github.com/stefanf81/taskflow-enterprise/issues/218 through the real filter chain and
  * schema: a token stops working when its account's tokens are all revoked, when the account is
  * demoted or deleted, and a logout survives a restart of the denylist.
  */

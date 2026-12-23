@@ -7,6 +7,7 @@ import {
   DEFAULT_SHOP_RULES,
   DEFAULT_TIME_SLOTS,
   addDays,
+  RESCHEDULE_DAY_COUNT,
   rescheduleDates,
   shopWallClock,
 } from '@taskflow/domain';
@@ -188,6 +189,57 @@ describe('ReschedulePicker', () => {
       (button) => button.textContent?.includes('Save new time'),
     ) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+  });
+
+  it("offers and preselects the booking's own day when it is weeks ahead", async () => {
+    const all = rescheduleDates(
+      shopWallClock(zone),
+      DEFAULT_SHOP_RULES,
+      DEFAULT_TIME_SLOTS,
+      Infinity,
+    );
+    const own = all.at(-1) as string;
+    fixture = TestBed.createComponent(ReschedulePicker);
+    fixture.componentRef.setInput('publicId', 'abc-1');
+    fixture.componentRef.setInput('currentDate', own);
+    fixture.detectChanges();
+    await answerAvailability();
+    picker = fixture.componentInstance as unknown as PickerInternals;
+
+    expect(picker.dates()).toEqual([...all.slice(0, RESCHEDULE_DAY_COUNT), own]);
+    expect(picker.selectedDate()).toBe(own);
+  });
+
+  it('shows more dates up to the end of the booking window and moves focus to them', async () => {
+    const all = rescheduleDates(
+      shopWallClock(zone),
+      DEFAULT_SHOP_RULES,
+      DEFAULT_TIME_SLOTS,
+      Infinity,
+    );
+    const element = fixture.nativeElement as HTMLElement;
+    const more = () =>
+      Array.from(element.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Show more dates'),
+      );
+    const selected = picker.selectedDate();
+    fixture.detectChanges();
+    expect(picker.dates()).toHaveLength(RESCHEDULE_DAY_COUNT);
+
+    more()?.click();
+    await fixture.whenStable();
+    expect(picker.dates()).toEqual(all.slice(0, 2 * RESCHEDULE_DAY_COUNT));
+    expect(document.activeElement).toBe(
+      element.querySelectorAll('button[aria-pressed]')[RESCHEDULE_DAY_COUNT],
+    );
+
+    for (let clicks = 0; more() && clicks < 20; clicks++) {
+      more()?.click();
+      await fixture.whenStable();
+    }
+    expect(picker.dates()).toEqual(all);
+    expect(more()).toBeUndefined();
+    expect(picker.selectedDate()).toBe(selected);
   });
 
   it('preselects the day the booking is on, or the first open one', () => {

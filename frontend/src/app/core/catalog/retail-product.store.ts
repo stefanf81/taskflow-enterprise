@@ -3,7 +3,7 @@ import { HttpContext, httpResource } from '@angular/common/http';
 import { RetailProductResponse, retailProductResponseListSchema } from '@taskflow/schemas';
 import { RetailProductsApi } from '../api/retail-products-api';
 import { PUBLIC_REQUEST } from '../http/public-request.token';
-import { refreshResource, safeResourceValue } from '../resource-utils';
+import { hasLoadedOnce, refreshResource, safeResourceValue } from '../resource-utils';
 import { isServerRender } from '../platform';
 
 /**
@@ -32,10 +32,7 @@ export class RetailProductStore {
   readonly products = safeResourceValue<RetailProductResponse[]>(this.productsResource, []);
   readonly isLoading = this.productsResource.isLoading;
   /** Whether the request has produced a list; once true, an empty list really means none. */
-  readonly hasLoaded = computed(() => {
-    const status = this.productsResource.status();
-    return status === 'resolved' || status === 'local';
-  });
+  readonly hasLoaded = hasLoadedOnce(this.productsResource);
   readonly errorMessage = computed(() =>
     this.productsResource.error() ? 'Could not load the products.' : null,
   );

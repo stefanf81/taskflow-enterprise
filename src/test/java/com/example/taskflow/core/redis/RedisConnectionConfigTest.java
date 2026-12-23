@@ -71,7 +71,12 @@ class RedisConnectionConfigTest {
 
     @Test
     void recoveryResetsTheSharedConnectionOfTheFactory() {
-        runner.run(context -> {
+        LettuceConnectionFactory factory = org.mockito.Mockito.mock(LettuceConnectionFactory.class);
+        ApplicationContextRunner withFactory = new ApplicationContextRunner()
+                .withBean(Clock.class, Clock::systemUTC)
+                .withBean(LettuceConnectionFactory.class, () -> factory)
+                .withUserConfiguration(RedisConnectionConfig.class);
+        withFactory.run(context -> {
             RedisConnectionRecovery recovery = context.getBean(RedisConnectionRecovery.class);
             org.springframework.dao.QueryTimeoutException timeout =
                     new org.springframework.dao.QueryTimeoutException("Redis command timed out");
@@ -79,6 +84,7 @@ class RedisConnectionConfigTest {
                 recovery.recordFailure(timeout);
             }
             assertThat(recovery.resetCount()).isEqualTo(1);
+            org.mockito.Mockito.verify(factory).resetConnection();
         });
     }
 }

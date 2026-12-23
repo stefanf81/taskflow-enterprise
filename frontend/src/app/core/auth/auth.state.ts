@@ -232,19 +232,55 @@ export class AuthState {
    * So the channel is open only while this tab is signed in ({@link setPrincipal} to
    * {@link clear}): an open BroadcastChannel can keep a page out of the back/forward cache, and
    * guest pages, the landing page first, should stay eligible. A page restored from that cache
-   * missed the messages sent while it was frozen, so it checks the session hint instead.
+   * missed the messages sent while it was frozen, so it asks the server instead
+   * ({@link checkRestoredPage}).
    */
   private followOtherTabs(): void {
     if (!this.inBrowser) return;
     const win = inject(DOCUMENT).defaultView;
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted && !hasRenewableSession()) this.endedElsewhere();
+      if (event.persisted) this.checkRestoredPage();
     };
     win?.addEventListener('pageshow', onPageShow);
     this.destroyRef.onDestroy(() => {
       this.channel?.close();
       win?.removeEventListener('pageshow', onPageShow);
     });
+  }
+
+  /**
+   * A signed-in page came back from the back/forward cache, showing what it showed when it was
+   * left. Without the session hint the session is over; with it, the cookies may be another
+   * user's by now. Being offline says nothing about the session and changes nothing (ADR-023).
+   */
+  private checkRestoredPage(): void {
+    if (!this.isLoggedIn()) return;
+    if (!hasRenewableSession()) {
+      this.endedElsewhere();
+      return;
+    }
+    const epoch = this.sessionEvents.epoch();
+    const role = this.role();
+    const username = this.username();
+    this.authApi
+      .me()
+      .pipe(
+        catchError((err: unknown) =>
+          statusOf(err) === 401 ? this.renewSession() : throwError(() => err),
+        ),
+      )
+      .subscribe({
+        next: (me) => {
+          if (this.sessionEvents.epoch() !== epoch) return;
+          if (me.role === role && me.username === username) return;
+          this.replacedElsewhere();
+        },
+        error: (err: unknown) => {
+          if (this.sessionEvents.epoch() === epoch && statusOf(err) === 401) {
+            this.sessionEvents.notifyUnauthorized();
+          }
+        },
+      });
   }
 
   private openChannel(): void {
@@ -255,10 +291,9 @@ export class AuthState {
       if (data?.type === 'signed-out') this.endedElsewhere();
       else if (
         data?.type === 'signed-in' &&
-        (data.role !== this.role() || data.username !== this.username()) &&
-        this.endedElsewhere()
+        (data.role !== this.role() || data.username !== this.username())
       ) {
-        this.bootstrap().subscribe({ error: () => undefined });
+        this.replacedElsewhere();
       }
     };
   }
@@ -269,6 +304,11 @@ export class AuthState {
     this.clear();
     void this.router.navigateByUrl('/');
     return true;
+  }
+
+  /** Another user signed in in this browser: drops this tab's session and restores theirs. */
+  private replacedElsewhere(): void {
+    if (this.endedElsewhere()) this.bootstrap().subscribe({ error: () => undefined });
   }
 
   /** Records a successful login (or an explicit session restore). */

@@ -52,7 +52,7 @@ class TokenProviderTest {
                 .build();
         when(encoder.encode(any(JwtEncoderParameters.class))).thenReturn(mockJwt);
 
-        String token = tokenProvider.generateToken(authentication);
+        String token = tokenProvider.generateToken(authentication, null, 0);
 
         assertEquals("encoded-jwt-value", token);
         verify(encoder).encode(any(JwtEncoderParameters.class));
@@ -76,8 +76,16 @@ class TokenProviderTest {
                 .build();
         when(encoder.encode(any(JwtEncoderParameters.class))).thenReturn(mockJwt);
 
-        String token = customProvider.generateToken(authentication);
+        String token = customProvider.generateToken(authentication, null, 0);
         assertEquals("custom-token", token);
+        var parameters = org.mockito.ArgumentCaptor.forClass(JwtEncoderParameters.class);
+        verify(encoder).encode(parameters.capture());
+        var claims = parameters.getValue().getClaims();
+        assertEquals("custom-issuer", claims.getClaimAsString("iss"));
+        assertEquals(java.util.List.of("custom-audience"), claims.getAudience());
+        assertEquals(
+                java.time.Duration.ofSeconds(7200),
+                java.time.Duration.between(claims.getIssuedAt(), claims.getExpiresAt()));
     }
 
     @Test
@@ -95,7 +103,7 @@ class TokenProviderTest {
                 .build();
         when(encoder.encode(any(JwtEncoderParameters.class))).thenReturn(mockJwt);
 
-        tokenProvider.generateToken(authentication);
+        tokenProvider.generateToken(authentication, null, 0);
 
         ArgumentCaptor<JwtEncoderParameters> captor = ArgumentCaptor.forClass(JwtEncoderParameters.class);
         verify(encoder).encode(captor.capture());
@@ -119,7 +127,7 @@ class TokenProviderTest {
                 .build();
         when(encoder.encode(any(JwtEncoderParameters.class))).thenReturn(mockJwt);
 
-        tokenProvider.generateToken(authentication);
+        tokenProvider.generateToken(authentication, null, 0);
         ArgumentCaptor<JwtEncoderParameters> captor = ArgumentCaptor.forClass(JwtEncoderParameters.class);
         verify(encoder).encode(captor.capture());
         var claims = captor.getValue().getClaims();
@@ -148,7 +156,7 @@ class TokenProviderTest {
                         .claim("scope", "")
                         .build());
 
-        fixed.generateToken(authentication);
+        fixed.generateToken(authentication, null, 0);
 
         ArgumentCaptor<JwtEncoderParameters> captor = ArgumentCaptor.forClass(JwtEncoderParameters.class);
         verify(encoder).encode(captor.capture());
@@ -156,14 +164,9 @@ class TokenProviderTest {
         assertEquals(now.plusSeconds(3600), captor.getValue().getClaims().getExpiresAt());
     }
 
-    /** The account's token version goes into the token, so raising it revokes this token too (#218). */
+    /** Raising the account's version or revoking the session then revokes this token too (#218). */
     @Test
-    void theAccountsTokenVersionIsCopiedIntoTheToken() {
-        TokenProvider versioned = new TokenProvider(
-                encoder,
-                new JwtProperties("test-issuer", "test-audience", 3600L),
-                TokenProvider.TOKEN_CLOCK,
-                username -> "user@test.com".equals(username) ? 7 : 0);
+    void theTokenVersionAndSessionGoIntoTheToken() {
         when(authentication.getAuthorities()).thenAnswer(invocation -> List.of());
         when(authentication.getName()).thenReturn("user@test.com");
         when(encoder.encode(any(JwtEncoderParameters.class)))
@@ -172,11 +175,12 @@ class TokenProviderTest {
                         .claim("scope", "")
                         .build());
 
-        versioned.generateToken(authentication);
+        tokenProvider.generateToken(authentication, "sid-1", 7);
 
         ArgumentCaptor<JwtEncoderParameters> captor = ArgumentCaptor.forClass(JwtEncoderParameters.class);
         verify(encoder).encode(captor.capture());
         assertEquals(7, ((Number) captor.getValue().getClaims().getClaim(AccountTokenCheck.VERSION_CLAIM)).intValue());
+        assertEquals("sid-1", captor.getValue().getClaims().getClaim(RefreshSessionService.SESSION_CLAIM));
     }
 
     /** The decoder checks exp against the system clock, so tokens must not follow a test's shop Clock. */

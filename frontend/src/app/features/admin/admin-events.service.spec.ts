@@ -231,6 +231,18 @@ describe('AdminEventsService', () => {
       expect(service.connected()).toBe(true);
     });
 
+    it('catches up on a first open that needed more than one attempt', () => {
+      const reload = vi.fn();
+      service.appointmentChanges.subscribe(reload);
+      service.connect();
+      source(0).failPermanently();
+      vi.advanceTimersByTime(1_000);
+      reload.mockClear(); // the failed attempt has asked for one of its own
+
+      source(1).open();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
     it('asks for a full reload when the dashboard is entered again after close()', () => {
       // Leaving the dashboard closes the stream; the root-provided store keeps what it loaded and
       // nothing else refetches it, so whatever happened while there was no stream is only picked

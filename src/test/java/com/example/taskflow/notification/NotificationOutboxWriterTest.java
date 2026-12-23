@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.example.taskflow.appointment.AppointmentCancelledEvent;
 import com.example.taskflow.appointment.AppointmentCancelledEvent.CancelledBy;
 import com.example.taskflow.appointment.AppointmentDetails;
+import com.example.taskflow.appointment.AppointmentRescheduledEvent;
 import com.example.taskflow.appointment.AppointmentStatusChangedEvent;
 import com.example.taskflow.appointment.internal.Appointment;
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationOutboxWriterTest {
@@ -83,11 +85,11 @@ class NotificationOutboxWriterTest {
 
     @Test
     void writerThrowsWhenRepositoryFailsToEnsureRollback() {
-        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new RuntimeException("db error"));
+        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new QueryTimeoutException("db error"));
 
         appointment.setStatus("DENIED");
         assertThrows(
-                RuntimeException.class,
+                QueryTimeoutException.class, // unwrapped: answered 503, not 500
                 () -> writer.handleAppointmentStatusChanged(
                         new AppointmentStatusChangedEvent(this, AppointmentDetailsFixtures.of(appointment))));
     }
@@ -123,13 +125,48 @@ class NotificationOutboxWriterTest {
     }
 
     @Test
+    void guestTriggeredMailNeverCarriesTheTypedName() {
+        AppointmentDetails details = AppointmentDetailsFixtures.of(appointment);
+
+        writer.handleAppointmentCancelled(new AppointmentCancelledEvent(details, CancelledBy.GUEST));
+        writer.handleAppointmentRescheduled(
+                new AppointmentRescheduledEvent(details, details, AppointmentRescheduledEvent.RescheduledBy.GUEST));
+
+        ArgumentCaptor<NotificationOutbox> captor = ArgumentCaptor.forClass(NotificationOutbox.class);
+        verify(outboxRepository, times(2)).save(captor.capture());
+        for (NotificationOutbox mail : captor.getAllValues()) {
+            assertFalse(mail.getMessage().contains("John Doe"), mail.getMessage());
+            assertTrue(mail.getMessage().contains(" - Hello, your Haircut appointment"), mail.getMessage());
+        }
+    }
+
+    @Test
+    void guestTriggeredMailStopsAtTheLimitButOtherActorsStillNotify() {
+        when(outboxRepository.countMailsLike(
+                        "john@test.com",
+                        NotificationOutboxWriter.GUEST_MAIL_PATTERN,
+                        LocalDateTime.of(2026, 3, 2, 0, 30)))
+                .thenReturn((long) NotificationOutboxWriter.MAX_GUEST_MAILS_PER_WINDOW);
+        AppointmentDetails details = AppointmentDetailsFixtures.of(appointment);
+
+        writer.handleAppointmentCancelled(new AppointmentCancelledEvent(details, CancelledBy.GUEST));
+        writer.handleAppointmentRescheduled(
+                new AppointmentRescheduledEvent(details, details, AppointmentRescheduledEvent.RescheduledBy.GUEST));
+        verify(outboxRepository, never()).save(any());
+
+        writer.handleAppointmentRescheduled(
+                new AppointmentRescheduledEvent(details, details, AppointmentRescheduledEvent.RescheduledBy.CUSTOMER));
+        assertTrue(captureSaved().getMessage().contains("Dear John Doe, your Haircut"));
+    }
+
+    @Test
     void barberUnavailableCancellationExplainsWhy() {
         when(outboxRepository.save(any(NotificationOutbox.class))).thenAnswer(inv -> inv.getArgument(0));
 
         writer.handleAppointmentCancelled(new AppointmentCancelledEvent(
                 AppointmentDetailsFixtures.of(appointment), CancelledBy.BARBER_UNAVAILABLE));
 
-        assertTrue(captureSaved().getMessage().contains("Barber Alex is unavailable on that day"));
+        assertTrue(captureSaved().getMessage().contains("Barber Alex is unavailable at that time"));
     }
 
     @Test
@@ -169,10 +206,10 @@ class NotificationOutboxWriterTest {
 
     @Test
     void cancellationWriterThrowsWhenRepositoryFails() {
-        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new RuntimeException("db error"));
+        when(outboxRepository.save(any(NotificationOutbox.class))).thenThrow(new QueryTimeoutException("db error"));
 
         assertThrows(
-                RuntimeException.class,
+                QueryTimeoutException.class, // unwrapped: answered 503, not 500
                 () -> writer.handleAppointmentCancelled(
                         new AppointmentCancelledEvent(AppointmentDetailsFixtures.of(appointment), CancelledBy.ADMIN)));
     }

@@ -3,7 +3,6 @@ package com.example.taskflow.appointment;
 import com.example.taskflow.appointment.internal.AppointmentRepository;
 import com.example.taskflow.appointment.internal.AppointmentStatsSnapshot;
 import com.example.taskflow.catalog.CatalogService;
-import com.example.taskflow.catalog.ServiceItemResponse;
 import com.example.taskflow.core.LogSanitizer;
 import com.example.taskflow.core.cache.CacheConfig;
 import java.time.Clock;
@@ -87,6 +86,10 @@ class AppointmentStatsService {
             try {
                 return cache.get(key, loader);
             } catch (Cache.ValueRetrievalException e) {
+                // The query's own error, so a database outage is answered 503 and not 500.
+                if (e.getCause() instanceof RuntimeException queryFailure) {
+                    throw queryFailure;
+                }
                 throw e;
             } catch (RuntimeException e) {
                 log.warn("Stats cache unavailable, computing without it: {}", LogSanitizer.safeMessage(e));
@@ -105,7 +108,8 @@ class AppointmentStatsService {
      * Evicts availability for one concrete barber and the "No Preference (First
      * Available)" aggregate on every date of an inclusive range. The aggregate spans every
      * barber, so any single-barber availability change makes it stale. The length-aware lists
-     * ({@code <barber>-<date>-<minutes>}, for services longer than one grid step) go with them.
+     * ({@code <barber>-<date>-<minutes>}, one per duration in the catalog) go with them; if the catalog
+     * cannot be read, their keys are unknown and the whole cache is cleared instead.
      *
      * <p>Only dates inside the booking window can have entries: busy slots of any other date are
      * answered without the cache ({@code AppointmentBookingService#busyOutsideBookingWindow}), so
@@ -130,38 +134,40 @@ class AppointmentStatsService {
             cache.invalidate();
             return;
         }
-        List<Integer> longDurations = longServiceDurations();
+        List<Integer> durations;
+        try {
+            durations = serviceDurations();
+        } catch (RuntimeException e) {
+            log.warn("Could not list service durations for availability eviction: {}", LogSanitizer.safeMessage(e));
+            cache.invalidate();
+            return;
+        }
         List<String> keys = new ArrayList<>();
         for (LocalDate date = first; !date.isAfter(last); date = date.plusDays(1)) {
-            addAvailabilityKeys(keys, barberName + "-" + date, longDurations);
-            addAvailabilityKeys(keys, AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + date, longDurations);
+            addAvailabilityKeys(keys, barberName + "-" + date, durations);
+            addAvailabilityKeys(keys, AppointmentBookingService.NO_PREFERENCE_BARBER + "-" + date, durations);
         }
         CacheConfig.evictKeys(cache, keys);
     }
 
-    private static void addAvailabilityKeys(List<String> keys, String key, List<Integer> longDurations) {
+    private static void addAvailabilityKeys(List<String> keys, String key, List<Integer> durations) {
         keys.add(key);
-        for (int minutes : longDurations) {
+        for (int minutes : durations) {
             keys.add(key + "-" + minutes);
         }
     }
 
     /**
-     * Distinct durations of the bookable services that are longer than one grid step: the only
-     * ones whose busy-slot lists are cached under a length-specific key. If the catalog cannot be
-     * read, those entries simply expire with their 2-minute TTL.
+     * Distinct durations of the bookable services, resolved exactly as the busy-slots lookup does
+     * ({@link BusySlotsService#durationOrDefault}): each has its own cached list.
+     * Runs after a commit, with that transaction's connection still held: waiting here for a catalog
+     * load that needs a connection stalled every booking of a cold start (BENCHMARKS.md §102).
      */
-    private List<Integer> longServiceDurations() {
-        try {
-            return catalogService.getAllServices().stream()
-                    .map(ServiceItemResponse::durationMinutes)
-                    .filter(minutes -> minutes != null && minutes > BusySlotsService.DEFAULT_DURATION_MINUTES)
-                    .distinct()
-                    .toList();
-        } catch (RuntimeException e) {
-            log.warn("Could not list service durations for availability eviction: {}", LogSanitizer.safeMessage(e));
-            return List.of();
-        }
+    private List<Integer> serviceDurations() {
+        return catalogService.getAllServicesWithoutWaiting().stream()
+                .map(service -> BusySlotsService.durationOrDefault(service.durationMinutes()))
+                .distinct()
+                .toList();
     }
 
     /**

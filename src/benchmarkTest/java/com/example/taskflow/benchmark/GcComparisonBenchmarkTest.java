@@ -45,7 +45,6 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(
         properties = {
             "app.rate-limit.enabled=false",
-            "app.stats.cache.ttl=0",
             "spring.datasource.hikari.maximum-pool-size=10",
         })
 @Import(TestSecurityConfig.class)
@@ -60,6 +59,8 @@ class GcComparisonBenchmarkTest {
     private static final int APPOINTMENT_COUNT = 5_000;
     private static final int WARMUP_ITERATIONS = 5;
     private static final int MEASUREMENT_ITERATIONS = 10;
+    private static final String[] HOURS = {"09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00"};
+    private static final java.time.LocalDateTime CREATED = java.time.LocalDateTime.of(2026, 1, 1, 9, 0);
 
     @Autowired
     private BarberRepository barberRepository;
@@ -128,7 +129,7 @@ class GcComparisonBenchmarkTest {
         // Seed appointments — spread across barbers and services for realistic joins
         List<Appointment> appointments = new ArrayList<>(APPOINTMENT_COUNT);
         LocalDate baseDate = LocalDate.of(2026, 1, 1);
-        String[] statuses = {"PENDING", "APPROVED", "COMPLETED", "CANCELLED"};
+        String[] statuses = {"PENDING", "APPROVED", "DENIED", "CANCELLED"};
         String[] times = {"09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"};
         for (int i = 0; i < APPOINTMENT_COUNT; i++) {
             Barber barber = barbers.get(i % BARBER_COUNT);
@@ -216,11 +217,9 @@ class GcComparisonBenchmarkTest {
         System.out.println("=".repeat(80));
 
         // --- Warm up ---
-        GCStats warmupGc = new GCStats(gcBeans);
         for (int i = 0; i < WARMUP_ITERATIONS; i++) {
             loadAndMapAppointments();
         }
-        warmupGc.snapshot("Warm-up");
 
         // --- Measure ---
         GCStats measurementGc = new GCStats(gcBeans);
@@ -228,12 +227,12 @@ class GcComparisonBenchmarkTest {
         for (int i = 0; i < MEASUREMENT_ITERATIONS; i++) {
             totalNs += measureNanos(this::loadAndMapAppointments);
         }
-        measurementGc.snapshot("Measurement");
+        measurementGc.stop();
 
         double avgMs = (totalNs / (double) MEASUREMENT_ITERATIONS) / 1_000_000.0;
         double throughput = 1000.0 / avgMs;
 
-        reportResults("Entity load + DTO map", APPOINTMENT_COUNT, avgMs, throughput, warmupGc, measurementGc);
+        reportResults("Entity load + DTO map", APPOINTMENT_COUNT, avgMs, throughput, measurementGc);
     }
 
     // -----------------------------------------------------------------------
@@ -253,11 +252,9 @@ class GcComparisonBenchmarkTest {
         List<AppointmentResponse> responses = loadAndMapAppointments();
 
         // --- Warm up ---
-        GCStats warmupGc = new GCStats(gcBeans);
         for (int i = 0; i < WARMUP_ITERATIONS; i++) {
             objectMapper.writeValueAsString(responses);
         }
-        warmupGc.snapshot("Warm-up");
 
         // --- Measure ---
         GCStats measurementGc = new GCStats(gcBeans);
@@ -271,12 +268,12 @@ class GcComparisonBenchmarkTest {
                 }
             });
         }
-        measurementGc.snapshot("Measurement");
+        measurementGc.stop();
 
         double avgMs = (totalNs / (double) MEASUREMENT_ITERATIONS) / 1_000_000.0;
         double throughput = 1000.0 / avgMs;
 
-        reportResults("JSON serialization (Jackson)", APPOINTMENT_COUNT, avgMs, throughput, warmupGc, measurementGc);
+        reportResults("JSON serialization (Jackson)", APPOINTMENT_COUNT, avgMs, throughput, measurementGc);
     }
 
     // -----------------------------------------------------------------------
@@ -293,11 +290,9 @@ class GcComparisonBenchmarkTest {
         System.out.println("=".repeat(80));
 
         // --- Warm up ---
-        GCStats warmupGc = new GCStats(gcBeans);
         for (int i = 0; i < WARMUP_ITERATIONS; i++) {
             combinedApiCall();
         }
-        warmupGc.snapshot("Warm-up");
 
         // --- Measure ---
         GCStats measurementGc = new GCStats(gcBeans);
@@ -311,12 +306,12 @@ class GcComparisonBenchmarkTest {
                 }
             });
         }
-        measurementGc.snapshot("Measurement");
+        measurementGc.stop();
 
         double avgMs = (totalNs / (double) MEASUREMENT_ITERATIONS) / 1_000_000.0;
         double throughput = 1000.0 / avgMs;
 
-        reportResults("Combined (DB→DTO→JSON)", APPOINTMENT_COUNT, avgMs, throughput, warmupGc, measurementGc);
+        reportResults("Combined (DB→DTO→JSON)", APPOINTMENT_COUNT, avgMs, throughput, measurementGc);
     }
 
     // -----------------------------------------------------------------------
@@ -336,11 +331,9 @@ class GcComparisonBenchmarkTest {
         System.out.println("=".repeat(80));
 
         // --- Warm up ---
-        GCStats warmupGc = new GCStats(gcBeans);
         for (int i = 0; i < 3; i++) {
             allocateRecords(allocationCount / 10);
         }
-        warmupGc.snapshot("Warm-up");
 
         // --- Measure ---
         GCStats measurementGc = new GCStats(gcBeans);
@@ -348,7 +341,7 @@ class GcComparisonBenchmarkTest {
         for (int i = 0; i < 5; i++) {
             totalNs += measureNanos(() -> allocateRecords(allocationCount));
         }
-        measurementGc.snapshot("Measurement");
+        measurementGc.stop();
 
         double avgMs = (totalNs / 5.0) / 1_000_000.0;
         double throughputPerSec = (allocationCount * 1000.0) / avgMs;
@@ -360,7 +353,7 @@ class GcComparisonBenchmarkTest {
         System.out.printf("  %-40s %12s %16.0f%n", "Record allocation", "", throughputPerSec);
 
         System.out.println("\n  GC activity during measurement (" + measurementGc.name + "):");
-        measurementGc.printDelta(warmupGc);
+        measurementGc.print();
         System.out.println();
     }
 
@@ -387,17 +380,17 @@ class GcComparisonBenchmarkTest {
         for (int i = 0; i < count; i++) {
             records.add(new AppointmentResponse(
                     (long) i,
-                    java.util.UUID.randomUUID().toString(),
+                    "00000000-0000-0000-0000-" + i, // not randomUUID(): its cost would hide the allocation's
                     "Customer " + i,
                     "customer" + i + "@test.com",
                     "+1-555-" + i,
                     "Barber " + (i % 100),
                     LocalDate.of(2026, 1, 1).plusDays(i % 365),
-                    String.format("%02d:00", i % 24),
+                    HOURS[i % HOURS.length],
                     "Service " + (i % 50),
                     "PENDING",
-                    java.time.LocalDateTime.now(),
-                    java.time.LocalDateTime.now()));
+                    CREATED,
+                    CREATED));
         }
         return records;
     }
@@ -410,8 +403,7 @@ class GcComparisonBenchmarkTest {
     }
 
     /** Prints benchmark results table. */
-    private void reportResults(
-            String label, int rowCount, double avgMs, double throughput, GCStats warmup, GCStats measurement) {
+    private void reportResults(String label, int rowCount, double avgMs, double throughput, GCStats measurement) {
         System.out.println();
         System.out.printf("  %-40s %12s %12s%n", "Metric", "Value", "");
         System.out.println("  " + "-".repeat(65));
@@ -420,7 +412,7 @@ class GcComparisonBenchmarkTest {
         System.out.printf("  %-40s %12d rows%n", "Row count", rowCount);
 
         System.out.println("\n  GC activity during measurement (" + measurement.name + "):");
-        measurement.printDelta(warmup);
+        measurement.print();
 
         // Summary line for easy parsing
         System.out.println();
@@ -451,40 +443,21 @@ class GcComparisonBenchmarkTest {
             }
         }
 
-        void snapshot(String phase) {
-            long totalPause = 0;
-            long totalCount = 0;
+        /** Ends the phase that started with the constructor: call it before anything else allocates. */
+        void stop() {
+            var beans = ManagementFactory.getGarbageCollectorMXBeans();
             for (int i = 0; i < collectionCounts.length; i++) {
-                var bean = ManagementFactory.getGarbageCollectorMXBeans().get(i);
-                long newCount = bean.getCollectionCount() - collectionCounts[i];
-                long newTime = bean.getCollectionTime() - collectionTimes[i];
-                totalCount += newCount;
-                totalPause += newTime;
+                collectionCounts[i] = beans.get(i).getCollectionCount() - collectionCounts[i];
+                collectionTimes[i] = beans.get(i).getCollectionTime() - collectionTimes[i];
             }
         }
 
-        void printDelta(GCStats baseline) {
-            long totalGcCount = 0;
-            long totalGcTime = 0;
-            var currentBeans = ManagementFactory.getGarbageCollectorMXBeans();
-            for (int i = 0; i < currentBeans.size(); i++) {
-                long count = currentBeans.get(i).getCollectionCount() - baseline.collectionCounts[i];
-                long time = currentBeans.get(i).getCollectionTime() - baseline.collectionTimes[i];
-                if (count > 0) {
-                    System.out.printf(
-                            "    %-30s %5d collections  %6d ms total%n",
-                            currentBeans.get(i).getName(), count, time);
-                    totalGcCount += count;
-                    totalGcTime += time;
-                }
-            }
-            if (totalGcCount > 0) {
-                System.out.printf("    %-30s %5d collections  %6d ms total%n", "TOTAL", totalGcCount, totalGcTime);
+        void print() {
+            var beans = ManagementFactory.getGarbageCollectorMXBeans();
+            for (int i = 0; i < collectionCounts.length; i++) {
                 System.out.printf(
-                        "    %-30s %5s  %6.2f ms avg pause%n",
-                        "Average pause", "", (double) totalGcTime / totalGcCount);
-            } else {
-                System.out.println("    No GC collections during this phase.");
+                        "    %-30s %5d collections  %6d ms total%n",
+                        beans.get(i).getName(), collectionCounts[i], collectionTimes[i]);
             }
         }
 
@@ -506,7 +479,8 @@ class GcComparisonBenchmarkTest {
                     return "ZGC";
                 }
                 if (name.contains("G1")) return "G1GC";
-                if (name.contains("Parallel")) return "ParallelGC";
+                if (name.startsWith("PS ")) return "ParallelGC"; // "PS Scavenge", "PS MarkSweep"
+                if (name.equals("Copy") || name.equals("MarkSweepCompact")) return "SerialGC";
                 if (name.contains("Shenandoah")) return "Shenandoah";
             }
             return "Unknown";

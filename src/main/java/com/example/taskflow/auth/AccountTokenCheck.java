@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,8 +37,9 @@ import org.springframework.transaction.TransactionException;
  * {@link #revokeAllTokens} applies at once on this replica; a change made elsewhere (another replica,
  * or straight in the database) applies within that interval.
  *
- * <p>If there is no fresh cached state and the database cannot be read, authentication fails.
- * An outage never extends the cache lifetime.
+ * <p>If there is no fresh cached state and the database cannot be read, authentication fails: an
+ * outage never extends the cache lifetime for {@link #validate}. {@link #emailVerified} does fall
+ * back to an older state then, but only behind an accepted token.
  */
 @Component
 class AccountTokenCheck {
@@ -61,6 +63,9 @@ class AccountTokenCheck {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
+    /** Counts changes made here, so a read that one overtook does not leave the old state in the cache. */
+    private final AtomicLong changes = new AtomicLong();
+
     private final AtomicReference<Instant> lastWarning = new AtomicReference<>(Instant.EPOCH);
 
     @Autowired
@@ -72,11 +77,6 @@ class AccountTokenCheck {
         this.users = users;
         this.events = events;
         this.clock = clock;
-    }
-
-    /** The version a new token of this account carries (0 for an unknown account). */
-    int tokenVersion(String username) {
-        return current(username).map(AccountState::tokenVersion).orElse(0);
     }
 
     /**
@@ -149,12 +149,13 @@ class AccountTokenCheck {
         if (users.incrementTokenVersion(username) == 0) {
             return;
         }
-        cache.remove(key(username));
+        forget(username);
         events.publishEvent(new AccountTokensRevokedEvent(username));
     }
 
     /** Drops the cached state, so the next check reads the account again (a change made in the database). */
     void forget(String username) {
+        changes.incrementAndGet();
         cache.remove(key(username));
     }
 
@@ -172,6 +173,7 @@ class AccountTokenCheck {
     private Optional<AccountState> load(String username) {
         String key = key(username);
         Instant now = Instant.now(clock);
+        long changesBefore = changes.get();
         Optional<AccountState> state = users.findTokenState(username)
                 .map(row -> new AccountState(row.getTokenVersion(), row.getRole(), row.getEmailVerifiedAt() != null));
         if (cache.size() >= MAX_CACHED) {
@@ -181,6 +183,10 @@ class AccountTokenCheck {
             }
         }
         cache.put(key, new Cached(state, now));
+        // Checked after the put: a change from here on removes the entry itself.
+        if (changes.get() != changesBefore) {
+            cache.remove(key);
+        }
         return state;
     }
 

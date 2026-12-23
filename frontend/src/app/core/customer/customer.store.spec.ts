@@ -7,6 +7,7 @@ import { CustomerStore } from './customer.store';
 import { AppointmentPage } from '../../types/api';
 import { AppointmentsApi } from '../api/appointments-api';
 import { AuthState } from '../auth/auth.state';
+import { FlashMessages } from '../ui/flash-messages';
 
 @Component({ template: '' })
 class TestHost {
@@ -152,6 +153,22 @@ describe('CustomerStore', () => {
 
     expect(store.isCancelling()).toBe(false);
     expect(store.cancelErrorMessage()).toBeNull();
+    expect(TestBed.inject(FlashMessages).successMessage()).toContain('Booking cancelled.');
+  });
+
+  it('drops answers that arrive after the session ended', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    store.cancelAppointment('a');
+    store.exportCalendar('b');
+    const moved = store.rescheduleAppointment('c', '2026-08-03', '10:00');
+    const requests = httpMock.match((r) => /appointments\/[abc]/.test(r.url));
+    expect(requests).toHaveLength(3);
+
+    TestBed.inject(AuthState).clear();
+
+    expect(requests.every((r) => r.cancelled)).toBe(true);
+    await expect(moved).resolves.toBe(false);
+    expect(TestBed.inject(FlashMessages).successMessage()).toBeNull();
   });
 
   it('should skip cancellation if the user does not confirm', () => {
@@ -326,6 +343,20 @@ describe('CustomerStore', () => {
     expect(store.cancelErrorMessage()).toBeNull();
     expect(store.isCancelling()).toBe(false);
     httpMock.match(() => true);
+  });
+
+  it("never shows the previous customer's bookings while the next customer's load", () => {
+    expect(store.appointments()).toHaveLength(1);
+
+    // Nothing reads the list while signed out (the portal shows no bookings then).
+    TestBed.inject(AuthState).clear();
+    fixture.detectChanges();
+    TestBed.inject(AuthState).applyRole('ROLE_CUSTOMER', 'bob@example.com');
+    fixture.detectChanges();
+
+    const pending = httpMock.expectOne((r) => r.url.includes('/api/v1/customer/appointments'));
+    expect(store.appointments()).toEqual([]);
+    pending.flush(mockAppointments);
   });
 
   it('does not show a stale cancel error for a 401 (the expiry flow explains it)', () => {

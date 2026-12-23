@@ -350,6 +350,10 @@
             "format": "date",
             "type": "string"
           },
+          "bookingEndTime": {
+            "example": "11:30",
+            "type": "string"
+          },
           "bookingTime": {
             "type": "string"
           },
@@ -380,6 +384,7 @@
         "required": [
           "barberName",
           "bookingDate",
+          "bookingEndTime",
           "bookingTime",
           "customerEmail",
           "customerName",
@@ -873,6 +878,10 @@
             "maximum": 9999,
             "minimum": 0,
             "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -899,6 +908,10 @@
           },
           "sortOrder": {
             "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
             "type": "integer"
           }
         },
@@ -1032,6 +1045,10 @@
           "price": {
             "exclusiveMinimum": 0,
             "type": "number"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1063,6 +1080,10 @@
           },
           "price": {
             "type": "number"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1318,7 +1339,7 @@
                 }
               }
             },
-            "description": "Idempotency-Key already used for a different request"
+            "description": "Idempotency-Key already used for a different request, or slot just taken"
           }
         },
         "security": [],
@@ -1366,6 +1387,16 @@
               }
             },
             "description": "Appointment was not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking changed concurrently"
           }
         },
         "summary": "Cancel an appointment (soft cancel: the booking is kept with status CANCELLED)",
@@ -1763,6 +1794,16 @@
               }
             },
             "description": "Booking not found or verification failed (the same answer for both)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking changed concurrently"
           }
         },
         "security": [],
@@ -2458,6 +2499,16 @@
               }
             },
             "description": "Invalid barber data"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A barber with that name or e-mail exists"
           }
         },
         "summary": "Add a new barber",
@@ -2759,10 +2810,57 @@
                 }
               }
             },
-            "description": "Booking cancellations not confirmed or preview changed"
+            "description": "Booking cancellations not confirmed, preview changed, or the same time off exists"
           }
         },
         "summary": "Add time-off for a barber",
+        "tags": [
+          "Barber Management"
+        ]
+      }
+    },
+    "/api/v1/barbers/{barberId}/time-off/{timeOffId}": {
+      "delete": {
+        "description": "The dates become bookable again. Bookings the time off cancelled stay cancelled.",
+        "operationId": "deleteTimeOff",
+        "parameters": [
+          {
+            "description": "Barber database ID",
+            "in": "path",
+            "name": "barberId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Time-off database ID",
+            "in": "path",
+            "name": "timeOffId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Time-off period removed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Barber or time-off period not found"
+          }
+        },
+        "summary": "Remove time-off of a barber",
         "tags": [
           "Barber Management"
         ]
@@ -2823,6 +2921,16 @@
               }
             },
             "description": "Barber not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The same time off already exists"
           }
         },
         "summary": "Preview the upcoming bookings a time-off period would cancel",
@@ -2911,6 +3019,16 @@
               }
             },
             "description": "Invalid service data"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service with that name exists"
           }
         },
         "summary": "Create a new service (Admin Access)",
@@ -3050,6 +3168,16 @@
               }
             },
             "description": "Service not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A service with that name exists, or someone else changed this one"
           }
         },
         "summary": "Update a service (Admin Access)",
@@ -3314,7 +3442,7 @@
                 }
               }
             },
-            "description": "A product with that name exists"
+            "description": "A product with that name exists, or someone else changed this one"
           }
         },
         "summary": "Update a retail product (Admin Access)",
@@ -3401,6 +3529,9 @@
           },
           "401": {
             "description": "Not authenticated"
+          },
+          "403": {
+            "description": "Email address not verified yet"
           }
         },
         "summary": "Get all appointments for the logged-in customer",
@@ -3440,6 +3571,9 @@
           "401": {
             "description": "Not authenticated"
           },
+          "403": {
+            "description": "Email address not verified yet"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3449,6 +3583,16 @@
               }
             },
             "description": "Appointment not found or not owned by user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking changed concurrently"
           }
         },
         "summary": "Cancel my appointment",
@@ -3503,6 +3647,9 @@
             },
             "description": "Invalid date"
           },
+          "403": {
+            "description": "Email address not verified yet"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3553,6 +3700,9 @@
               }
             },
             "description": "Calendar content and suggested .ics filename"
+          },
+          "403": {
+            "description": "Email address not verified yet"
           },
           "404": {
             "content": {
@@ -3624,6 +3774,9 @@
               }
             },
             "description": "Invalid slot or outside booking window"
+          },
+          "403": {
+            "description": "Email address not verified yet"
           },
           "404": {
             "content": {

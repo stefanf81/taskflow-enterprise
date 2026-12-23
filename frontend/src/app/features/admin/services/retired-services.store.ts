@@ -1,14 +1,14 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { merge } from 'rxjs';
+import { merge, takeUntil } from 'rxjs';
 import { serviceItemResponseListSchema } from '@taskflow/schemas';
 import { ServiceItem } from '../../../types/api';
 import { CatalogApi } from '../../../core/api/catalog-api';
 import { extractApiError } from '../../../core/api/extract-api-error';
 import { AuthState } from '../../../core/auth/auth.state';
 import { ServiceCatalogStore } from '../../../core/catalog/service-catalog.store';
-import { refreshResource, safeResourceValue } from '../../../core/resource-utils';
+import { hasLoadedOnce, refreshResource, safeResourceValue } from '../../../core/resource-utils';
 import { SessionEvents } from '../../../core/session-events';
 
 /**
@@ -42,7 +42,8 @@ export class RetiredServicesStore {
 
   /** Error-safe: an empty list (never a throw) while loading or after a failed load. */
   readonly services = safeResourceValue<ServiceItem[]>(this.retiredResource, []);
-  readonly isLoading = this.retiredResource.isLoading;
+  /** Whether there is a list; it stays true while a reload runs, so the rows stay on screen. */
+  readonly hasLoaded = hasLoadedOnce(this.retiredResource);
   readonly errorMessage = computed(() =>
     this.retiredResource.error() ? 'Could not load retired services.' : null,
   );
@@ -60,9 +61,14 @@ export class RetiredServicesStore {
         this.retiredResource.set([]);
         this.refreshTick.update((n) => n + 1);
         this.restoringId.set(null);
-        this.actionErrorMessage.set(null);
-        this.actionSuccessMessage.set(null);
+        this.clearMessages();
       });
+  }
+
+  /** The result of a restore goes with the next action, or when the owner leaves the section. */
+  clearMessages(): void {
+    this.actionErrorMessage.set(null);
+    this.actionSuccessMessage.set(null);
   }
 
   loadRetired(): void {
@@ -71,12 +77,11 @@ export class RetiredServicesStore {
 
   restore(service: ServiceItem): void {
     if (this.restoringId() !== null) return;
-    this.actionErrorMessage.set(null);
-    this.actionSuccessMessage.set(null);
+    this.clearMessages();
     this.restoringId.set(service.id);
     this.catalogApi
       .restoreService(service.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (restored) => {
           this.restoringId.set(null);

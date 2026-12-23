@@ -4,6 +4,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
+import { routes } from './app.routes';
 import { AuthState } from './core/auth/auth.state';
 
 describe('App shell', () => {
@@ -42,6 +43,12 @@ describe('App shell', () => {
       }
     }
   }
+
+  it('gives the not-found page a main landmark', () => {
+    const notFound = routes.find((route) => route.path === '**')!.component!;
+    const page = TestBed.createComponent(notFound).nativeElement as HTMLElement;
+    expect(page.querySelector('main h1')).not.toBeNull();
+  });
 
   it('compiles and renders the routed shell', () => {
     expect(app).toBeTruthy();

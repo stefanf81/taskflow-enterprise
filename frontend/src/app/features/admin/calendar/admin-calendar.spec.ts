@@ -16,6 +16,7 @@ const booking = (
   barberName,
   bookingDate,
   bookingTime,
+  bookingEndTime: '17:00',
   serviceType: 'Cut',
   status: 'APPROVED',
 });

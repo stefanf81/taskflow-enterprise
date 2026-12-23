@@ -15,9 +15,14 @@ shared/schemas/
 ├── src/
 │   ├── index.ts        # Re-exports all schemas and types
 │   ├── appointment.ts  # Booking creation, updates, SSE events, and dashboard models
+│   ├── admin-calendar.ts # The owner's calendar
 │   ├── auth.ts         # Login, registration, and user identity models
 │   ├── catalog.ts      # Services and barber catalog models
+│   ├── errors.ts       # Error bodies
+│   ├── formats.ts      # Shared field formats
 │   ├── review.ts       # Customer reviews and barber ratings models
+│   ├── shop.ts         # Shop clock, rules and opening hours
+│   ├── storefront.ts   # Retail products and the announcement
 │   └── generated/      # Structural response contracts generated from api/openapi.json (not exported)
 └── package.json
 ```
@@ -70,9 +75,13 @@ The schemas are written with `zod/mini`, the functional API of the same `zod` 4 
 
 ## Quality Gates
 
-To verify that the shared package dependencies are intact and the lockfile is clean:
+This package has no tests of its own: the frontend's type check and unit tests (including the parity specs against `src/generated/`) cover it.
 
 ```bash
 # from the repository root
-npm ci --workspace shared/schemas
+npm ci
+npm run lint:all
+npm run test:frontend
 ```
+
+Always install the whole workspace. `npm ci --workspace shared/schemas` deletes the root `node_modules` and reinstalls this package only.

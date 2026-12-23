@@ -27,7 +27,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
                 .thenReturn(new SliceImpl<>(List.of(appointment(1, AppointmentStatus.PENDING, TOMORROW, "10:00"))));
         stubStats(new AppointmentStats(1L, 1L, 0L, 0L, 0L, 0, 0.0), 31);
 
-        AppointmentDashboardResponse response = queryService.getAllAppointments(null, null, 0, 10);
+        AppointmentDashboardResponse response = queryService.getAllAppointments(null, null, null, null, 0, 10);
 
         // the total comes from the cached count, not from a COUNT(*) per request
         assertEquals(31, response.page().getTotalElements());
@@ -43,7 +43,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class))).thenReturn(new SliceImpl<>(List.of()));
         stubStats(new AppointmentStats(4L, 2L, 1L, 1L, 0L, 0, 25.0), 4);
 
-        AppointmentDashboardResponse response = queryService.getAllAppointments("", "  ", 0, 10);
+        AppointmentDashboardResponse response = queryService.getAllAppointments("", "  ", null, null, 0, 10);
 
         assertEquals(25, response.stats().progress());
         verify(appointmentRepository, never()).findAll(any(Specification.class), any(Pageable.class));
@@ -56,9 +56,9 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
                 .thenReturn(new PageImpl<>(List.of()));
         stubStats(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0), 0);
 
-        queryService.getAllAppointments("PENDING", "John", 0, 10);
-        queryService.getAllAppointments(null, "john@test.com", 0, 10);
-        queryService.getAllAppointments("OVERDUE", "john", 0, 10);
+        queryService.getAllAppointments("PENDING", "John", null, null, 0, 10);
+        queryService.getAllAppointments(null, "john@test.com", null, null, 0, 10);
+        queryService.getAllAppointments("OVERDUE", "john", null, null, 0, 10);
 
         verify(appointmentRepository, times(3)).findAll(any(Specification.class), any(Pageable.class));
         verify(appointmentRepository, never()).findPageWithoutCount(any(Pageable.class));
@@ -83,13 +83,22 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
 
         assertEquals(
                 34,
-                queryService.getAllAppointments("pending", null, 0, 10).page().getTotalElements());
+                queryService
+                        .getAllAppointments("pending", null, null, null, 0, 10)
+                        .page()
+                        .getTotalElements());
         assertEquals(
                 4,
-                queryService.getAllAppointments("pending", null, 0, 10).page().getTotalPages());
+                queryService
+                        .getAllAppointments("pending", null, null, null, 0, 10)
+                        .page()
+                        .getTotalPages());
         assertEquals(
                 17,
-                queryService.getAllAppointments("OVERDUE", null, 0, 10).page().getTotalElements());
+                queryService
+                        .getAllAppointments("OVERDUE", null, null, null, 0, 10)
+                        .page()
+                        .getTotalElements());
 
         // Still no Specification/COUNT(*) pair: the count is the status index's own.
         verify(appointmentRepository, never()).findAll(any(Specification.class), any(Pageable.class));
@@ -105,7 +114,10 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
 
         assertEquals(
                 12,
-                queryService.getAllAppointments("CANCELLED", null, 0, 10).page().getTotalElements());
+                queryService
+                        .getAllAppointments("CANCELLED", null, null, null, 0, 10)
+                        .page()
+                        .getTotalElements());
     }
 
     @Test
@@ -120,7 +132,10 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
 
         assertEquals(
                 1,
-                queryService.getAllAppointments("PENDING", null, 0, 10).page().getTotalElements());
+                queryService
+                        .getAllAppointments("PENDING", null, null, null, 0, 10)
+                        .page()
+                        .getTotalElements());
         verify(appointmentRepository, never()).countByStatus(any());
     }
 
@@ -130,7 +145,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         stubStats(new AppointmentStats(0L, 0L, 0L, 0L, 0L, 0, 0.0), 0);
         org.mockito.ArgumentCaptor<Pageable> pageable = org.mockito.ArgumentCaptor.forClass(Pageable.class);
 
-        queryService.getAllAppointments(null, null, 2, 50);
+        queryService.getAllAppointments(null, null, null, null, 2, 50);
 
         verify(appointmentRepository).findPageWithoutCount(pageable.capture());
         assertEquals(
@@ -167,7 +182,8 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
     @Test
     void testGetAllAppointments_UnknownStatusIsRejected() {
         IllegalArgumentException ex = assertThrows(
-                IllegalArgumentException.class, () -> queryService.getAllAppointments("BOGUS", null, 0, 10));
+                IllegalArgumentException.class,
+                () -> queryService.getAllAppointments("BOGUS", null, null, null, 0, 10));
         assertTrue(ex.getMessage().contains("Unknown status"));
         verifyNoInteractions(statsService);
     }
@@ -189,7 +205,7 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
         when(appointmentRepository.findPageWithoutCount(any(Pageable.class)))
                 .thenReturn(new SliceImpl<>(fullPageOfTen(), PageRequest.of(0, 10), true));
 
-        AppointmentDashboardResponse response = queryService.getAllAppointments(null, null, 0, 10);
+        AppointmentDashboardResponse response = queryService.getAllAppointments(null, null, null, null, 0, 10);
 
         assertEquals(11, response.page().getTotalElements());
         assertEquals(2, response.page().getTotalPages());
@@ -209,10 +225,13 @@ class AppointmentQueryServiceTest extends AppointmentServiceTestSupport {
 
     @Test
     void testPaginationRejectsNegativeBoundsAndIntegerOffsetOverflow() {
-        assertThrows(IllegalArgumentException.class, () -> queryService.getAllAppointments(null, null, -1, 10));
-        assertThrows(IllegalArgumentException.class, () -> queryService.getAllAppointments(null, null, 0, 0));
         assertThrows(
-                IllegalArgumentException.class, () -> queryService.getAllAppointments(null, null, 21_474_837, 100));
+                IllegalArgumentException.class, () -> queryService.getAllAppointments(null, null, null, null, -1, 10));
+        assertThrows(
+                IllegalArgumentException.class, () -> queryService.getAllAppointments(null, null, null, null, 0, 0));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> queryService.getAllAppointments(null, null, null, null, 21_474_837, 100));
         assertThrows(
                 IllegalArgumentException.class, () -> queryService.getMyAppointments("john@test.com", 21_474_837, 100));
         verifyNoInteractions(appointmentRepository, statsService);

@@ -38,9 +38,13 @@ permissions:
 # The event is part of the group so a push to main cannot cancel the nightly
 # schedule or a manual `run_tests` dispatch that is running on the same ref
 # (run 37227832537 was cancelled this way two minutes after it started).
-# Superseded runs of the same kind (PR, main push, ...) are still cancelled.
+# Superseded runs of the same kind are cancelled, except pushes to main: those
+# get a group per commit. `changes` compares a push only with the commit before
+# it, so what a cancelled run should have tested stayed untested until the
+# nightly. (`cancel-in-progress: false` is not enough: GitHub keeps one pending
+# run per group and cancels it when a third push arrives.)
 concurrency:
-  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: taskflow-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -156,6 +160,13 @@ jobs:
               - 'scripts/verify.test.cjs'
               - 'scripts/check-dependency-tree.js'
               - 'scripts/check-dependency-tree.test.cjs'
+              - 'update-mcp.sh'
+              - 'scripts/update-mcp.test.cjs'
+              - 'scripts/sync-api-types.js'
+              - 'scripts/sync-api-types.test.cjs'
+              - 'scripts/benchmark-cds-startup.sh'
+              - 'scripts/benchmark-glibc-tuning.sh'
+              - 'scripts/shell-scripts.test.cjs'
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.github/scripts/**'
@@ -167,6 +178,13 @@ jobs:
               - 'scripts/zap_scan_health.py'
               - 'scripts/test_zap_scan_health.py'
               - '.zap/**'
+              # Read by workflow-policy.test.cjs: image pins, containerConfigTest inputs.
+              - 'Dockerfile'
+              - 'frontend/Dockerfile'
+              - 'docker-compose.yml'
+              - 'docs/deployment/**'
+              - 'build.gradle'
+              - 'src/containerConfigTest/**'
 
             renovate_validator:
               - .github/renovate.json
@@ -217,6 +235,8 @@ jobs:
               - scripts/benchmark-cds-startup.sh
               - scripts/benchmark-glibc-tuning.sh
               - frontend/nginx*.conf
+              - frontend/Dockerfile
+              - frontend/angular.json
               - frontend/src/styles.css
 
             docker_frontend:
@@ -347,6 +367,15 @@ jobs:
       - name: Test the lockfile and dependency-tree guard
         run: node --test scripts/check-dependency-tree.test.cjs
 
+      - name: Test the MCP updater
+        run: node --test scripts/update-mcp.test.cjs
+
+      - name: Test the API type generator
+        run: node --test scripts/sync-api-types.test.cjs
+
+      - name: Test the start and benchmark scripts without Docker
+        run: node --test scripts/shell-scripts.test.cjs
+
       - name: Test workflow policy guards
         run: node --test .github/scripts/workflow-policy.test.cjs
 
@@ -421,11 +450,14 @@ jobs:
     # needs just the JAR for E2E, which `package` builds; `backend-gate`
     # accepts this job as skipped. `container_config` runs the
     # containerConfigTest guards here without the rest of the backend pipeline.
+    # `[gradle-refresh]` (see Set up Gradle) must work on an empty commit, which
+    # no path filter selects.
     if: |
       needs.changes.outputs.renovate == 'true' ||
       needs.changes.outputs.backend == 'true' ||
       needs.changes.outputs.docker_backend == 'true' ||
       needs.changes.outputs.container_config == 'true' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[gradle-refresh]')) ||
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'schedule'
 
@@ -457,8 +489,8 @@ jobs:
       # this entry, and every job restoring it then fails the same way: on 2026-11-21 Backend
       # build, Backend Package and Dependency Submission all failed on kotlin-bom 2.4.21 "not
       # found" while `backend-integration`, which keeps its own entry, resolved it. To rewrite
-      # the entry, push a commit to `main` whose message contains `[gradle-refresh]`: its
-      # backend job re-resolves every dependency and saves the entry for that new SHA. (A
+      # the entry, push a commit to `main` whose message contains `[gradle-refresh]` (it may be
+      # empty: the job's `if` checks the marker too): its backend job re-resolves every dependency and saves the entry for that new SHA. (A
       # dispatch cannot do it: GitHub cache entries are immutable, and the entry for the
       # dispatched SHA was already saved by its push run.)
       - name: Set up Gradle
@@ -1205,7 +1237,6 @@ jobs:
             --read-only \
             --tmpfs /tmp:uid=10001,gid=10001 \
             --tmpfs /var/cache/nginx:uid=10001,gid=10001 \
-            --tmpfs /var/run:uid=10001,gid=10001 \
             --cap-drop ALL \
             --security-opt no-new-privileges:true \
             taskflow-e2e-frontend

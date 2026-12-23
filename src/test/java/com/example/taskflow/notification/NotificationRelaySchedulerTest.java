@@ -102,7 +102,6 @@ class NotificationRelaySchedulerTest {
         verify(outboxRepository, times(3)).findClaimableForUpdate(anyInt(), any(Instant.class), any(Pageable.class));
         // 50 + 50 + 20 rows in chunks of SEND_BATCH_SIZE (10): 5 + 5 + 2 sends.
         verify(sender, times(12)).process(anyList());
-        verify(sender, never()).process(any(NotificationSender.Claim.class));
         verify(outboxRepository, times(1)).findStaleProcessing(any(Instant.class), any(Pageable.class));
     }
 

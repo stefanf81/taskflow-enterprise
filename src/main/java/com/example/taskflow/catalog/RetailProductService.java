@@ -2,6 +2,7 @@ package com.example.taskflow.catalog;
 
 import com.example.taskflow.catalog.internal.RetailProduct;
 import com.example.taskflow.catalog.internal.RetailProductRepository;
+import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.util.List;
 import org.springframework.cache.annotation.Cacheable;
@@ -46,13 +47,18 @@ class RetailProductService {
 
     public RetailProductResponse update(Long id, RetailProductRequest request) {
         RetailProduct product = find(id);
+        if (request.version() != null && request.version() != product.getVersion()) {
+            throw new ConflictException(
+                    "Someone else changed this product. Open it again to edit the current version.");
+        }
         String name = request.name().trim();
         if (repository.existsByNameIgnoreCaseAndIdNot(name, id)) {
             throw nameConflict(name);
         }
         apply(product, name, request);
         events.publishEvent(new RetailProductsChangedEvent());
-        return RetailProductResponse.fromEntity(repository.save(product));
+        // Flushed, so the response carries the new version.
+        return RetailProductResponse.fromEntity(repository.saveAndFlush(product));
     }
 
     public void delete(Long id) {

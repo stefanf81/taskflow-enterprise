@@ -1,6 +1,6 @@
 package com.example.taskflow.review;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +21,6 @@ class ReviewModuleTest {
 
     @Test
     void barberRatingsAreComputedFromTheReviews() {
-        assertNotNull(reviews.getBarberRatings());
+        assertFalse(reviews.getBarberRatings().isEmpty(), "the seeded reviews are rated");
     }
 }

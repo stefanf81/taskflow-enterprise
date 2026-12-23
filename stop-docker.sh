@@ -5,6 +5,9 @@
 # Safely spins down the container orchestration, cleans up networks, and preserves volumes.
 # =========================================================================================
 
+# Exit on the first failure: without it the script reported success when Compose had failed.
+set -euo pipefail
+
 # Automatically move to the directory where this script is located
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 cd "$SCRIPT_DIR"

@@ -62,7 +62,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * End-to-end regression tests (MockMvc + the real H2 schema, Flyway V1-V28) for the booking
+ * End-to-end regression tests (MockMvc + the real schema on PostgreSQL) for the booking
  * rules: grid/duration/overlap (BKG-1), date window and per-e-mail limit (BKG-2), admin status
  * transitions (BKG-3), busy-slot failure handling (BKG-4), soft cancel and its notifications
  * (BKG-5), roster changes (BKG-6), unknown barber (BKG-9), search/status filter/price snapshot
@@ -310,19 +310,15 @@ class BookingRulesIntegrationTest {
 
     @Test
     void noPreferenceNeverAssignsABarberWhoIsAlreadyBooked() throws Exception {
-        book("named@example.com", TUE, "10:00");
+        // The first one gets the barber who is tried first; the second must get somebody else.
+        String first = book("first@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT)
+                .get("barberName")
+                .asText();
+        String second = book("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT)
+                .get("barberName")
+                .asText();
 
-        ResultActions result = postBooking(
-                request("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:00", CUT));
-        String assigned = result.andReturn().getResponse().getStatus() == 201
-                ? objectMapper
-                        .readTree(result.andReturn().getResponse().getContentAsString())
-                        .get("barberName")
-                        .asText()
-                : null;
-        if (assigned != null) {
-            assertTrue(!BARBER.equals(assigned), "the busy barber must not be assigned, got " + assigned);
-        }
+        assertTrue(!first.equals(second), "the busy barber must not be assigned, got " + second + " twice");
         postBooking(request("any@example.com", AppointmentBookingService.NO_PREFERENCE_BARBER, TUE, "10:30", CUT))
                 .andExpect(status().isBadRequest());
     }
@@ -504,7 +500,7 @@ class BookingRulesIntegrationTest {
     // ── BKG-5 ─────────────────────────────────────────────────────────────────
 
     @Test
-    void cancellingSoftCancelsFreesTheSlotAndTheSlotCanBeRebookedOnH2() throws Exception {
+    void cancellingSoftCancelsFreesTheSlotAndTheSlotCanBeRebooked() throws Exception {
         JsonNode created = book("cancel@example.com", TUE, "10:00");
         long id = created.get("id").asLong();
         assertEquals(List.of("10:00"), busySlots(BARBER, TUE));
@@ -716,10 +712,52 @@ class BookingRulesIntegrationTest {
                 mails.get(0).getMessage());
         assertTrue(
                 mails.get(0).getMessage().contains("unavailable"), mails.get(0).getMessage());
-        // wed was APPROVED earlier (1 mail) and is now cancelled (second mail)
-        assertEquals(2, outboxFor("wed@example.com").size());
+        // wed was APPROVED earlier; that mail was still waiting, so the cancellation replaced it
+        List<NotificationOutbox> wedMails = outboxFor("wed@example.com");
+        assertEquals(1, wedMails.size());
+        assertTrue(wedMails.getFirst().getMessage().contains("has been cancelled"));
         assertEquals(0, outboxFor("thu@example.com").size());
         assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+    }
+
+    @Test
+    void timeOffCanBeRemovedOnceAndNotAddedTwiceOrForYears() throws Exception {
+        long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
+        String url = "/api/v1/barbers/" + barberId + "/time-off";
+        postTimeOff(url, TUE, WED).andExpect(status().isCreated());
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+
+        postTimeOff(url, TUE, WED).andExpect(status().isConflict());
+        postTimeOff(url, TUE, TUE.plusDays(366)).andExpect(status().isBadRequest());
+        // An overlapping period is allowed: extending a sick leave.
+        postTimeOff(url, WED, THU).andExpect(status().isCreated());
+
+        long id = barberTimeOffRepository.findByBarberId(barberId).stream()
+                .filter(timeOff -> timeOff.getStartDate().equals(TUE))
+                .findFirst()
+                .orElseThrow()
+                .getId();
+        // Only under its own barber.
+        long other = ensureBarber("Other Barber").getId();
+        deleteTimeOff("/api/v1/barbers/" + other + "/time-off/" + id).andExpect(status().isNotFound());
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, TUE));
+
+        deleteTimeOff(url + "/" + id).andExpect(status().isNoContent());
+        assertEquals(List.of(), busySlots(BARBER, TUE), "removing it frees the cached day at once");
+        assertEquals(BusySlotsService.ALL_SLOTS, busySlots(BARBER, WED), "the other period still covers it");
+        deleteTimeOff(url + "/" + id).andExpect(status().isNotFound());
+    }
+
+    private ResultActions postTimeOff(String url, LocalDate start, LocalDate end) throws Exception {
+        return mockMvc.perform(post(url)
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        Map.of("startDate", start.toString(), "endDate", end.toString()))));
+    }
+
+    private ResultActions deleteTimeOff(String url) throws Exception {
+        return mockMvc.perform(delete(url).header("Authorization", adminToken));
     }
 
     private String previewTimeOff(String url, Map<String, String> request, int count) throws Exception {
@@ -906,6 +944,7 @@ class BookingRulesIntegrationTest {
                 .andExpect(jsonPath("$[0].id", is(pending.getId().intValue())))
                 .andExpect(jsonPath("$[0].status", is("PENDING")))
                 .andExpect(jsonPath("$[0].bookingTime", is("10:00")))
+                .andExpect(jsonPath("$[0].bookingEndTime", is("11:00")))
                 .andExpect(jsonPath("$[0].customerEmail", is("calendar@example.com")))
                 .andExpect(jsonPath("$[0].publicId").doesNotExist())
                 .andExpect(jsonPath("$[1].id", is(approved.getId().intValue())))
@@ -1028,7 +1067,7 @@ class BookingRulesIntegrationTest {
     void busySlotsForALongServiceIncludeSlotsThatWouldOverlapOrRunPastClosing() throws Exception {
         book("long-check@example.com", TUE, "11:00"); // 30-minute cut at 11:00
 
-        // Start-minute view (no service, or a service within one grid step): only 11:00 is taken.
+        // No service, or one that fits everywhere else: only 11:00 is taken.
         assertEquals(List.of("11:00"), busySlots(TUE, null));
         assertEquals(List.of("11:00"), busySlots(TUE, CUT));
 
@@ -1040,6 +1079,33 @@ class BookingRulesIntegrationTest {
         book("long-ok@example.com", BARBER, TUE, "15:00", LONG);
         postBooking(request("long-rejected@example.com", BARBER, TUE, "10:00", LONG))
                 .andExpect(status().isBadRequest());
+    }
+
+    /** A barber who closes at 16:30: a one-hour service from 16:00 is refused, so it is not offered either. */
+    @Test
+    void busySlotsForAShortServiceExcludeTheSlotThatRunsPastAnOffTheHourClosing() throws Exception {
+        ensureService("Hour Cut", "35.00", 60);
+        Long barberId = barberRepository.findByName(BARBER).orElseThrow().getId();
+        BarberSchedule schedule = barberScheduleRepository
+                .findByBarberIdAndDayOfWeek(barberId, TUE.getDayOfWeek().getValue())
+                .orElseThrow();
+        schedule.setEndTime(LocalTime.of(16, 30));
+        barberScheduleRepository.save(schedule);
+        try {
+            assertEquals(List.of("16:00"), busySlots(TUE, "Hour Cut"));
+            postBooking(request("late@example.com", BARBER, TUE, "16:00", "Hour Cut"))
+                    .andExpect(status().isBadRequest());
+
+            // 30 minutes end exactly at closing.
+            assertEquals(List.of(), busySlots(TUE, CUT));
+            book("late-ok@example.com", BARBER, TUE, "16:00", CUT);
+            assertEquals(List.of("16:00"), busySlots(TUE, CUT), "the booking evicts the short service's list");
+        } finally {
+            BarberSchedule restored =
+                    barberScheduleRepository.findById(schedule.getId()).orElseThrow();
+            restored.setEndTime(LocalTime.of(17, 0));
+            barberScheduleRepository.save(restored);
+        }
     }
 
     @Test

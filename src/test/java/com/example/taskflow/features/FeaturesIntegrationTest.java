@@ -35,7 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.stats.cache.ttl=0"})
+@SpringBootTest(properties = {"app.rate-limit.enabled=false"})
 @AutoConfigureMockMvc
 @Import(FeaturesIntegrationTest.TestClockConfig.class)
 public class FeaturesIntegrationTest {
@@ -288,7 +288,7 @@ public class FeaturesIntegrationTest {
                         .content("{\"status\":\"APPROVED\"}"))
                 .andExpect(status().isOk());
 
-        // An approved appointment still in the future (2030-05-16 10:00) cannot be reviewed yet
+        // An approved appointment still in the future cannot be reviewed yet
         mockMvc.perform(post("/api/v1/reviews/public/" + publicId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(reviewRequest)))

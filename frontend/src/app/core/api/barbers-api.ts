@@ -85,6 +85,10 @@ export class BarbersApi {
     });
   }
 
+  deleteTimeOff(barberId: number, timeOffId: number): Observable<void> {
+    return defer(() => this.http.delete<void>(`${this.timeOffUrl(barberId)}/${timeOffId}`));
+  }
+
   previewSchedule(
     barberId: number,
     request: ScheduleChangeRequest,

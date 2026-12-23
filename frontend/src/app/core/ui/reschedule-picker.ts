@@ -2,16 +2,21 @@ import {
   Component,
   DOCUMENT,
   DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   inject,
   input,
   linkedSignal,
   output,
   signal,
+  viewChildren,
 } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import {
   DEFAULT_TIME_SLOTS,
+  RESCHEDULE_DAY_COUNT,
   formatTime12Hour,
   isSlotInPast,
   openSlotsOn,
@@ -51,6 +56,7 @@ export interface RescheduleSelection {
         <div class="flex flex-wrap gap-1.5">
           @for (date of dates(); track date) {
             <button
+              #day
               type="button"
               class="px-2.5 py-1.5 rounded-lg text-xs border transition-all"
               [class]="
@@ -67,6 +73,11 @@ export interface RescheduleSelection {
             <p class="text-xs text-zinc-500">No open days in the booking window.</p>
           }
         </div>
+        @if (hasMoreDates()) {
+          <button type="button" appButton="secondary" class="mt-2" (click)="showMoreDates()">
+            Show more dates
+          </button>
+        }
       </div>
 
       <div>
@@ -158,12 +169,20 @@ export class ReschedulePicker {
   readonly confirmed = output<RescheduleSelection>();
   readonly cancelled = output<void>();
 
+  /** How many days are listed; "Show more dates" raises it until the booking window ends. */
+  private readonly dayCount = signal(RESCHEDULE_DAY_COUNT);
+  private readonly dayButtons = viewChildren<ElementRef<HTMLButtonElement>>('day');
+  private readonly injector = inject(Injector);
+
   protected readonly dates = computed(
-    () => rescheduleDates(this.shopClock.now(), this.shopClock.rules(), DEFAULT_TIME_SLOTS),
+    () => this.openDays(this.dayCount()),
     // `now()` is reactive to the minute tick of watch(), but the open days it yields change at
     // most once a day. Without value equality every tick would publish an equal-but-new array and
     // so re-run everything derived from it (the selection below, and its availability lookup).
     { equal: sameDays },
+  );
+  protected readonly hasMoreDates = computed(
+    () => this.openDays(Infinity).length > this.dates().length,
   );
   /**
    * The chosen day: the one the user picked for as long as it is still open (a tick that drops
@@ -229,6 +248,26 @@ export class ReschedulePicker {
       this.busy(),
     ).filter((slot) => !(date === this.currentDate() && slot === current));
   });
+
+  protected showMoreDates(): void {
+    const shown = this.dates();
+    this.dayCount.update((count) => count + RESCHEDULE_DAY_COUNT);
+    const firstNew = this.dates().findIndex((date) => !shown.includes(date));
+    // Continue at the first added day: the button that had focus goes away with the last batch.
+    afterNextRender(() => this.dayButtons()[firstNew]?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  private openDays(count: number): string[] {
+    return rescheduleDates(
+      this.shopClock.now(),
+      this.shopClock.rules(),
+      DEFAULT_TIME_SLOTS,
+      count,
+      this.currentDate(),
+    );
+  }
 
   protected retry(): void {
     refreshResource(this.busyResource, this.refreshTick);

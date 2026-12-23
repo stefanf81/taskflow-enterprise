@@ -11,9 +11,16 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { hoursOn, isoWeekday, parseLocalDate, toLocalDateString } from '@taskflow/domain';
+import {
+  hoursOn,
+  isSlotInPast,
+  isoWeekday,
+  parseLocalDate,
+  toLocalDateString,
+} from '@taskflow/domain';
 import { ShopClock } from '../../../core/shop-clock';
 import { formatLocalDate, formatTime12Hour } from '../../../core/time-utils';
+import { Alert } from '../../../core/ui/alert';
 import { Button } from '../../../core/ui/button';
 import { EmptyState } from '../../../core/ui/empty-state';
 import { Icon } from '../../../core/ui/icon';
@@ -63,7 +70,7 @@ interface CalendarColumn {
  */
 @Component({
   selector: 'app-admin-calendar-tab',
-  imports: [Button, EmptyState, Icon, SegmentedControl, StatusBadge],
+  imports: [Alert, Button, EmptyState, Icon, SegmentedControl, StatusBadge],
   templateUrl: './admin-calendar-tab.html',
 })
 export class AdminCalendarTab {
@@ -76,6 +83,7 @@ export class AdminCalendarTab {
   protected readonly anchor = this.store.anchor;
   protected readonly isLoading = this.store.isLoading;
   protected readonly loadError = this.store.loadError;
+  protected readonly rangeLoaded = this.store.rangeLoaded;
   protected readonly icons = { previous: chevronLeftIcon, next: chevronRightIcon, close: xIcon };
   protected readonly views: readonly SegmentOption<CalendarView>[] = [
     { value: 'day', label: 'Day' },
@@ -85,13 +93,26 @@ export class AdminCalendarTab {
   protected readonly barberFilter = signal(ALL_BARBERS);
 
   private readonly today = computed(() => toLocalDateString(this.shopClock.now()));
+  protected readonly rosterLoading = this.barberStore.barbersLoading;
+  protected readonly rosterError = this.barberStore.barbersError;
+
+  /**
+   * The loaded bookings that fall in the range on screen. The store keeps the previous range's rows
+   * until the new ones arrive: without this, Tuesday's bookings stood under Wednesday's title.
+   */
+  private readonly inRange = computed(() => {
+    const { from, to } = this.store.range();
+    return this.store
+      .appointments()
+      .filter(({ bookingDate }) => bookingDate >= from && bookingDate <= to);
+  });
   /**
    * The roster, plus any barber that only appears in a booking that holds a slot (left the shop
    * since). A denied or cancelled booking is not drawn, so it adds no column and no filter entry.
    */
   protected readonly barberNames = computed(() => {
     const names = new Set(this.barberStore.barbers().map((barber) => barber.name));
-    for (const appointment of this.store.appointments()) {
+    for (const appointment of this.inRange()) {
       names.add(appointment.barberName);
     }
     return [...names].sort((a, b) => a.localeCompare(b));
@@ -106,7 +127,7 @@ export class AdminCalendarTab {
   /** Bookings that hold a slot, in the barber filter (week view). */
   private readonly shown = computed(() => {
     const filter = this.view() === 'week' ? this.activeBarber() : ALL_BARBERS;
-    const appointments = this.store.appointments();
+    const appointments = this.inRange();
     return filter === ALL_BARBERS
       ? appointments
       : appointments.filter((appointment) => appointment.barberName === filter);
@@ -233,12 +254,18 @@ export class AdminCalendarTab {
     this.selectedId.set(null);
   }
 
+  /** Pending and not started yet: the server refuses to approve a booking that has. */
+  protected canApprove(appointment: CalendarAppointmentResponse): boolean {
+    const { status, bookingDate, bookingTime } = appointment;
+    return status === 'PENDING' && !isSlotInPast(bookingDate, bookingTime, this.shopClock.now());
+  }
+
   protected approve(id: number): void {
     this.actions.approve(id);
   }
 
-  protected deny(id: number): void {
-    this.actions.deny(id);
+  protected deny(appointment: CalendarAppointmentResponse): void {
+    this.actions.deny(appointment);
   }
 
   protected cancel(appointment: CalendarAppointmentResponse): void {
@@ -269,6 +296,10 @@ export class AdminCalendarTab {
     this.store.refresh();
   }
 
+  protected retryRoster(): void {
+    this.barberStore.loadBarbers();
+  }
+
   /** The week view's day columns open that day in the day view. */
   protected openDay(date: string): void {
     this.store.goTo(date);
@@ -283,7 +314,8 @@ export class AdminCalendarTab {
     return hourLabel(hour);
   }
 
-  protected time(time: string): string {
-    return formatTime12Hour(time);
+  /** `10:00 AM – 11:00 AM`: how long the barber is busy, not only when it starts. */
+  protected timeRange(appointment: CalendarAppointmentResponse): string {
+    return `${formatTime12Hour(appointment.bookingTime)} – ${formatTime12Hour(appointment.bookingEndTime)}`;
   }
 }

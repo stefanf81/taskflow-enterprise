@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.auth.SessionRevokedEvent;
 import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.ShopAnnouncementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -135,14 +136,17 @@ class AppointmentController {
         response.setHeader("X-Accel-Buffering", "no");
         // The stream outlives this request: hand over the token expiry so it is closed once the
         // token expires (non-JWT principals, e.g. in tests, simply have no expiry).
-        // Also hand over the token id so the stream is closed when the token is revoked (logout).
+        // Also hand over the token id and its session, so the stream is closed when either is revoked.
         Instant tokenExpiresAt = authentication instanceof JwtAuthenticationToken jwt
                 ? jwt.getToken().getExpiresAt()
                 : null;
         String tokenId = authentication instanceof JwtAuthenticationToken jwt
                 ? jwt.getToken().getId()
                 : null;
-        return eventStreamService.subscribe(authentication.getName(), tokenExpiresAt, tokenId);
+        String sessionId = authentication instanceof JwtAuthenticationToken jwt
+                ? jwt.getToken().getClaimAsString(SessionRevokedEvent.SESSION_CLAIM)
+                : null;
+        return eventStreamService.subscribe(authentication.getName(), tokenExpiresAt, tokenId, sessionId);
     }
 
     @GetMapping("/{id}")
@@ -222,7 +226,8 @@ class AppointmentController {
                         description = "Invalid email, declined booking, or booking already started"),
                 @ApiResponse(
                         responseCode = "404",
-                        description = "Booking not found or verification failed (the same answer for both)")
+                        description = "Booking not found or verification failed (the same answer for both)"),
+                @ApiResponse(responseCode = "409", description = "Booking changed concurrently")
             })
     public ResponseEntity<Void> publicCancelAppointment(
             @Parameter(description = "The public UUID of the appointment") @PathVariable String publicId,
@@ -243,7 +248,9 @@ class AppointmentController {
                         responseCode = "400",
                         description =
                                 "Invalid request payload, off-grid or past time, too far ahead, too many upcoming bookings, or slot unavailable"),
-                @ApiResponse(responseCode = "409", description = "Idempotency-Key already used for a different request")
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "Idempotency-Key already used for a different request, or slot just taken")
             })
     public ResponseEntity<AppointmentResponse> createAppointment(
             @RequestHeader(value = "Idempotency-Key", required = false)
@@ -282,7 +289,8 @@ class AppointmentController {
             value = {
                 @ApiResponse(responseCode = "204", description = "Appointment cancelled (or already cancelled)"),
                 @ApiResponse(responseCode = "400", description = "A declined appointment cannot be cancelled"),
-                @ApiResponse(responseCode = "404", description = "Appointment was not found")
+                @ApiResponse(responseCode = "404", description = "Appointment was not found"),
+                @ApiResponse(responseCode = "409", description = "Booking changed concurrently")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> deleteAppointment(

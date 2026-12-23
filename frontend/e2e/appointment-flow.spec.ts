@@ -271,6 +271,15 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
       'Time off added successfully.',
     );
 
+    // Remove it again: the same dates cannot be added twice, so a retry of this test needs it gone.
+    page.once('dialog', (dialog) => void dialog.accept());
+    await schedulesContainer
+      .locator('div.flex', { hasText: 'Annual Summer Vacation' })
+      .getByRole('button', { name: 'Remove time off' })
+      .first()
+      .click();
+    await expect(schedulesContainer.locator('.alert-success')).toContainText('Time off removed.');
+
     // Nav Tab 3: Appointments List, Filter, Search, Deny & Approve
     await page.getByRole('link', { name: 'Appointments', exact: true }).click();
 
@@ -327,6 +336,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     // Populate cancellation form with booking code and verification email
     await page.fill('#cancelBookingId', bookingCode);
     await page.fill('#cancelEmail', guestEmailAddress);
+    page.once('dialog', (dialog) => void dialog.accept());
     await page.click('button:has-text("Cancel Reservation")');
 
     // Confirm secure self-service cancellation was processed successfully
@@ -357,11 +367,13 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
 
     await page.fill('#cancelBookingId', 'some-nonexistent-code');
     await page.fill('#cancelEmail', 'not-the-right-email@example.com');
+    page.once('dialog', (dialog) => void dialog.accept());
     await page.click('button:has-text("Cancel Reservation")');
 
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
     await expect(alert).toContainText('Appointment not found or unauthorized.');
+    await expect(alert).toBeInViewport();
   });
 
   test('should reject a review submission for an unknown or not-completed booking code', async ({
@@ -381,6 +393,7 @@ test.describe('TaskFlow Full-Stack Portal E2E Flow', () => {
     const alert = page.locator('.alert-error');
     await expect(alert).toBeVisible();
     await expect(alert).toContainText('Appointment not found or not available for review.');
+    await expect(alert).toBeInViewport();
   });
 
   test('should reject an unauthenticated POST to a protected admin API', async ({ page }) => {

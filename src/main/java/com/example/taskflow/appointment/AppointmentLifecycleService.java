@@ -6,11 +6,11 @@ import com.example.taskflow.appointment.stream.AppointmentAdminEvent;
 import com.example.taskflow.barber.Barber;
 import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.core.ConflictException;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +30,7 @@ class AppointmentLifecycleService {
     private final AppointmentChangePublisher changes;
     private final BusySlotsService busySlotsService;
     private final BarberDirectory barberRepository;
+    private final AppointmentOwnership ownership;
     private final Clock clock;
 
     AppointmentLifecycleService(
@@ -37,11 +38,13 @@ class AppointmentLifecycleService {
             AppointmentChangePublisher changes,
             BusySlotsService busySlotsService,
             BarberDirectory barberRepository,
+            AppointmentOwnership ownership,
             Clock clock) {
         this.appointmentRepository = appointmentRepository;
         this.changes = changes;
         this.busySlotsService = busySlotsService;
         this.barberRepository = barberRepository;
+        this.ownership = ownership;
         this.clock = clock;
     }
 
@@ -162,26 +165,14 @@ class AppointmentLifecycleService {
      */
     @Transactional
     public void publicCancelAppointment(String publicId, String email) {
-        Appointment item = appointmentRepository.findByPublicId(publicId);
-        if (item == null
-                || email == null
-                || item.getCustomerEmail() == null
-                || !item.getCustomerEmail().trim().equalsIgnoreCase(email.trim())) {
-            throw new ResourceNotFoundException("Appointment not found or unauthorized.");
-        }
+        Appointment item = ownership.requireOwned(publicId, email);
         cancelAppointment(item, AppointmentCancelledEvent.CancelledBy.GUEST, true);
     }
 
     /** Signed-in customer cancel: someone else's booking reads as not found. */
     @Transactional
     public void cancelMyAppointment(String publicId, String email) {
-        Appointment appointment = Optional.ofNullable(appointmentRepository.findByPublicId(publicId))
-                .orElseThrow(() -> new ResourceNotFoundException("Appointment not found or unauthorized."));
-        if (email == null
-                || appointment.getCustomerEmail() == null
-                || !appointment.getCustomerEmail().trim().equalsIgnoreCase(email.trim())) {
-            throw new ResourceNotFoundException("Appointment not found or unauthorized.");
-        }
+        Appointment appointment = ownership.requireOwned(publicId, email);
         cancelAppointment(appointment, AppointmentCancelledEvent.CancelledBy.CUSTOMER, true);
     }
 
@@ -203,10 +194,10 @@ class AppointmentLifecycleService {
             return;
         }
         if (current == AppointmentStatus.DENIED) {
-            throw new IllegalArgumentException("A declined appointment cannot be cancelled.");
+            throw new InvalidRequestException("A declined appointment cannot be cancelled.");
         }
         if (enforceNotPast && !startOf(item).isAfter(LocalDateTime.now(clock))) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "This appointment has already started or passed and can no longer be cancelled online.");
         }
 

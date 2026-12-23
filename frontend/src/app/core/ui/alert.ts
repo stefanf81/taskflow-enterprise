@@ -25,7 +25,10 @@ const ICONS: Record<AlertTone, string> = {
  * A message banner: `<app-alert tone="error" dismissible (dismissed)="…">{{ message }}</app-alert>`.
  *
  * Errors are `role="alert"` (announced at once); warnings, success and info are a polite
- * `role="status"`. `dismissible` adds a × button that emits `dismissed`. An action (Retry, …)
+ * `role="status"`. `dismissible` adds a × button that emits `dismissed`.
+ * `[announce]="false"` drops that status role, for a banner inside a live region of the page: one
+ * that is on the page before its message is announced reliably, one inserted with its text is not
+ * by every screen reader. An action (Retry, …)
  * goes in as `<button alertAction …>` and sits at the end of the row. The host keeps the
  * `alert alert-<tone>` classes the e2e suites select on; margins come from the element
  * (`class="mb-6"`).
@@ -50,13 +53,14 @@ const ICONS: Record<AlertTone, string> = {
   `,
   host: {
     '[class]': 'hostClass()',
-    '[attr.role]': "tone() === 'error' ? 'alert' : 'status'",
-    '[attr.aria-live]': "tone() === 'error' ? null : 'polite'",
+    '[attr.role]': "tone() === 'error' ? 'alert' : announce() ? 'status' : null",
+    '[attr.aria-live]': "tone() !== 'error' && announce() ? 'polite' : null",
   },
 })
 export class Alert {
   readonly tone = input<AlertTone>('error');
   readonly dismissible = input(false, { transform: booleanAttribute });
+  readonly announce = input(true);
   readonly dismissed = output<void>();
 
   protected readonly icon = computed(() => ICONS[this.tone()]);

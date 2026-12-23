@@ -50,3 +50,14 @@ Controllers add a complementary HTTP tier (see ADR for Finding 31 / BENCHMARKS.m
 ## Update (2026-10-17)
 
 The caches now fail open (ADR-018): a failed Redis read is a cache miss (`FailOpenCacheErrorHandler`), reads skip Redis for the back-off interval after a failure (`RedisBackoffCacheManager`, beneath `SingleFlightCacheManager`), and the prod command timeout is 250 ms. Before, a hung Redis made the catalog answer only 503 although PostgreSQL was healthy. A write or eviction skipped during an outage can leave an entry until its TTL. See BENCHMARKS.md §58.
+
+## Update (2026-12-23)
+
+The caching decision stands; these details changed:
+
+- **Eviction:** no `@CacheEvict`. Writes publish `CatalogChangedEvent` or `BarberRosterChangedEvent`, and `CatalogCacheInvalidationListener` / `BarberCacheInvalidationListener` evict after the commit.
+- **HTTP tier:** the endpoints send `no-cache` with an ETag, not `max-age=300`: a refetch after an edit got the old list from the client's own cache.
+- **Missed evictions:** an eviction that fails or is skipped while Redis is down no longer leaves an entry until its TTL. `RedisBackoffCacheManager` clears the cache when Redis answers again, before reading from it.
+- **Loads under way:** an eviction also marks a load that is still running on the same replica, so it cannot put the old value back. A load on another replica still can, until the TTL.
+- **Serializer:** `CACHE_TYPE_VALIDATOR` and the generic serializer are gone.
+- **Verification:** `ReferenceDataCacheBenchmarkTest` checks the hit path and eviction, not the Redis TTL or `sync=true`; `CacheConfigContextTest` covers the cache configuration.

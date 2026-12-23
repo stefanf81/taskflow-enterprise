@@ -3,7 +3,7 @@ import { HttpContext, httpResource } from '@angular/common/http';
 import { BarberRating } from '../../types/api';
 import { ReviewsApi } from '../api/reviews-api';
 import { PUBLIC_REQUEST } from '../http/public-request.token';
-import { refreshResource, safeResourceValue } from '../resource-utils';
+import { hasLoadedOnce, refreshResource, safeResourceValue } from '../resource-utils';
 import { isServerRender } from '../platform';
 import { barberRatingResponseListSchema } from '@taskflow/schemas';
 import { summarizeShopRatings } from '@taskflow/domain';
@@ -40,10 +40,7 @@ export class ReviewStore {
    * while the first load is in flight, so the prerendered page and the browser's first render
    * agree; once true, an empty list really means "no reviews yet".
    */
-  readonly hasLoaded = computed(() => {
-    const status = this.ratingsResource.status();
-    return status === 'resolved' || status === 'local';
-  });
+  readonly hasLoaded = hasLoadedOnce(this.ratingsResource);
   /** The shop's rating across every barber, or null when nobody has been reviewed. */
   readonly shopSummary = computed(() => summarizeShopRatings(this.ratings()));
   readonly errorMessage = computed(() => {

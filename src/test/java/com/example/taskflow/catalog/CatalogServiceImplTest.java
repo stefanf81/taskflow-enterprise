@@ -41,13 +41,15 @@ class CatalogServiceImplTest {
         item2 = new ServiceItem("Shave", BigDecimal.valueOf(20.0), 20, "Beard", "Classic shave");
         item2.setId(2L);
 
-        request = new ServiceItemRequest("New Haircut", BigDecimal.valueOf(35.0), 45, "Hair", "Premium haircut");
+        request = new ServiceItemRequest("New Haircut", BigDecimal.valueOf(35.0), 45, "Hair", "Premium haircut", null);
     }
 
     @Test
     void testGetAllServices() {
-        var projected1 = new ServiceItemResponse(1L, "Haircut", BigDecimal.valueOf(30.0), 30, "Hair", "Basic haircut");
-        var projected2 = new ServiceItemResponse(2L, "Shave", BigDecimal.valueOf(20.0), 20, "Beard", "Classic shave");
+        var projected1 =
+                new ServiceItemResponse(1L, "Haircut", BigDecimal.valueOf(30.0), 30, "Hair", "Basic haircut", 0L);
+        var projected2 =
+                new ServiceItemResponse(2L, "Shave", BigDecimal.valueOf(20.0), 20, "Beard", "Classic shave", 0L);
         when(repository.findAllProjectedBy()).thenReturn(List.of(projected1, projected2));
 
         List<ServiceItemResponse> result = catalogService.getAllServices();
@@ -101,7 +103,7 @@ class CatalogServiceImplTest {
     @Test
     void testUpdateService_Success() {
         when(repository.findById(1L)).thenReturn(Optional.of(item1));
-        when(repository.save(any(ServiceItem.class))).thenReturn(item1);
+        when(repository.saveAndFlush(any(ServiceItem.class))).thenReturn(item1);
 
         ServiceItemResponse result = catalogService.updateService(1L, request);
 
@@ -110,7 +112,7 @@ class CatalogServiceImplTest {
         assertEquals("New Haircut", result.name());
         assertEquals(BigDecimal.valueOf(35.0), result.price());
         verify(repository, times(1)).findById(1L);
-        verify(repository, times(1)).save(item1);
+        verify(repository, times(1)).saveAndFlush(item1);
     }
 
     @Test
@@ -119,7 +121,7 @@ class CatalogServiceImplTest {
 
         assertThrows(ResourceNotFoundException.class, () -> catalogService.updateService(3L, request));
         verify(repository, times(1)).findById(3L);
-        verify(repository, never()).save(any(ServiceItem.class));
+        verify(repository, never()).saveAndFlush(any(ServiceItem.class));
     }
 
     @Test
@@ -156,12 +158,13 @@ class CatalogServiceImplTest {
 
         assertEquals(409, ex.getStatusCode().value());
         verify(repository, never()).save(any(ServiceItem.class));
+        verify(repository, never()).saveAndFlush(any(ServiceItem.class));
     }
 
     @Test
     void createTrimsTheNameBeforeCheckingAndSaving() {
         when(repository.save(any(ServiceItem.class))).thenAnswer(inv -> inv.getArgument(0));
-        ServiceItemRequest padded = new ServiceItemRequest("  Padded Cut  ", BigDecimal.TEN, 30, "Hair", null);
+        ServiceItemRequest padded = new ServiceItemRequest("  Padded Cut  ", BigDecimal.TEN, 30, "Hair", null, null);
 
         ServiceItemResponse result = catalogService.createService(padded);
 
@@ -175,7 +178,7 @@ class CatalogServiceImplTest {
         retired.setId(9L);
         retired.setActive(false);
         when(repository.findByNameIgnoreCase("New Haircut")).thenReturn(Optional.of(retired));
-        when(repository.save(retired)).thenReturn(retired);
+        when(repository.saveAndFlush(retired)).thenReturn(retired);
 
         ServiceItemResponse result = catalogService.createService(request);
 
@@ -191,13 +194,13 @@ class CatalogServiceImplTest {
         retired.setId(9L);
         retired.setActive(false);
         when(repository.findById(9L)).thenReturn(Optional.of(retired));
-        when(repository.save(retired)).thenReturn(retired);
+        when(repository.saveAndFlush(retired)).thenReturn(retired);
 
         ServiceItemResponse result = catalogService.restoreService(9L);
 
         assertEquals(9L, result.id());
         assertTrue(retired.isActive());
-        verify(repository).save(retired);
+        verify(repository).saveAndFlush(retired);
     }
 
     @Test
@@ -207,7 +210,7 @@ class CatalogServiceImplTest {
         ServiceItemResponse result = catalogService.restoreService(1L);
 
         assertEquals("Haircut", result.name());
-        verify(repository, never()).save(any(ServiceItem.class));
+        verify(repository, never()).saveAndFlush(any(ServiceItem.class));
     }
 
     @Test
@@ -219,7 +222,7 @@ class CatalogServiceImplTest {
 
     @Test
     void retiredServicesComeFromTheRetiredProjection() {
-        ServiceItemResponse retired = new ServiceItemResponse(9L, "Old Cut", BigDecimal.TEN, 30, "Hair", null);
+        ServiceItemResponse retired = new ServiceItemResponse(9L, "Old Cut", BigDecimal.TEN, 30, "Hair", null, 0L);
         when(repository.findRetiredProjectedBy()).thenReturn(List.of(retired));
 
         assertEquals(List.of(retired), catalogService.getRetiredServices());
@@ -234,7 +237,7 @@ class CatalogServiceImplTest {
                 assertThrows(ResponseStatusException.class, () -> catalogService.updateService(1L, request));
 
         assertEquals(409, ex.getStatusCode().value());
-        verify(repository, never()).save(any(ServiceItem.class));
+        verify(repository, never()).saveAndFlush(any(ServiceItem.class));
         assertEquals("Haircut", item1.getName());
     }
 

@@ -15,11 +15,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -53,7 +55,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 @Service
 class RefreshSessionService {
-    static final String SESSION_CLAIM = "sid";
+    static final String SESSION_CLAIM = SessionRevokedEvent.SESSION_CLAIM;
     static final Duration CACHE_TTL = Duration.ofSeconds(10);
     static final int MAX_CACHED = 10_000;
     private static final Duration WARN_INTERVAL = Duration.ofSeconds(30);
@@ -63,7 +65,11 @@ class RefreshSessionService {
     private final JdbcTemplate jdbc;
     private final RefreshProperties properties;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
     private final ConcurrentHashMap<String, Cached> cache = new ConcurrentHashMap<>();
+    /** Counts revocations, so a read that one overtook does not leave the old state in the cache. */
+    private final AtomicLong revocations = new AtomicLong();
+
     private final AtomicReference<Instant> lastWarning = new AtomicReference<>(Instant.EPOCH);
 
     record Issued(String id, String username, String role, int tokenVersion, String refreshToken, Instant expiresAt) {
@@ -85,14 +91,16 @@ class RefreshSessionService {
     private record SessionState(boolean revoked, Instant expiresAt, String username) {}
 
     @Autowired
-    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties) {
-        this(jdbc, properties, TokenProvider.TOKEN_CLOCK);
+    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties, ApplicationEventPublisher events) {
+        this(jdbc, properties, TokenProvider.TOKEN_CLOCK, events);
     }
 
-    RefreshSessionService(JdbcTemplate jdbc, RefreshProperties properties, Clock clock) {
+    RefreshSessionService(
+            JdbcTemplate jdbc, RefreshProperties properties, Clock clock, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.clock = clock;
+        this.events = events;
     }
 
     @Transactional
@@ -231,6 +239,7 @@ class RefreshSessionService {
         if (cached != null && now.isBefore(cached.loadedAt().plus(CACHE_TTL))) {
             return cached.state();
         }
+        long revocationsBefore = revocations.get();
         Optional<SessionState> state = jdbc
                 .query(
                         "SELECT revoked, expires_at, username FROM refresh_sessions WHERE id = ?",
@@ -246,6 +255,10 @@ class RefreshSessionService {
             }
         }
         cache.put(id, new Cached(state, now));
+        // Checked after the put: a revocation from here on removes the entry itself.
+        if (revocations.get() != revocationsBefore) {
+            cache.remove(id);
+        }
         return state;
     }
 
@@ -285,15 +298,24 @@ class RefreshSessionService {
         jdbc.update("UPDATE refresh_sessions SET revoked = TRUE WHERE id = ?", id);
         // Forget the cached state now and again after commit, so a check that read the row
         // before this transaction committed cannot keep the family alive for CACHE_TTL.
-        cache.remove(id);
+        forget(id);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    cache.remove(id);
+                    forget(id);
+                    // Not earlier: a stream closed before the commit could reconnect with the same token.
+                    events.publishEvent(new SessionRevokedEvent(id));
                 }
             });
+        } else {
+            events.publishEvent(new SessionRevokedEvent(id));
         }
+    }
+
+    private void forget(String id) {
+        revocations.incrementAndGet();
+        cache.remove(id);
     }
 
     private String issueCredential(String id) {

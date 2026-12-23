@@ -3,6 +3,7 @@ package com.example.taskflow.barber;
 import com.example.taskflow.barber.internal.BarberRepository;
 import com.example.taskflow.barber.internal.BarberScheduleRepository;
 import com.example.taskflow.core.ConflictException;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -92,13 +93,13 @@ class BarberScheduleService {
                 || days.size() > 7
                 || days.stream().anyMatch(Objects::isNull)
                 || days.stream().map(ScheduleDay::dayOfWeek).distinct().count() != days.size()) {
-            throw new IllegalArgumentException("Supply at most one shift per weekday.");
+            throw new InvalidRequestException("Supply at most one shift per weekday.");
         }
         for (ScheduleDay day : days) {
             if (day.dayOfWeek() < 1
                     || day.dayOfWeek() > 7
                     || !LocalTime.parse(day.opens()).isBefore(LocalTime.parse(day.closes()))) {
-                throw new IllegalArgumentException("Each shift must open before it closes on the same day.");
+                throw new InvalidRequestException("Each shift must open before it closes on the same day.");
             }
         }
     }

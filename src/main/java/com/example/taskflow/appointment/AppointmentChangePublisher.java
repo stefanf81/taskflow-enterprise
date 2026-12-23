@@ -14,8 +14,8 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
- * What follows a write to an appointment, shared by {@link AppointmentBookingService} and
- * {@link AppointmentLifecycleService}: the domain events (status change, cancellation), the
+ * What follows a write to an appointment, shared by the services that book, reschedule and change
+ * appointments and by {@link BarberUnavailabilityListener}: the domain events (status change, cancellation), the
  * availability event (handled after commit, see {@link AvailabilityCacheEvictionListener}), the
  * admin dashboard stream event and the tags on the current tracing span.
  */

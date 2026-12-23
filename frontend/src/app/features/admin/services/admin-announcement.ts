@@ -38,6 +38,15 @@ export const ANNOUNCEMENT_MAX_LENGTH = 120;
         </app-alert>
       }
 
+      @if (shop.loadFailed()) {
+        <app-alert tone="error">
+          Could not load the current announcement.
+          <button type="button" appButton="secondary" alertAction (click)="shop.reload()">
+            Retry
+          </button>
+        </app-alert>
+      }
+
       <form class="space-y-3" novalidate (submit)="save($event)">
         <label for="announcement-message" class="sr-only">Announcement text</label>
         <textarea

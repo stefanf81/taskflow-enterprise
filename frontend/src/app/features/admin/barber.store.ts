@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject, effect, DestroyRef } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom, merge, Observable } from 'rxjs';
+import { firstValueFrom, map, merge, Observable, takeUntil } from 'rxjs';
 import { AuthState } from '../../core/auth/auth.state';
 import {
   Barber,
@@ -100,12 +100,18 @@ export class BarberStore {
     this.scheduleResource.error() ? 'Could not load the weekly schedule.' : null,
   );
 
+  readonly barbersLoading = this.barbersResource.isLoading;
+  readonly barbersError = computed(() =>
+    this.barbersResource.error() ? 'Could not load barbers.' : null,
+  );
+
   readonly isLoading = computed(
     () => this.barbersResource.isLoading() || this.timeOffsResource.isLoading(),
   );
 
   readonly errorMessage = computed(() => {
-    if (this.barbersResource.error()) return 'Could not load barbers.';
+    const barbersError = this.barbersError();
+    if (barbersError) return barbersError;
     if (this.timeOffsResource.error()) return 'Could not load time off.';
     return null;
   });
@@ -147,7 +153,12 @@ export class BarberStore {
   /** The calendar needs only the roster; load barber details while Schedules is mounted. */
   showDetails(owner: DestroyRef): void {
     this.detailsShown.set(true);
-    owner.onDestroy(() => this.detailsShown.set(false));
+    owner.onDestroy(() => {
+      this.detailsShown.set(false);
+      // The result of an action does not wait for the next visit.
+      this.actionErrorMessage.set(null);
+      this.actionSuccessMessage.set(null);
+    });
   }
 
   loadBarbers(): void {
@@ -203,6 +214,23 @@ export class BarberStore {
     return true;
   }
 
+  /** Returns true only when the server removed the entry. */
+  async removeTimeOff(timeOffId: number): Promise<boolean> {
+    const barberId = this.selectedBarberId();
+    if (!barberId || this.isSaving()) return false;
+    const removed = await this.runTimeOffAction(
+      barberId,
+      this.barbersApi.deleteTimeOff(barberId, timeOffId).pipe(map(() => true)),
+      'Failed to remove time off. Please try again.',
+    );
+    if (this.selectedBarberId() === barberId) {
+      if (removed) this.actionSuccessMessage.set('Time off removed.');
+      // After a refusal too: it may have been removed elsewhere (404).
+      refreshResource(this.timeOffsResource, this.timeOffRefreshTick);
+    }
+    return removed === true;
+  }
+
   private async runTimeOffAction<T>(
     barberId: number,
     action: Observable<T>,
@@ -233,7 +261,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .createBarber(request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (created) => {
             this.isSaving.set(false);
@@ -251,6 +279,7 @@ export class BarberStore {
             );
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }
@@ -269,7 +298,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .previewSchedule(barberId, request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (res) => {
             this.isSaving.set(false);
@@ -280,6 +309,7 @@ export class BarberStore {
             this.reportScheduleError(barberId, err, 'Failed to preview the schedule change.');
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }
@@ -298,7 +328,7 @@ export class BarberStore {
     return new Promise((resolve) => {
       this.barbersApi
         .updateSchedule(barberId, request)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.sessionEvents.sessionEnded), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (res) => {
             this.isSaving.set(false);
@@ -315,6 +345,7 @@ export class BarberStore {
             this.reportScheduleError(barberId, err, 'Failed to update the weekly schedule.');
             resolve(null);
           },
+          complete: () => resolve(null), // no answer: the session ended (a no-op after next)
         });
     });
   }

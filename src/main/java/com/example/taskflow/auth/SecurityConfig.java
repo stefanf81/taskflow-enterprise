@@ -182,12 +182,12 @@ class SecurityConfig {
                                 "/api/v1/auth/mobile/login",
                                 "/api/v1/auth/register")
                         .permitAll()
-                        // Logout must work for everyone: with an expired session it is the
-                        // request that clears the cookie, so it cannot require authentication.
                         // Signed in but possibly unverified: this is how an account becomes verified.
                         .requestMatchers(
                                 HttpMethod.POST, "/api/v1/auth/verify-email", "/api/v1/auth/verify-email/resend")
                         .authenticated()
+                        // Logout must work for everyone: with an expired session it is the
+                        // request that clears the cookie, so it cannot require authentication.
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/mobile/refresh")
@@ -482,6 +482,17 @@ class SecurityConfig {
                 // Tokens issued under the old password must not outlive the change (#218).
                 accounts.revokeAllTokens(adminUsername);
                 logger.info("Admin password re-synchronised from configuration; its earlier tokens are revoked.");
+            } else if (!"ROLE_ADMIN".equals(existing.get().getRole())) {
+                logger.error("spring.security.user.name belongs to a customer account: no admin was created. "
+                        + "Configure another name.");
+            }
+            java.util.List<Long> otherAdmins = userRepository.findOtherAdminIds(adminUsername);
+            if (!otherAdmins.isEmpty()) {
+                // Typically the account of an earlier spring.security.user.name.
+                logger.warn(
+                        "Other admin accounts can still sign in with their own password (app_users ids {}). "
+                                + "Delete the ones no longer used.",
+                        otherAdmins);
             }
         };
     }

@@ -8,6 +8,7 @@ import com.example.taskflow.notification.internal.NotificationOutboxRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -110,17 +111,26 @@ class AppointmentReminderScheduler {
 
         logger.info("Queueing reminder for appointment id={} on {}", appointment.id(), appointment.bookingDate());
 
+        // The date, not "tomorrow": delivery can be delayed past midnight.
         String message = String.format(
-                "Hi %s, this is a reminder for your %s appointment with %s tomorrow at %s.",
+                "Hi %s, this is a reminder for your %s appointment with %s on %s at %s.",
                 appointment.customerName(),
                 appointment.serviceType(),
                 appointment.barberName(),
+                appointment.bookingDate(),
                 appointment.bookingTime());
 
         // Enqueue as PENDING: the relay claims PENDING/FAILED rows only, so this is what actually
         // gets the e-mail sent. (It used to be inserted as already-SENT and was never dispatched.)
         NotificationOutbox outbox = new NotificationOutbox(
                 appointment.customerEmail(), "EMAIL", message, LocalDateTime.now(clock), "PENDING");
+        outbox.setAppointmentId(appointment.id());
+        // A mail outage can outlast the appointment; a reminder after its start is only confusing.
+        outbox.setExpiresAt(appointment
+                .bookingDate()
+                .atTime(LocalTime.parse(appointment.bookingTime()))
+                .atZone(clock.getZone())
+                .toInstant());
 
         notificationOutboxRepository.save(outbox);
     }

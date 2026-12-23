@@ -31,19 +31,24 @@ ENDPOINT="${ENDPOINT:-http://localhost:4200/api/v1/barbers}"
 DURATION="${DURATION:-30s}"
 CONCURRENCY="${CONCURRENCY:-50}"
 WARMUP_SECONDS="${WARMUP_SECONDS:-5}"
-OVERRIDE="$(mktemp -t compose-glibc-bench.XXXXXX.yml)"
 OUT_DIR="${OUT_DIR:-$(mktemp -d -t glibc-bench.XXXXXX)}"
-mkdir -p "$OUT_DIR"
-
 command -v hey >/dev/null || { echo "hey is required (brew install hey)" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 [ -f .env ] || { echo ".env is required (copy .env.example)" >&2; exit 1; }
+# The run starts and removes the Compose stack, so it never takes over one that exists.
+EXISTING="$(docker compose ps --all --quiet)"
+[ -z "$EXISTING" ] || { echo "Existing Compose containers found. Stop them with ./stop-docker.sh first." >&2; exit 1; }
+mkdir -p "$OUT_DIR"
+OVERRIDE="$(mktemp -t compose-glibc-bench.XXXXXX.yml)"
 
 cleanup() {
   docker compose -f docker-compose.yml -f "$OVERRIDE" down --remove-orphans >/dev/null 2>&1 || true
   rm -f "$OVERRIDE"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A trap that only cleans up lets the script carry on without its stack.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # ---------------------------------------------------------------------------
 # Resolve variant settings against the image itself.
@@ -77,7 +82,6 @@ EXTRA_JAVA_OPTS=""
 
 echo "==> [${LABEL}] image=${IMAGE} arena=${ARENA_MAX:-default} jemalloc=${JEMALLOC} thp=${THP}"
 
-docker compose -f docker-compose.yml -f "$OVERRIDE" down --remove-orphans >/dev/null 2>&1 || true
 docker compose -f docker-compose.yml -f "$OVERRIDE" up -d db redis backend frontend >/dev/null
 
 for _ in $(seq 1 60); do

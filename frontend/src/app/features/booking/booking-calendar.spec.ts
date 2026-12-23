@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_SHOP_RULES, type ShopRules } from '@taskflow/domain';
+import { DEFAULT_SHOP_RULES, type ShopRules, type WallClock } from '@taskflow/domain';
 import { DEFAULT_TIME_SLOTS } from '../../core/time-utils';
 import {
+  type BookingDay,
   CAROUSEL_DAY_COUNT,
   bookableDays,
   dayPageCount,
@@ -9,7 +10,6 @@ import {
   groupSlotsByPartOfDay,
   pageOfDay,
   isClosedDay,
-  upcomingBookingDays,
 } from './booking-calendar';
 
 /** Monday 12 October 2026, 14:30 on the shop's wall clock. */
@@ -21,6 +21,14 @@ const openOn = (...days: number[]): ShopRules => ({
   maxAdvanceDays: 90,
   openingHours: days.map((dayOfWeek) => ({ dayOfWeek, opens: '09:00', closes: '17:00' })),
 });
+
+/** One page of the date carousel, as the booking store builds it. */
+const pageOfDays = (
+  now: WallClock,
+  slots: readonly string[],
+  rules: ShopRules,
+  page = 0,
+): BookingDay[] => daysOfPage(bookableDays(now, slots, rules), page);
 
 describe('booking calendar rules', () => {
   describe('isClosedDay', () => {
@@ -37,9 +45,9 @@ describe('booking calendar rules', () => {
     });
   });
 
-  describe('upcomingBookingDays', () => {
+  describe('bookableDays, one carousel page', () => {
     it('offers seven days from today and skips Sundays', () => {
-      const days = upcomingBookingDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, RULES);
+      const days = pageOfDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, RULES);
 
       expect(days).toHaveLength(CAROUSEL_DAY_COUNT);
       expect(days.map((d) => d.dateStr)).toEqual([
@@ -61,9 +69,7 @@ describe('booking calendar rules', () => {
 
     it('drops today once its last slot has started', () => {
       const evening = new Date(2026, 9, 12, 16, 0);
-      expect(upcomingBookingDays(evening, DEFAULT_TIME_SLOTS, RULES)[0]?.dateStr).toBe(
-        '2026-10-13',
-      );
+      expect(pageOfDays(evening, DEFAULT_TIME_SLOTS, RULES)[0]?.dateStr).toBe('2026-10-13');
     });
 
     it('skips a short day after closing even if later grid slots have not started', () => {
@@ -82,7 +88,7 @@ describe('booking calendar rules', () => {
 
     it('crosses month boundaries in the local calendar', () => {
       const lastOfMonth = new Date(2026, 9, 31, 8, 0); // a Saturday
-      const days = upcomingBookingDays(lastOfMonth, DEFAULT_TIME_SLOTS, RULES);
+      const days = pageOfDays(lastOfMonth, DEFAULT_TIME_SLOTS, RULES);
       expect(days.slice(0, 2).map((d) => [d.dateStr, d.monthName])).toEqual([
         ['2026-10-31', 'Oct'],
         ['2026-11-02', 'Nov'],
@@ -90,12 +96,12 @@ describe('booking calendar rules', () => {
     });
 
     it("skips the days the shop's opening hours leave out", () => {
-      const days = upcomingBookingDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, openOn(1, 2, 3, 4, 5));
+      const days = pageOfDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, openOn(1, 2, 3, 4, 5));
       expect(days.some((d) => d.dayName === 'Sat' || d.dayName === 'Sun')).toBe(false);
     });
 
     it('never offers a day past the booking window', () => {
-      const days = upcomingBookingDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, {
+      const days = pageOfDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, {
         ...RULES,
         maxAdvanceDays: 2,
       });
@@ -122,7 +128,7 @@ describe('booking calendar rules', () => {
         '2026-10-27',
       ]);
       expect(daysOfPage(all, 11)).toHaveLength(78 - 11 * CAROUSEL_DAY_COUNT);
-      expect(upcomingBookingDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, RULES, 1)).toEqual(
+      expect(pageOfDays(MONDAY_AFTERNOON, DEFAULT_TIME_SLOTS, RULES, 1)).toEqual(
         daysOfPage(all, 1),
       );
     });

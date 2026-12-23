@@ -660,4 +660,25 @@ class GlobalExceptionHandlerTest {
                 GlobalExceptionHandler.unavailableResource(
                         new org.springframework.dao.DataAccessResourceFailureException("pool exhausted")));
     }
+
+    @Test
+    void onlyOurOwnIllegalArgumentsReachTheClient() {
+        var ours = globalExceptionHandler.handleIllegalArgumentException(
+                new com.example.taskflow.core.InvalidRequestException("Choose a date."), request);
+        assertEquals(HttpStatus.BAD_REQUEST, ours.getStatusCode());
+        assertEquals("Choose a date.", ours.getBody().message());
+
+        var foreign = globalExceptionHandler.handleIllegalArgumentException(
+                new IllegalArgumentException("No enum constant com.example.Internal.X"), request);
+        assertEquals(HttpStatus.BAD_REQUEST, foreign.getStatusCode());
+        assertEquals("The request could not be processed.", foreign.getBody().message());
+    }
+
+    @Test
+    void aResponseStatusExceptionNamesTheErrorLikeEveryOtherAnswer() {
+        var answer = globalExceptionHandler.handleResponseStatusException(
+                new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT, "Taken."), request);
+        assertEquals("Conflict", answer.getBody().error());
+        assertEquals("Taken.", answer.getBody().message());
+    }
 }

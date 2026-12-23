@@ -245,13 +245,14 @@ class ReferenceDataCacheBenchmarkTest {
         System.out.println("  Primed services cache");
         // Create
         catalogService.createService(
-                new ServiceItemRequest("Extra Service", BigDecimal.valueOf(42), 30, "hair", "extra"));
+                new ServiceItemRequest("Extra Service", BigDecimal.valueOf(42), 30, "hair", "extra", null));
         assertEquals(SERVICE_COUNT + 1, catalogService.getAllServices().size());
         System.out.println("  ✓ createService evicted → size " + (SERVICE_COUNT + 1));
         // Update
         ServiceItemResponse first = catalogService.getAllServices().get(0);
         catalogService.updateService(
-                first.id(), new ServiceItemRequest("Updated Name", BigDecimal.valueOf(99), 45, "beard", "updated"));
+                first.id(),
+                new ServiceItemRequest("Updated Name", BigDecimal.valueOf(99), 45, "beard", "updated", null));
         assertEquals(SERVICE_COUNT + 1, catalogService.getAllServices().size());
         System.out.println("  ✓ updateService evicted");
         // Delete

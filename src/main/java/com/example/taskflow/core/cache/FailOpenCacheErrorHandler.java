@@ -13,9 +13,9 @@ import org.springframework.cache.interceptor.CacheErrorHandler;
  *
  * <p>Without it every {@code @Cacheable} read propagated the Redis error: with Redis hung, the public
  * catalog, barber list and busy-slot endpoints answered nothing but 503 although PostgreSQL was fine.
- * Spring calls the method itself after a failed read; a failed write or eviction is skipped, so a
- * mutation made during an outage can leave a stale entry until its TTL (at most 10 minutes; bookings
- * are re-validated in their own transaction, never from the cache).
+ * Spring calls the method itself after a failed read; a failed write or eviction is skipped. After a
+ * failed or skipped eviction {@code RedisBackoffCacheManager} clears the cache when Redis answers
+ * again, before it reads from it (bookings are re-validated in their own transaction anyway).
  *
  * <p>Logs the first failure and then at most one line per {@link #LOG_INTERVAL_MILLIS} with the number
  * of failures in between: one line per request would flood the blocking log queue during an outage.

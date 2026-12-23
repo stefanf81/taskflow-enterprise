@@ -1,13 +1,18 @@
 import {
   Component,
+  DOCUMENT,
   DestroyRef,
   ElementRef,
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
+  untracked,
+  viewChild,
   viewChildren,
 } from '@angular/core';
+import { formatLocalDate, formatTime12Hour } from '../../core/time-utils';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { ReceiptModalComponent } from './receipt-modal/receipt-modal';
 import { ContactStep } from './steps/contact-step';
@@ -30,8 +35,8 @@ const STEP_PROGRESS_WIDTHS = ['w-0', 'w-1/3', 'w-2/3', 'w-full'] as const;
  * navigation and the receipt.
  *
  * Each step is its own component reading {@link BookingStore} directly. The shell keeps what
- * spans the steps: the WAI-ARIA tabs stepper with its roving focus, and moving focus to the first
- * invalid contact field after a failed submit.
+ * spans the steps: the WAI-ARIA tabs stepper with its roving focus, and moving focus when the
+ * focused element disappears (step change, closed receipt) or a submit fails (first invalid field).
  */
 @Component({
   selector: 'app-booking-wizard',
@@ -56,9 +61,14 @@ export class BookingWizard {
   protected readonly store = inject(BookingStore);
   protected readonly flash = inject(FlashMessages);
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
+  protected readonly formatLocalDate = formatLocalDate;
+  protected readonly formatTime12Hour = formatTime12Hour;
 
   /** Stepper tab buttons, in step order (WAI-ARIA tabs: roving focus via arrow keys). */
   private readonly stepTabs = viewChildren<ElementRef<HTMLButtonElement>>('stepTab');
+  private readonly wizardHeading = viewChild<ElementRef<HTMLElement>>('wizardHeading');
+  private readonly stepHeading = viewChild<ElementRef<HTMLElement>>('stepHeading');
 
   protected readonly steps = WIZARD_STEPS.map((label, index) => ({ num: index + 1, label }));
   /**
@@ -76,6 +86,53 @@ export class BookingWizard {
     // Keep "today" (date carousel, past-slot lock) current while the wizard is on screen:
     // refreshed now, on tab re-focus and at local midnight; torn down with this component.
     this.store.watchToday(inject(DestroyRef));
+
+    // A refused submit goes back to step 3 by itself, some also after the server's answer, and the
+    // submit button that had the focus is gone.
+    let previousStep = 0;
+    effect(() => {
+      const step = this.store.activeStep();
+      untracked(() => {
+        if (previousStep === 4 && step === 3) {
+          this.focusAfterRender(() => (this.focusIsLost() ? this.stepHeading() : undefined));
+        }
+        previousStep = step;
+      });
+    });
+  }
+
+  protected goNext(): void {
+    this.changeStep(() => this.store.goToNextStep());
+  }
+
+  protected goBack(): void {
+    this.changeStep(() => this.store.goToPrevStep());
+  }
+
+  /**
+   * Next and Back replace the step, and may remove or disable the pressed button itself: without a
+   * new place for the focus, keyboard and screen reader users start again at the top of the page.
+   * The stepper's tabs stay where they are and keep the focus.
+   */
+  private changeStep(change: () => void): void {
+    const before = this.store.activeStep();
+    change();
+    if (this.store.activeStep() !== before) this.focusAfterRender(this.stepHeading);
+  }
+
+  /** The button that opened the receipt is gone (the wizard is back at step 1). */
+  protected closeReceipt(): void {
+    this.store.showReceiptModal.set(false);
+    this.focusAfterRender(this.wizardHeading);
+  }
+
+  private focusIsLost(): boolean {
+    const active = this.document.activeElement;
+    return !active || active === this.document.body;
+  }
+
+  private focusAfterRender(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender(() => target()?.nativeElement.focus(), { injector: this.injector });
   }
 
   /** Step 4's submit: a failed attempt reveals every field message and focuses the first. */

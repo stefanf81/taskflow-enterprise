@@ -25,7 +25,7 @@ public class NotificationOutbox {
     private LocalDateTime sentAt;
 
     @Column(nullable = false, length = 50)
-    private String status; // PENDING, SENT, FAILED
+    private String status; // PENDING, PROCESSING, SENT, FAILED
 
     @Column(name = "retry_count", nullable = false)
     private int retryCount = 0;
@@ -42,6 +42,14 @@ public class NotificationOutbox {
      */
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
+
+    /** The relay gives the row up unsent from this instant on (V48). {@code null} = never. */
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    /** The booking the mail is about (V50); {@code null} for account mail. A newer one replaces its unsent rows. */
+    @Column(name = "appointment_id")
+    private Long appointmentId;
 
     public NotificationOutbox() {}
 
@@ -124,6 +132,22 @@ public class NotificationOutbox {
 
     public void setClaimedBy(String claimedBy) {
         this.claimedBy = claimedBy;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Long getAppointmentId() {
+        return appointmentId;
+    }
+
+    public void setAppointmentId(Long appointmentId) {
+        this.appointmentId = appointmentId;
     }
 
     public Instant getNextAttemptAt() {

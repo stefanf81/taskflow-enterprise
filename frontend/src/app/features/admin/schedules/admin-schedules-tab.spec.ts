@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
@@ -109,6 +109,40 @@ describe('AdminSchedulesTab', () => {
     expect(component.timeOffModel().reason).toBe('');
     expect(bookingsChanged).toBe(0);
     httpMock.match(() => true);
+  });
+
+  it('removes time off after a confirmation and reloads the list', async () => {
+    const store = TestBed.inject(BarberStore);
+    store.selectBarber(1);
+    fixture.detectChanges();
+    const timeOffUrl = '/api/v1/barbers/1/time-off';
+    const entry = { id: 9, startDate: '2026-09-01', endDate: '2026-09-05', reason: 'Vacation' };
+    httpMock.match(timeOffUrl).forEach((r) => r.flush([entry]));
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const remove = () =>
+      root.querySelector<HTMLButtonElement>('button[aria-label^="Remove time off"]');
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    remove()!.click();
+    httpMock.expectNone((r) => r.method === 'DELETE');
+
+    confirmSpy.mockReturnValue(true);
+    remove()!.click();
+    httpMock
+      .expectOne((r) => r.method === 'DELETE' && r.url === `${timeOffUrl}/9`)
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+    httpMock.match(timeOffUrl).forEach((r) => r.flush([]));
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+
+    expect(remove()).toBeNull();
+    expect(root.textContent).toContain('Time off removed.');
+    expect(document.activeElement?.textContent).toContain('Scheduled');
+    confirmSpy.mockRestore();
   });
 
   it('requires an explicit confirmation, then keeps the dates for a fresh review after a conflict', async () => {

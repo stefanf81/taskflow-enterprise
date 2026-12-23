@@ -50,7 +50,7 @@ class TokenRevocationListTest {
     }
 
     @Test
-    void expiredEntriesAreDroppedOnLaterRevocations() throws Exception {
+    void expiredEntriesNoLongerDenyAndLaterOnesDo() throws Exception {
         TokenRevocationList list = new TokenRevocationList();
         list.revoke("short", Instant.now().plusMillis(30));
         Thread.sleep(60);

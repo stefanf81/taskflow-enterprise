@@ -15,13 +15,23 @@ const COMMON_TEMPLATE_IMPORTS = {
     'CommonModule',
     'NgClass',
     'NgStyle',
+    // Every pipe the package exports, not only the formatting ones: they share its chunk.
+    'AsyncPipe',
     'CurrencyPipe',
     'DatePipe',
     'DecimalPipe',
+    'I18nPluralPipe',
+    'I18nSelectPipe',
+    'JsonPipe',
+    'KeyValuePipe',
+    'LowerCasePipe',
     'PercentPipe',
+    'SlicePipe',
+    'TitleCasePipe',
+    'UpperCasePipe',
   ],
   message:
-    'Pulls @angular/common formatters into the initial bundle: use core/format.ts or [class]/[style] bindings.',
+    'Pulls @angular/common code into the initial bundle: use core/format.ts, a signal or computed, or [class]/[style] bindings.',
 };
 
 export default defineConfig(

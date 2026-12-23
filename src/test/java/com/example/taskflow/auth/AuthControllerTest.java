@@ -197,9 +197,11 @@ class AuthControllerTest {
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
-        verify(userRepository).save(any(AppUser.class));
-        // ADR-025: the new account gets its verification code; nobody else is told anything.
-        verify(verification).issueFor(any(AppUser.class));
+        // ADR-025: the account is created together with its verification code; nobody else is told anything.
+        ArgumentCaptor<AppUser> account = ArgumentCaptor.forClass(AppUser.class);
+        verify(verification).register(account.capture());
+        assertEquals("new@test.com", account.getValue().getEmail());
+        verify(userRepository, never()).save(any());
         verifyNoInteractions(events);
     }
 
@@ -224,20 +226,19 @@ class AuthControllerTest {
         verifyNoInteractions(events);
     }
 
-    /** A failure to issue the code must not turn the uniform registration answer into a 500. */
+    /** Account and code are one transaction: if the code cannot be queued, nothing was registered. */
     @Test
-    void registerUser_answersAsUsualWhenTheCodeCannotBeIssued() {
+    void registerUser_reportsTheFailureWhenTheCodeCannotBeIssued() {
         RegisterRequest request = new RegisterRequest("New User", "new@test.com", "password123", null);
         when(userRepository.findByEmailIgnoreCase("new@test.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("password123")).thenReturn("encoded-password");
         doThrow(new org.springframework.dao.DataAccessResourceFailureException("down"))
                 .when(verification)
-                .issueFor(any(AppUser.class));
+                .register(any(AppUser.class));
 
-        ResponseEntity<RegisterResponse> result = authController.registerUser(request);
-
-        assertEquals(HttpStatus.CREATED, result.getStatusCode());
-        assertEquals(AuthController.REGISTRATION_RECEIVED, result.getBody().message());
+        assertThrows(
+                org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> authController.registerUser(request));
     }
 
     /** An existing address gets the same answer and the same BCrypt cost; its owner is told instead. */
@@ -255,7 +256,7 @@ class AuthControllerTest {
         verify(passwordEncoder).encode("password123");
         verify(userRepository, never()).save(any());
         verify(events).publishEvent(new RegistrationForExistingAccountEvent("exists@test.com"));
-        verify(verification, never()).issueFor(any());
+        verify(verification, never()).register(any());
     }
 
     @Test
@@ -312,6 +313,27 @@ class AuthControllerTest {
         assertTrue(access.contains("Max-Age=0"));
     }
 
+    /** The decoder accepts a token for 60 s after its expiry, so the logout must hold for that long too. */
+    @Test
+    void logout_deniesATokenThatExpiredWithinTheDecodersLeeway() {
+        java.time.Instant expiredAt = java.time.Instant.now().minusSeconds(20);
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("t")
+                .header("alg", "RS256")
+                .subject("user@test.com")
+                .jti("just-expired")
+                .issuedAt(expiredAt.minusSeconds(3600))
+                .expiresAt(expiredAt)
+                .build();
+
+        authController.logout(
+                new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(jwt),
+                null,
+                null,
+                response);
+
+        assertTrue(tokenRevocationList.rejects("just-expired"));
+    }
+
     @Test
     void csrf_shouldReturnToken() {
         CsrfToken token = mock(CsrfToken.class);
@@ -366,7 +388,8 @@ class AuthControllerTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"))
                 .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"))
-                .thenReturn(authentication);
+                .thenReturn(authentication)
+                .thenThrow(new org.springframework.security.authentication.BadCredentialsException("bad"));
 
         assertThrows(
                 org.springframework.security.authentication.BadCredentialsException.class,
@@ -378,7 +401,12 @@ class AuthControllerTest {
                 HttpStatus.OK,
                 authController.authenticateUser(request, response).getStatusCode());
 
-        // Counter was reset by the success, so three more failures are allowed again.
+        // Counter was reset by the success: without it, the first of these would be the third failure.
+        for (int i = 0; i < 2; i++) {
+            assertThrows(
+                    org.springframework.security.authentication.BadCredentialsException.class,
+                    () -> authController.authenticateUser(request, response));
+        }
         assertDoesNotThrow(() -> loginAttemptLimiter.checkAllowed("user@test.com"));
     }
 
@@ -410,7 +438,7 @@ class AuthControllerTest {
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         ArgumentCaptor<AppUser> saved = ArgumentCaptor.forClass(AppUser.class);
-        verify(userRepository).save(saved.capture());
+        verify(verification).register(saved.capture());
         assertEquals("new@test.com", saved.getValue().getEmail());
     }
 
@@ -437,9 +465,10 @@ class AuthControllerTest {
         RegisterRequest request = new RegisterRequest("Racer", "race@test.com", "password123", null);
         when(userRepository.findByEmailIgnoreCase("race@test.com")).thenReturn(Optional.empty());
         when(passwordEncoder.encode("password123")).thenReturn("encoded");
-        when(userRepository.save(any(AppUser.class)))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
-                        "duplicate key", new java.sql.SQLException("duplicate key value", "23505")));
+        doThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "duplicate key", new java.sql.SQLException("duplicate key value", "23505")))
+                .when(verification)
+                .register(any(AppUser.class));
 
         ResponseEntity<RegisterResponse> result = authController.registerUser(request);
 
@@ -457,7 +486,7 @@ class AuthControllerTest {
         org.springframework.dao.DataIntegrityViolationException tooLong =
                 new org.springframework.dao.DataIntegrityViolationException(
                         "too long", new java.sql.SQLException("value too long", "22001"));
-        when(userRepository.save(any(AppUser.class))).thenThrow(tooLong);
+        doThrow(tooLong).when(verification).register(any(AppUser.class));
 
         assertSame(
                 tooLong,

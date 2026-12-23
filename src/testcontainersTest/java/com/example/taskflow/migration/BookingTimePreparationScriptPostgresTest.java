@@ -2,6 +2,7 @@ package com.example.taskflow.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.taskflow.testsupport.PostgresTestServer;
 import java.io.File;
@@ -106,6 +107,8 @@ class BookingTimePreparationScriptPostgresTest {
         return "/bin/bash";
     }
 
+    private String lastOutput = "";
+
     private int runScript(String database, String mode) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(BASH_BINARY, "scripts/prepare-booking-time-migration.sh", mode);
         pb.environment().put("PGHOST", adminUri.getHost());
@@ -117,6 +120,7 @@ class BookingTimePreparationScriptPostgresTest {
         Process process = pb.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int exit = process.waitFor();
+        lastOutput = output;
         System.out.println("[prepare-booking-time-migration " + mode + "] exit=" + exit + "\n" + output);
         return exit;
     }
@@ -223,6 +227,40 @@ class BookingTimePreparationScriptPostgresTest {
                         + "'PENDING', 'f0f0f0f0-0000-0000-0000-000000000001', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
     }
 
+    /** V22 fails on malformed text and is rolled back without a history row; V21's index stays. */
+    @Test
+    void applyAlsoWorksWhenV21RanAndV22Failed() throws Exception {
+        withLegacyDatabase(database -> {
+            Flyway.configure()
+                    .dataSource(jdbcUrl(database), user, password)
+                    .locations("classpath:db/migration")
+                    .target("21")
+                    .load()
+                    .migrate();
+            try (Connection c = connect(database)) {
+                legacyRow(c, "p1", "Alex the Barber", MONDAY, "9:00", "PENDING");
+                legacyRow(c, "a1", "Alex the Barber", MONDAY, "09:00", "APPROVED");
+                legacyRow(c, "bad", "Alex the Barber", TUESDAY, "tbd", "PENDING");
+            }
+
+            assertEquals(0, runScript(database, "--apply"));
+
+            Flyway.configure()
+                    .dataSource(jdbcUrl(database), user, password)
+                    .locations("classpath:db/migration")
+                    .load()
+                    .migrate();
+            try (Connection c = connect(database);
+                    Statement st = c.createStatement();
+                    ResultSet rs = st.executeQuery(
+                            "SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_appointment_slot'")) {
+                assertEquals(Map.of("p1", "DENIED", "a1", "APPROVED", "bad", "DENIED"), statuses(c));
+                rs.next();
+                assertEquals(0, rs.getInt(1), "no interim index is left behind");
+            }
+        });
+    }
+
     @Test
     void dryRunReportsCollisionsAndChangesNothing() throws Exception {
         withLegacyDatabase(database -> {
@@ -232,6 +270,10 @@ class BookingTimePreparationScriptPostgresTest {
             }
 
             assertEquals(0, runScript(database, "--dry-run"));
+            assertTrue(lastOutput.contains("Active-slot collisions"), lastOutput);
+            assertTrue(
+                    lastOutput.lines().anyMatch(line -> line.contains("Alex the Barber") && line.contains("09:00")),
+                    lastOutput);
 
             try (Connection c = connect(database)) {
                 assertEquals("PENDING", statuses(c).get("p2"));

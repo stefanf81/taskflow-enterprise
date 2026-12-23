@@ -8,6 +8,7 @@ import com.example.taskflow.barber.AvailabilityChangedEvent;
 import com.example.taskflow.barber.Barber;
 import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.core.ConflictException;
+import com.example.taskflow.core.InvalidRequestException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -67,7 +68,7 @@ class AppointmentReschedulingService {
         requireMovable(item, now);
         Barber barber = requireAssignedBarber(item);
         if (date == null) {
-            throw new IllegalArgumentException("Choose a date.");
+            throw new InvalidRequestException("Choose a date.");
         }
         LocalDate today = now.toLocalDate();
         if (date.isBefore(today) || date.isAfter(today.plusDays(properties.maxAdvanceDays()))) {
@@ -89,14 +90,14 @@ class AppointmentReschedulingService {
         LocalTime oldStart = LocalTime.parse(item.getBookingTime());
         requireMovable(item, now);
         if (request.bookingDate() == null || !BusySlotsService.isGridSlot(request.bookingTime())) {
-            throw new IllegalArgumentException("Choose a date and an available booking time slot.");
+            throw new InvalidRequestException("Choose a date and an available booking time slot.");
         }
         LocalTime start = LocalTime.parse(request.bookingTime().trim());
         if (!LocalDateTime.of(request.bookingDate(), start).isAfter(now)) {
-            throw new IllegalArgumentException("The appointment must be in the future.");
+            throw new InvalidRequestException("The appointment must be in the future.");
         }
         if (request.bookingDate().isAfter(now.toLocalDate().plusDays(properties.maxAdvanceDays()))) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "Appointments can be booked at most " + properties.maxAdvanceDays() + " days in advance.");
         }
         Barber barber = barbers.findByIdForBooking(requireAssignedBarber(item).getId())

@@ -24,10 +24,9 @@ on:
     - cron: "52 22 * * *"
 
 # Least-privilege: this workflow only checks out the repo and runs a k6
-# browser test and rate-limit-safe API probe against an external BASE_URL. It must NOT inherit the
-# repository-wide "Read and write" default (required by pushdockerimage.yml
-# for GHCR pushes) — that would silently grant packages:write, contents:write,
-# etc. to a job that needs none of them.
+# browser test and rate-limit-safe API probe against an external BASE_URL. It must NOT depend on
+# the repository's default token permissions: a "Read and write" default would silently grant
+# packages:write, contents:write, etc. to a job that needs none of them.
 permissions:
   contents: read
 

@@ -356,6 +356,21 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
         assertTrue(ex.getMessage().contains("just booked"), ex.getMessage());
     }
 
+    /** The barber picked for "No Preference" was taken meanwhile: a second attempt picks again. */
+    @Test
+    void aNoPreferenceBookingThatLosesItsSlotIsTriedOnceMore() {
+        when(barberDirectory.findAllForBooking()).thenReturn(List.of(alex));
+        when(appointmentRepository.save(any(Appointment.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "taken", new java.sql.SQLException("duplicate key", "23505")))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        bookingService.createAppointment(
+                request(AppointmentBookingService.NO_PREFERENCE_BARBER, TOMORROW, "10:00"), null);
+
+        verify(appointmentRepository, times(2)).save(any(Appointment.class));
+    }
+
     /** PostgreSQL deadlock between two overlapping inserts: the victim retries once and gets the 400. */
     @Test
     void testCreateAppointment_DeadlockVictimIsRetriedAndReportedAsASlotCollision() {
@@ -434,8 +449,8 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     void testGetBusySlots_ServiceLengthComesFromTheCachedCatalog() {
         when(catalogService.getAllServices())
                 .thenReturn(List.of(
-                        new ServiceItemResponse(1L, "Haircut", new BigDecimal("25.00"), 30, "hair", null),
-                        new ServiceItemResponse(2L, "Luxury", BigDecimal.TEN, 120, "combo", null)));
+                        new ServiceItemResponse(1L, "Haircut", new BigDecimal("25.00"), 30, "hair", null, 0L),
+                        new ServiceItemResponse(2L, "Luxury", BigDecimal.TEN, 120, "combo", null, 0L)));
         when(appointmentRepository.findActiveForBarberOnDate("Alex the Barber", TOMORROW))
                 .thenReturn(List.of(intervalOf(appointment(1, AppointmentStatus.PENDING, TOMORROW, "11:00"))));
 

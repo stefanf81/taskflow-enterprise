@@ -4,7 +4,7 @@
 
 ## Context
 
-Spring Boot auto-configures a `ThreadPoolTaskExecutor` for `@EnableAsync` with `corePoolSize=8`, `maxPoolSize=Integer.MAX_VALUE`, and `queueCapacity=Integer.MAX_VALUE`. Logback's `AsyncAppender` adds a second queue (`queueSize 16384` in `logback-spring.xml`). On a 1.25 GiB container (local: 2560M limit × `MaxRAMPercentage=50.0`; prod: 2Gi × 50% = 1 GiB heap) with a Hikari pool of 25 connections, an unbounded executor can grow threads and queue entries without bound under burst load (notification/outbox, future webhooks or mail). This risks heap exhaustion (OOM) and connection-pool starvation with no backpressure signal. The default `AbortPolicy` would also silently drop tasks when the pool saturates.
+Spring Boot auto-configures a `ThreadPoolTaskExecutor` for `@EnableAsync` with `corePoolSize=8`, `maxPoolSize=Integer.MAX_VALUE`, and `queueCapacity=Integer.MAX_VALUE`. Logback's `AsyncAppender` adds a second queue (`queueSize 16384` in `logback-spring.xml`). On a 1.25 GiB container (local: 2560M limit × `MaxRAMPercentage=50.0`; prod: 1280Mi × 50% = 640 MiB heap since BENCHMARKS.md §98) with a Hikari pool of 25 connections, an unbounded executor can grow threads and queue entries without bound under burst load (notification/outbox, future webhooks or mail). This risks heap exhaustion (OOM) and connection-pool starvation with no backpressure signal. The default `AbortPolicy` would also silently drop tasks when the pool saturates.
 
 The application enables virtual threads (`spring.threads.virtual.enabled=true`) but the async executor remains a platform-thread pool — its bounds must be explicit so burst work does not escape container quotas.
 
@@ -34,18 +34,18 @@ awaitTerminationSeconds=30
 ## Consequences
 
 ### Positive
-- **Bounded memory footprint:** Threads and queue cannot grow to `Integer.MAX_VALUE`; heap delta stays <5 MB under burst (BENCHMARKS.md §38).
-- **Graceful backpressure, not OOM:** Burst load (500 tasks / 50 callers, 50 ms simulated work) measures **148 tasks/sec**, **319 ms avg**, **peak 8 threads**, **p99 <5 s**, queue drained to 0. The 64-thread cap is a safety rail — production peaks at 8.
+- **Bounded memory footprint:** Threads and queue cannot grow to `Integer.MAX_VALUE`.
+- **Graceful backpressure, not OOM:** A burst of 500 tasks of 50 ms fills all 64 threads and the queue of 100, then runs tasks on the caller; none is dropped (BENCHMARKS.md §103).
 - **No steady-state overhead:** The pool is idle when no `@Async` call-sites are active; the bound is purely a safety envelope for future async work (outbox, webhooks) without later retuning.
 - **Graceful shutdown:** In-flight async work drains within the 30 s window on `SIGTERM`.
 
 ### Negative
-- **Caller latency under burst:** `CallerRunsPolicy` throttles the caller thread when the queue fills — p95/p99 rise to ~480 ms / <5 s instead of queueing unbounded. This is intentional backpressure and must be accounted for in upstream timeout budgets.
+- **Caller latency under burst:** `CallerRunsPolicy` throttles the caller thread when the queue fills, instead of queueing unbounded. This is intentional backpressure and must be accounted for in upstream timeout budgets.
 - **Tuning point:** If future async work becomes throughput-critical, `maxPoolSize` / `queueCapacity` may need a sweep against Hikari pool and heap headroom (see `P1AndP2BenchmarkTest` and `AsyncExecutorBenchmarkTest`).
 
 ## Verification
 
-Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` (`@Tag("benchmark")`, synthetic burst with 500 tasks, warm-up 50) exercises `AsyncConfig`'s `maxPoolSize=64`, `queueCapacity=100`, and `CallerRunsPolicy` under load.
+Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/AsyncExecutorBenchmarkTest.java` (`@Tag("benchmark")`, a burst of 500 tasks from one caller) asserts that the pool reaches 64 threads, the queue 100 entries, and the caller runs the rest. *(Corrected 2026-12-23: the earlier version used 50 blocking callers, so it never filled the queue and its figures proved nothing about backpressure.)*
 
 ## Update (2026-10-17)
 

@@ -22,4 +22,7 @@ public record RetailProductRequest(
 
         @NotNull(message = "Price is required") @Positive(message = "Price must be positive") @Digits(integer = 8, fraction = 2, message = "Price must have at most 8 integer digits and 2 decimals") BigDecimal price,
 
-        @NotNull(message = "Position is required") @Min(value = 0, message = "Position must not be negative") @Max(value = 9999, message = "Position must not exceed 9999") Integer sortOrder) {}
+        @NotNull(message = "Position is required") @Min(value = 0, message = "Position must not be negative") @Max(value = 9999, message = "Position must not exceed 9999") Integer sortOrder,
+
+        /** The version the edit started from; a different current one is a 409. Without it nothing is compared. */
+        @Nullable Long version) {}

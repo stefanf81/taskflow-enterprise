@@ -8,13 +8,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,12 +35,14 @@ class NotificationSenderTest {
     @Mock
     private NotificationOutboxRepository outboxRepository;
 
-    @Mock
+    /** The real sendAll, which calls the mocked send per message. */
+    @Mock(answer = org.mockito.Answers.CALLS_REAL_METHODS)
     private NotificationGateway gateway;
 
     @Mock
     private PlatformTransactionManager transactions;
 
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private NotificationSender sender;
     private NotificationOutbox outbox;
     private NotificationSender.Claim claim;
@@ -58,15 +60,16 @@ class NotificationSenderTest {
         outbox.setClaimedAt(CLAIMED_AT);
         claim = new NotificationSender.Claim(1L, WORKER, CLAIMED_AT);
         when(transactions.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
-        sender = new NotificationSender(outboxRepository, gateway, Clock.fixed(NOW, ZoneOffset.UTC), transactions);
+        sender = new NotificationSender(
+                outboxRepository, gateway, Clock.fixed(NOW, ZoneOffset.UTC), transactions, meters);
     }
 
     @Test
     void processMarksClaimedRowAsSentWithConditionalUpdate() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         when(outboxRepository.markSentIfClaimed(1L, WORKER, CLAIMED_AT)).thenReturn(1);
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verify(gateway).send(new NotificationGateway.Message(1L, outbox.getRecipient(), "EMAIL", outbox.getMessage()));
         verify(outboxRepository).markSentIfClaimed(1L, WORKER, CLAIMED_AT);
@@ -190,12 +193,12 @@ class NotificationSenderTest {
     @Test
     void processIncrementsRetryCountAndSchedulesBackoffWhenSmtpFails() {
         outbox.setRetryCount(2);
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         doThrow(new MailSendException("SMTP unavailable")).when(gateway).send(any());
         when(outboxRepository.markFailedIfClaimed(anyLong(), anyString(), any(), anyInt(), any()))
                 .thenReturn(1);
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verify(outboxRepository).markFailedIfClaimed(1L, WORKER, CLAIMED_AT, 3, NOW.plusSeconds(120));
         verify(outboxRepository, never()).markSentIfClaimed(anyLong(), anyString(), any());
@@ -203,12 +206,12 @@ class NotificationSenderTest {
 
     @Test
     void unexpectedGatewayExceptionIsRecordedAsFailureNotLeftProcessing() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         doThrow(new IllegalStateException("gateway exploded")).when(gateway).send(any());
         when(outboxRepository.markFailedIfClaimed(anyLong(), anyString(), any(), anyInt(), any()))
                 .thenReturn(1);
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verify(outboxRepository).markFailedIfClaimed(1L, WORKER, CLAIMED_AT, 1, NOW.plusSeconds(30));
     }
@@ -216,23 +219,24 @@ class NotificationSenderTest {
     @Test
     void retryCountIsCappedAtTheCheckConstraint() {
         outbox.setRetryCount(10);
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         doThrow(new MailSendException("offline")).when(gateway).send(any());
         when(outboxRepository.markFailedIfClaimed(anyLong(), anyString(), any(), anyInt(), any()))
                 .thenReturn(1);
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verify(outboxRepository).markFailedIfClaimed(eq(1L), eq(WORKER), eq(CLAIMED_AT), eq(10), any());
+        assertEquals(1, meters.counter("taskflow.notification.abandoned").count(), "given up: an alert can fire");
     }
 
     @Test
     void processDoesNotSendWhenRowWasReclaimedByAnotherWorker() {
         outbox.setClaimedBy("relay-2");
         outbox.setClaimedAt(NOW);
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verifyNoInteractions(gateway);
         verify(outboxRepository, never()).markSentIfClaimed(anyLong(), anyString(), any());
@@ -244,9 +248,9 @@ class NotificationSenderTest {
         outbox.setStatus("PENDING");
         outbox.setClaimedBy(null);
         outbox.setClaimedAt(null);
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
 
-        sender.process(claim);
+        sender.process(List.of(claim));
 
         verifyNoInteractions(gateway);
         verify(outboxRepository, never()).markSentIfClaimed(anyLong(), anyString(), any());
@@ -254,53 +258,42 @@ class NotificationSenderTest {
 
     @Test
     void malformedClaimCannotSend() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
-        sender.process(new NotificationSender.Claim(1L, WORKER, null));
-        sender.process(new NotificationSender.Claim(1L, null, CLAIMED_AT));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
+        sender.process(List.of(new NotificationSender.Claim(1L, WORKER, null)));
+        sender.process(List.of(new NotificationSender.Claim(1L, null, CLAIMED_AT)));
         verifyNoInteractions(gateway);
     }
 
     @Test
     void lateOutcomeOfAReclaimedRowIsDiscardedNotRethrown() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         when(outboxRepository.markSentIfClaimed(1L, WORKER, CLAIMED_AT)).thenReturn(0);
 
-        assertDoesNotThrow(() -> sender.process(claim));
+        assertDoesNotThrow(() -> sender.process(List.of(claim)));
         verify(outboxRepository, never()).save(any());
     }
 
     @Test
     void processPropagatesRepositoryFailureForStaleClaimRecovery() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         when(outboxRepository.markSentIfClaimed(anyLong(), anyString(), any()))
                 .thenThrow(new RuntimeException("db error"));
 
-        assertThrows(RuntimeException.class, () -> sender.process(claim));
+        assertThrows(RuntimeException.class, () -> sender.process(List.of(claim)));
         verify(transactions).rollback(any());
     }
 
     @Test
-    void processSkipsMissingRowForEitherOverload() {
-        when(outboxRepository.findById(99L)).thenReturn(Optional.empty());
-        sender.process(new NotificationSender.Claim(99L, WORKER, CLAIMED_AT));
-        sender.process(99L);
+    void processSkipsAMissingRow() {
+        when(outboxRepository.findAllById(List.of(99L))).thenReturn(List.of());
+        sender.process(List.of(new NotificationSender.Claim(99L, WORKER, CLAIMED_AT)));
         verifyNoInteractions(gateway);
         verify(outboxRepository, never()).markSentIfClaimed(anyLong(), anyString(), any());
     }
 
     @Test
-    void idOnlyOverloadAdoptsTheRowsCurrentClaim() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
-        when(outboxRepository.markSentIfClaimed(1L, WORKER, CLAIMED_AT)).thenReturn(1);
-
-        sender.process(1L);
-
-        verify(outboxRepository).markSentIfClaimed(1L, WORKER, CLAIMED_AT);
-    }
-
-    @Test
     void gatewayReceivesAnImmutableSnapshotNotTheManagedEntity() {
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(outbox));
+        when(outboxRepository.findAllById(List.of(1L))).thenReturn(List.of(outbox));
         doAnswer(invocation -> {
                     NotificationGateway.Message snapshot = invocation.getArgument(0);
                     outbox.setRecipient("changed@example.com");
@@ -311,6 +304,6 @@ class NotificationSenderTest {
                 })
                 .when(gateway)
                 .send(any());
-        sender.process(claim);
+        sender.process(List.of(claim));
     }
 }

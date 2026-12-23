@@ -75,6 +75,15 @@ describe('AdminWeeklySchedule', () => {
     expect(button('Review changes').disabled).toBe(true);
   });
 
+  it('refuses a cleared opening time', async () => {
+    timeInput('Monday opens').value = '';
+    timeInput('Monday opens').dispatchEvent(new Event('change'));
+    await settle();
+
+    expect(element().textContent).toContain('Monday must open before it closes.');
+    expect(button('Review changes').disabled).toBe(true);
+  });
+
   it('previews the change, requires confirming the cancellations, then saves', async () => {
     timeInput('Monday closes').value = '15:00';
     timeInput('Monday closes').dispatchEvent(new Event('change'));

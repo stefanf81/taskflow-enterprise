@@ -52,7 +52,7 @@
       }
     </app-empty-state>
   } @else {
-    <!-- BULK APPROVE: only pending bookings can be ticked; the bar shows once there are some. -->
+    <!-- BULK APPROVE: only pending bookings still ahead can be ticked; the bar shows once there are some. -->
     @if (pendingOnPage().length > 0) {
       <div
         class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5"
@@ -92,7 +92,7 @@
         >
           <!-- A fixed-width cell keeps the rows' columns aligned whether or not a row is tickable. -->
           <div class="hidden md:flex w-5 shrink-0 justify-center">
-            @if (appt.status === 'PENDING') {
+            @if (appt.status === 'PENDING' && approvableIds().has(appt.id)) {
               <input
                 type="checkbox"
                 class="size-4 accent-[var(--color-accent)]"
@@ -105,7 +105,7 @@
           </div>
 
           <div class="flex items-center gap-3 md:contents">
-            @if (appt.status === 'PENDING') {
+            @if (appt.status === 'PENDING' && approvableIds().has(appt.id)) {
               <input
                 type="checkbox"
                 class="size-4 md:hidden accent-[var(--color-accent)]"
@@ -158,11 +158,12 @@
 
           <!-- Actions -->
           <div class="flex items-center gap-2 md:justify-end md:w-52 shrink-0">
-            @if (appt.status === 'PENDING' || appt.status === 'DENIED') {
+            @if (approvableIds().has(appt.id)) {
               <button
                 appButton
                 class="flex-1 md:flex-none text-center px-3.5 py-1.5 text-xs"
                 (click)="approveAppointment(appt.id)"
+                [attr.aria-label]="'Approve booking of ' + appt.customerName"
                 [disabled]="pendingIds().has(appt.id)"
                 [title]="appt.status === 'DENIED' ? 'Approve declined booking' : 'Approve booking'"
               >
@@ -174,6 +175,7 @@
                 appButton="danger"
                 class="flex-1 md:flex-none text-center px-3.5 py-1.5 text-xs"
                 (click)="denyAppointment(appt.id)"
+                [attr.aria-label]="'Deny booking of ' + appt.customerName"
                 [disabled]="pendingIds().has(appt.id)"
                 [title]="
                   appt.status === 'APPROVED' ? 'Revoke and Decline booking' : 'Decline booking'
@@ -186,7 +188,7 @@
                 (click)="cancelAppointment(appt.id)"
                 [disabled]="pendingIds().has(appt.id)"
                 title="Cancel booking"
-                aria-label="Cancel booking"
+                [attr.aria-label]="'Cancel booking of ' + appt.customerName"
               >
                 <app-icon [icon]="icons.x" class="size-4" />
               </button>

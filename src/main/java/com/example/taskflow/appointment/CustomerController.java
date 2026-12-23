@@ -36,7 +36,8 @@ class CustomerController {
             value = {
                 @ApiResponse(responseCode = "200", description = "Paginated appointments returned"),
                 @ApiResponse(responseCode = "400", description = "Invalid pagination parameters"),
-                @ApiResponse(responseCode = "401", description = "Not authenticated")
+                @ApiResponse(responseCode = "401", description = "Not authenticated"),
+                @ApiResponse(responseCode = "403", description = "Email address not verified yet")
             })
     public ResponseEntity<Page<AppointmentResponse>> getMyAppointments(
             Authentication authentication,
@@ -56,7 +57,9 @@ class CustomerController {
                 @ApiResponse(responseCode = "204", description = "Appointment cancelled (or already cancelled)"),
                 @ApiResponse(responseCode = "400", description = "Declined booking, or booking already started"),
                 @ApiResponse(responseCode = "401", description = "Not authenticated"),
-                @ApiResponse(responseCode = "404", description = "Appointment not found or not owned by user")
+                @ApiResponse(responseCode = "403", description = "Email address not verified yet"),
+                @ApiResponse(responseCode = "404", description = "Appointment not found or not owned by user"),
+                @ApiResponse(responseCode = "409", description = "Booking changed concurrently")
             })
     public ResponseEntity<Void> cancelMyAppointment(
             @Parameter(description = "Appointment public UUID") @PathVariable String publicId,

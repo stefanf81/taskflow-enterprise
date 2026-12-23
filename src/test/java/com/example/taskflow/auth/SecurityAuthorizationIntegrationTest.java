@@ -50,6 +50,25 @@ class SecurityAuthorizationIntegrationTest {
     private String adminToken;
     private String customerToken;
 
+    @Autowired
+    private org.springframework.web.context.WebApplicationContext context;
+
+    private org.springframework.security.web.csrf.CsrfTokenRepository originalCsrfTokenRepository;
+
+    /** {@code csrf()} replaces the filter's cookie repository for good; see OpenApiSecurityDocumentationTest. */
+    @BeforeEach
+    void rememberCsrfTokenRepository() {
+        originalCsrfTokenRepository = org.springframework.security.test.web.support.WebTestUtils.getCsrfTokenRepository(
+                new org.springframework.mock.web.MockHttpServletRequest(context.getServletContext()));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void restoreCsrfTokenRepository() {
+        org.springframework.security.test.web.support.WebTestUtils.setCsrfTokenRepository(
+                new org.springframework.mock.web.MockHttpServletRequest(context.getServletContext()),
+                originalCsrfTokenRepository);
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         userRepository.deleteAll();
@@ -169,6 +188,9 @@ class SecurityAuthorizationIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(timeOff))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/barbers/1/time-off/1").with(csrf())).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/barbers/1/time-off/1").header("Authorization", customerToken))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/barbers/1/schedule").header("Authorization", customerToken))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/barbers/1/schedule/preview")
@@ -251,7 +273,7 @@ class SecurityAuthorizationIntegrationTest {
         mockMvc.perform(get("/api/v1/catalog")).andExpect(status().isOk());
         mockMvc.perform(get("/api/v1/appointments/public/busy-slots")
                         // The sentinel always resolves; a concrete name that another test class
-                        // deleted from the shared H2 would now be a 400 (unknown barber).
+                        // deleted from a shared database would now be a 400 (unknown barber).
                         .param("barberName", "No Preference (First Available)")
                         .param("bookingDate", "2030-05-16"))
                 .andExpect(status().isOk());

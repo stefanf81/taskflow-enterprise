@@ -28,7 +28,7 @@ class CatalogCacheConfigTest {
         assertFalse(services.getAllowCacheNullValues());
 
         List<ServiceItemResponse> catalog =
-                List.of(new ServiceItemResponse(1L, "Cut", new BigDecimal("25.00"), 30, "hair", "desc"));
+                List.of(new ServiceItemResponse(1L, "Cut", new BigDecimal("25.00"), 30, "hair", "desc", 0L));
         ByteBuffer stored = services.getValueSerializationPair().write(catalog);
         assertEquals(catalog, services.getValueSerializationPair().read(stored));
     }
@@ -59,8 +59,8 @@ class CatalogCacheConfigTest {
         assertFalse(products.getAllowCacheNullValues());
 
         List<RetailProductResponse> list = List.of(
-                new RetailProductResponse(1L, "Clay", "100ml", new BigDecimal("24.00"), 1),
-                new RetailProductResponse(2L, "Balm", null, new BigDecimal("19.00"), 2));
+                new RetailProductResponse(1L, "Clay", "100ml", new BigDecimal("24.00"), 1, 0L),
+                new RetailProductResponse(2L, "Balm", null, new BigDecimal("19.00"), 2, 0L));
         ByteBuffer stored = products.getValueSerializationPair().write(list);
         assertEquals(list, products.getValueSerializationPair().read(stored));
     }

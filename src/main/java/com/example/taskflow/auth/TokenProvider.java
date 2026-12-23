@@ -2,7 +2,6 @@ package com.example.taskflow.auth;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
@@ -30,34 +29,18 @@ class TokenProvider {
     private final String issuer;
     private final String audience;
     private final Clock clock;
-    /** The account's current token version ({@link AccountTokenCheck}), copied into the token. */
-    private final ToIntFunction<String> tokenVersion;
 
     @Autowired
-    public TokenProvider(JwtEncoder encoder, JwtProperties jwt, AccountTokenCheck accounts) {
-        this(encoder, jwt, TOKEN_CLOCK, accounts::tokenVersion);
-    }
-
-    /** Tokens of version 0, the default of every account. */
-    TokenProvider(JwtEncoder encoder, JwtProperties jwt) {
+    public TokenProvider(JwtEncoder encoder, JwtProperties jwt) {
         this(encoder, jwt, TOKEN_CLOCK);
     }
 
     TokenProvider(JwtEncoder encoder, JwtProperties jwt, Clock clock) {
-        this(encoder, jwt, clock, username -> 0);
-    }
-
-    TokenProvider(JwtEncoder encoder, JwtProperties jwt, Clock clock, ToIntFunction<String> tokenVersion) {
         this.encoder = encoder;
         this.issuer = jwt.issuer();
         this.audience = jwt.audience();
         this.tokenLifetimeSeconds = jwt.lifetimeSeconds();
         this.clock = clock;
-        this.tokenVersion = tokenVersion;
-    }
-
-    public String generateToken(Authentication authentication) {
-        return generateToken(authentication, null, tokenVersion.applyAsInt(authentication.getName()));
     }
 
     String generateToken(

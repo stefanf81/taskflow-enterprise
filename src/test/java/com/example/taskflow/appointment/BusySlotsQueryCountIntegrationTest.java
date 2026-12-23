@@ -57,6 +57,7 @@ class BusySlotsQueryCountIntegrationTest {
 
         for (String barber : barbers) {
             bookingService.getBusySlots(barber, date, service); // fills the caches
+            bookingService.getBusySlots(barber, date); // a list of its own
             Work warm = workDuring(() -> bookingService.getBusySlots(barber, date, service));
             assertEquals(new Work(0, 0), warm, barber);
             assertEquals(new Work(0, 0), workDuring(() -> bookingService.getBusySlots(barber, date)), barber);
@@ -81,8 +82,8 @@ class BusySlotsQueryCountIntegrationTest {
         List<ServiceItemResponse> services = catalogService.getAllServices();
         return services.isEmpty()
                 ? catalogService
-                        .createService(
-                                new ServiceItemRequest("Query Count Cut", new BigDecimal("20.00"), 30, "hair", null))
+                        .createService(new ServiceItemRequest(
+                                "Query Count Cut", new BigDecimal("20.00"), 30, "hair", null, null))
                         .name()
                 : services.getFirst().name();
     }

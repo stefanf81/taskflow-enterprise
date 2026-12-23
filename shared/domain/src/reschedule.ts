@@ -1,7 +1,7 @@
 import { hoursOn, isOpenOn, isWithinBookingWindow, isoWeekday, type ShopRules } from './shop';
 import { type WallClock, addDays, isSlotInPast, parseLocalDate, parseTimeToMinutes } from './time';
 
-/** How many bookable days a reschedule picker offers. */
+/** How many bookable days a reschedule picker offers at first; it can ask for more. */
 export const RESCHEDULE_DAY_COUNT = 14;
 
 /**
@@ -32,17 +32,20 @@ export function openSlotsOn(
 
 /**
  * The next `count` dates (`YYYY-MM-DD`) a booking can move to, from today: open weekdays inside
- * the booking window that still have a slot left.
+ * the booking window that still have a slot left. `currentDate`, the day the booking is on, is
+ * listed even when it lies further ahead, so a booking can always change only its time.
  */
 export function rescheduleDates(
   now: WallClock,
   rules: ShopRules,
   slots: readonly string[],
   count: number = RESCHEDULE_DAY_COUNT,
+  currentDate = '',
 ): string[] {
   const dates: string[] = [];
-  for (let offset = 0; offset <= rules.maxAdvanceDays && dates.length < count; offset++) {
+  for (let offset = 0; offset <= rules.maxAdvanceDays; offset++) {
     const dateStr = addDays(now, offset);
+    if (dates.length >= count && dateStr !== currentDate) continue;
     if (openSlotsOn(dateStr, now, rules, slots).length > 0) dates.push(dateStr);
   }
   return dates;

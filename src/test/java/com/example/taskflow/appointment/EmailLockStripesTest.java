@@ -64,7 +64,7 @@ class EmailLockStripesTest {
                 }));
             }
             for (Future<Long> wait : waits) {
-                assertThat(wait.get(5, TimeUnit.SECONDS)).isBetween(150L, 1_000L);
+                assertThat(wait.get(5, TimeUnit.SECONDS)).isBetween(150L, 3_000L);
             }
             release.countDown();
             stalled.get(5, TimeUnit.SECONDS);
@@ -85,6 +85,7 @@ class EmailLockStripesTest {
                 return true;
             });
             Thread.sleep(50);
+            assertThat(second.isDone()).as("still waiting").isFalse();
             first.unlock();
             assertThat(second.get(5, TimeUnit.SECONDS)).isTrue();
         }

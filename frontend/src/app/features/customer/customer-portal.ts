@@ -122,6 +122,15 @@ export class CustomerPortal {
     return formatTime12Hour(time24);
   }
 
+  /** Tells one booking's buttons from the next one's in their accessible names. */
+  protected describe(appt: {
+    serviceType: string;
+    bookingDate: string;
+    bookingTime: string;
+  }): string {
+    return `${appt.serviceType}, ${formatLocalDate(appt.bookingDate)} at ${formatTime12Hour(appt.bookingTime)}`;
+  }
+
   protected formatLocalDate(dateStr: string): string {
     return formatLocalDate(dateStr);
   }

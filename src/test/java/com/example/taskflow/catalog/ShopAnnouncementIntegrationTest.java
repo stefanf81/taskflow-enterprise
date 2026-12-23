@@ -79,7 +79,7 @@ class ShopAnnouncementIntegrationTest {
         adminToken = "Bearer " + cookie;
     }
 
-    /** Other test classes share the H2 database: leave the V45 seed as it was. */
+    /** Other test classes can share this database: leave the V45 seed as it was. */
     @AfterEach
     void restoreSeed() {
         repository.save(new ShopAnnouncement(SEEDED));

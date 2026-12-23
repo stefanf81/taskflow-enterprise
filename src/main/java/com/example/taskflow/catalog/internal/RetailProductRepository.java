@@ -16,7 +16,7 @@ public interface RetailProductRepository extends JpaRepository<RetailProduct, Lo
     /** The public list, in the shop's order (a DTO projection, like the services list). */
     @Query("""
             SELECT new com.example.taskflow.catalog.RetailProductResponse(
-                p.id, p.name, p.sizeLabel, p.price, p.sortOrder
+                p.id, p.name, p.sizeLabel, p.price, p.sortOrder, p.version
             )
             FROM RetailProduct p
             ORDER BY p.sortOrder, p.name

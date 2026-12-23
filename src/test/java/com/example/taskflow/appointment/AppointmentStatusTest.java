@@ -50,7 +50,5 @@ class AppointmentStatusTest {
         assertTrue(AppointmentStatus.APPROVED.isActive());
         assertFalse(AppointmentStatus.DENIED.isActive());
         assertFalse(AppointmentStatus.CANCELLED.isActive());
-        assertEquals(
-                java.util.List.of(AppointmentStatus.PENDING, AppointmentStatus.APPROVED), AppointmentStatus.ACTIVE);
     }
 }

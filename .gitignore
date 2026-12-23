@@ -60,6 +60,11 @@ pnpm-debug.log*
 # Local environment / secrets (protects .env.example template)
 .env*
 !.env.example
+# Signing keys made by following .env.example, and heap dumps (they hold keys and customer data)
+/*.pem
+/*.der
+/*.b64
+*.hprof
 
 # Local AI Configuration & Reports
 llm-config.json

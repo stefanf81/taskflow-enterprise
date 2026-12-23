@@ -1,6 +1,6 @@
 package com.example.taskflow.migration;
 
-/** Runs the data-migration scenarios on H2 in PostgreSQL mode (the engine of dev/test and CI). */
+/** Runs the data-migration scenarios on H2 in PostgreSQL mode (the engine of `bootRun` and the image's AOT-cache training). */
 class DataMigrationsH2Test extends AbstractDataMigrationsTest {
 
     @Override

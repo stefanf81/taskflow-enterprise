@@ -42,14 +42,22 @@ class FailOpenCacheErrorHandlerTest {
         Cache cache = new ConcurrentMapCache("c");
         RuntimeException failure = new RedisConnectionFailureException("down");
 
-        // Must not throw in any phase of the window; the logging itself is fire-and-forget.
-        assertDoesNotThrow(() -> {
+        var log = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(FailOpenCacheErrorHandler.class);
+        var lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        log.addAppender(lines);
+        try {
             handler.handleCacheGetError(failure, cache, "k");
             handler.handleCachePutError(failure, cache, "k", "v");
+            assertEquals(1, lines.list.size(), "the second failure is only counted");
             now.addAndGet(FailOpenCacheErrorHandler.LOG_INTERVAL_MILLIS);
             handler.handleCacheEvictError(failure, cache, "k");
             handler.handleCacheClearError(failure, cache);
-        });
+        } finally {
+            log.detachAppender(lines);
+        }
+        assertEquals(2, lines.list.size());
+        assertEquals(1L, lines.list.getLast().getArgumentArray()[2], "failures since the last report");
     }
 
     @Configuration

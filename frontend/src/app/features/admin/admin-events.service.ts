@@ -36,7 +36,7 @@ export const OWN_ECHO_WINDOW_MS = 10_000;
  * stream back, so there is no loop.
  *
  * Events can be missed while there is no stream, so `appointmentChanges` also emits a
- * "reload everything" tick on every open but the first (that one is skipped: the views load
+ * "reload everything" tick on every open but a first one that succeeds at once (the views load
  * reactively when they mount), and once per failed attempt.
  *
  * An `EventSource` cannot renew the session: once the access cookie expires, every reconnect is
@@ -157,11 +157,12 @@ export class AdminEventsService {
     this.source = source;
     source.onopen = () => {
       // Anything that happened while there was no stream is lost, so every open but the very
-      // first catches up. Only that first one can be skipped: it rides along with
+      // first catches up. Only that first one can be skipped, and only if no attempt failed before
+      // it (what happened during the last wait is lost too): it rides along with
       // AppointmentStore's reactive mount load. Every later one — a reconnect, or the dashboard
       // being entered again after close() tore the stream down — finds the root-provided store
       // holding whatever it last loaded, with nothing else to refetch it.
-      const shouldCatchUp = this.everOpened;
+      const shouldCatchUp = this.everOpened || this.reconnectAttempts > 0;
       this.everOpened = true;
       this.reconnectAttempts = 0;
       this.connected.set(true);

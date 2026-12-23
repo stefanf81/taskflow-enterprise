@@ -1,5 +1,6 @@
 package com.example.taskflow.appointment;
 
+import com.example.taskflow.core.InvalidRequestException;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
@@ -17,9 +18,7 @@ public enum AppointmentStatus {
     DENIED,
     CANCELLED;
 
-    /** Statuses that block a slot; mirrors the predicate of the partial unique index. */
-    public static final java.util.List<AppointmentStatus> ACTIVE = java.util.List.of(PENDING, APPROVED);
-
+    /** Whether the status blocks a slot; mirrors the predicate of the partial unique index. */
     public boolean isActive() {
         return this == PENDING || this == APPROVED;
     }
@@ -40,7 +39,7 @@ public enum AppointmentStatus {
                 return value;
             }
         }
-        throw new IllegalArgumentException("Unknown status '" + sanitize(status) + "'. Valid statuses: "
+        throw new InvalidRequestException("Unknown status '" + sanitize(status) + "'. Valid statuses: "
                 + Arrays.stream(values()).map(Enum::name).collect(Collectors.joining(", ")) + ".");
     }
 

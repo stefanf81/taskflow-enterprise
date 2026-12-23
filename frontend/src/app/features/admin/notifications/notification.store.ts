@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
+import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { asyncScheduler, throttleTime } from 'rxjs';
@@ -27,6 +27,8 @@ export class NotificationStore {
   private readonly wanted = signal(false);
   /** The section is mounted. */
   private shown = false;
+  /** A booking changed while a load was running: load once more when it settles. */
+  private refreshPending = false;
 
   private readonly notificationsResource = httpResource<NotificationItem[]>(
     () => {
@@ -56,6 +58,7 @@ export class NotificationStore {
     // when they open it, once, rather than at sign-in and again then.
     this.sessionEvents.sessionEnded.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       this.wanted.set(false);
+      this.refreshPending = false;
       this.notificationsResource.set([]);
     });
 
@@ -65,8 +68,16 @@ export class NotificationStore {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(() => {
-        if (this.shown) this.loadNotifications();
+        if (this.shown) this.refreshWhenIdle();
       });
+
+    // The follow-up load of refreshWhenIdle() (dropped when the admin signed out: idle).
+    effect(() => {
+      const status = this.notificationsResource.status();
+      if (!this.refreshPending || status === 'loading' || status === 'reloading') return;
+      this.refreshPending = false;
+      if (status !== 'idle') untracked(() => this.loadNotifications());
+    });
   }
 
   /**
@@ -78,6 +89,12 @@ export class NotificationStore {
     else this.wanted.set(true);
     this.shown = true;
     owner.onDestroy(() => (this.shown = false));
+  }
+
+  /** Restarting the running load on every event would blank the list (see `AppointmentStore`). */
+  private refreshWhenIdle(): void {
+    if (this.notificationsResource.isLoading()) this.refreshPending = true;
+    else this.loadNotifications();
   }
 
   loadNotifications(): void {

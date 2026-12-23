@@ -7,6 +7,7 @@ import { formatUsd } from '../../../core/format';
 import { ServiceCatalogStore } from '../../../core/catalog/service-catalog.store';
 import { ServiceItem } from '../../../types/api';
 import { RetiredServicesStore } from './retired-services.store';
+import { injectPanelFocus } from './panel-focus';
 import { AdminRetailProducts } from './admin-retail-products';
 import { AdminAnnouncement } from './admin-announcement';
 import { packageIcon } from '../../../core/ui/icons/package';
@@ -49,11 +50,12 @@ export class AdminServicesTab {
 
   protected readonly retiredStore = inject(RetiredServicesStore);
 
-  protected readonly services = this.catalogStore.services;
-  protected readonly isLoading = this.catalogStore.isLoading;
-  protected readonly errorMessage = this.catalogStore.errorMessage;
+  private readonly focus = injectPanelFocus();
+
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<number | null>(null);
+  /** The version the edit started from, so a change someone else made since is not undone. */
+  private editingVersion: number | undefined;
   protected readonly draft = signal<ServiceDraft>(emptyDraft());
   protected readonly retiring = signal<ServiceItem | null>(null);
   protected readonly isSaving = signal(false);
@@ -64,9 +66,15 @@ export class AdminServicesTab {
   protected readonly actionSuccess = signal<string | null>(null);
   protected readonly formatUsd = formatUsd;
 
+  constructor() {
+    // The store outlives the section: its last result does not wait for the next visit.
+    this.destroyRef.onDestroy(() => this.retiredStore.clearMessages());
+  }
+
   protected openEditor(service?: ServiceItem): void {
     if (this.pending()) return;
     this.editingId.set(service?.id ?? null);
+    this.editingVersion = service?.version;
     this.draft.set(
       service
         ? {
@@ -81,6 +89,36 @@ export class AdminServicesTab {
     this.actionError.set(null);
     this.retiring.set(null);
     this.editorOpen.set(true);
+    this.focus.moveTo('service-editor-heading');
+  }
+
+  protected closeEditor(): void {
+    this.editorOpen.set(false);
+    this.focus.restore('service-catalog-heading');
+  }
+
+  protected openRetire(service: ServiceItem): void {
+    this.editorOpen.set(false);
+    this.actionError.set(null);
+    this.retiring.set(service);
+    this.focus.moveTo('retire-heading');
+  }
+
+  protected closeRetire(): void {
+    this.retiring.set(null);
+    this.focus.restore('service-catalog-heading');
+  }
+
+  protected restore(service: ServiceItem): void {
+    this.clearResults();
+    this.retiredStore.restore(service);
+  }
+
+  /** One result at a time: a new action replaces what an earlier one reported, here or below. */
+  private clearResults(): void {
+    this.actionError.set(null);
+    this.actionSuccess.set(null);
+    this.retiredStore.clearMessages();
   }
 
   protected updateDraft(field: keyof ServiceDraft, value: string): void {
@@ -95,14 +133,14 @@ export class AdminServicesTab {
       ...draft,
       price: Number(draft.price),
       durationMinutes: Number(draft.durationMinutes),
+      version: this.editingVersion,
     });
     if (!parsed.success) {
       this.actionError.set(parsed.error.issues[0]?.message ?? 'Please check the service details.');
       return;
     }
     this.isSaving.set(true);
-    this.actionError.set(null);
-    this.actionSuccess.set(null);
+    this.clearResults();
     const id = this.editingId();
     const request =
       id === null
@@ -111,7 +149,7 @@ export class AdminServicesTab {
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (saved) => {
         this.isSaving.set(false);
-        this.editorOpen.set(false);
+        this.closeEditor();
         this.actionSuccess.set(`${saved.name} ${id === null ? 'created' : 'updated'}.`);
         this.catalogStore.upsertService(saved);
         this.retiredStore.loadRetired();
@@ -121,6 +159,8 @@ export class AdminServicesTab {
         this.actionError.set(
           extractApiError(error, 'Could not save the service. Please try again.'),
         );
+        // Changed by someone else: opening it again must show (and start from) the current one.
+        if (error?.status === 409) this.catalogStore.loadServices();
       },
     });
   }
@@ -129,15 +169,14 @@ export class AdminServicesTab {
     const service = this.retiring();
     if (!service || this.pending()) return;
     this.isSaving.set(true);
-    this.actionError.set(null);
-    this.actionSuccess.set(null);
+    this.clearResults();
     this.catalogApi
       .retireService(service.id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
           this.isSaving.set(false);
-          this.retiring.set(null);
+          this.closeRetire();
           this.actionSuccess.set(`${service.name} removed from the booking menu.`);
           this.catalogStore.removeService(service.id);
           this.retiredStore.loadRetired();

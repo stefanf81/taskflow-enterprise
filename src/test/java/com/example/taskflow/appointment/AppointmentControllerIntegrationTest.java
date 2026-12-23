@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.stats.cache.ttl=0"})
+@SpringBootTest(properties = {"app.rate-limit.enabled=false"})
 @AutoConfigureMockMvc
 @Import(TestSecurityConfig.class)
 class AppointmentControllerIntegrationTest {
@@ -37,6 +37,9 @@ class AppointmentControllerIntegrationTest {
 
     @Autowired
     private com.example.taskflow.barber.internal.BarberRepository barberRepository;
+
+    @Autowired
+    private org.springframework.cache.CacheManager cacheManager;
 
     private ObjectMapper objectMapper = new ObjectMapper();
 
@@ -86,6 +89,8 @@ class AppointmentControllerIntegrationTest {
         // reviews.appointment_id is ON DELETE RESTRICT (V27): delete the seeded reviews first
         reviewRepository.deleteAll();
         appointmentRepository.deleteAll();
+        // Rows saved through the repository do not evict it: a cached count would depend on test order.
+        cacheManager.getCache("appointmentStats").clear();
 
         // Retrieve valid JWT token by calling the login endpoint
         Map<String, String> loginRequest = new HashMap<>();

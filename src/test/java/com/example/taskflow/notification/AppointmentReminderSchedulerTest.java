@@ -100,7 +100,11 @@ class AppointmentReminderSchedulerTest {
             assertNull(row.getNextAttemptAt());
         });
         assertEquals("john.doe@example.com", rows.getAllValues().get(0).getRecipient());
-        assertTrue(rows.getAllValues().get(0).getMessage().contains("tomorrow at 10:00"));
+        assertTrue(rows.getAllValues().get(0).getMessage().contains("on 2031-03-11 at 10:00"));
+        // Useless from the appointment's start on: 10:00 in New York (EDT).
+        assertEquals(
+                Instant.parse("2031-03-11T14:00:00Z"),
+                rows.getAllValues().get(0).getExpiresAt());
 
         verify(appointmentService, times(1)).findAppointmentIdsNeedingReminders(TOMORROW);
         verify(appointmentService, times(1)).claimReminder(1L, TOMORROW);

@@ -1,5 +1,6 @@
 package com.example.taskflow.barber;
 
+import com.example.taskflow.core.InvalidRequestException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -54,7 +55,8 @@ class BarberController {
     @ApiResponses(
             value = {
                 @ApiResponse(responseCode = "201", description = "Barber created successfully"),
-                @ApiResponse(responseCode = "400", description = "Invalid barber data")
+                @ApiResponse(responseCode = "400", description = "Invalid barber data"),
+                @ApiResponse(responseCode = "409", description = "A barber with that name or e-mail exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<BarberResponse> createBarber(@Valid @RequestBody BarberRequest request) {
@@ -80,7 +82,8 @@ class BarberController {
             value = {
                 @ApiResponse(responseCode = "200", description = "Conflict count and revision"),
                 @ApiResponse(responseCode = "400", description = "Invalid time-off data"),
-                @ApiResponse(responseCode = "404", description = "Barber not found")
+                @ApiResponse(responseCode = "404", description = "Barber not found"),
+                @ApiResponse(responseCode = "409", description = "The same time off already exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public SchedulePreviewResponse previewTimeOff(
@@ -103,7 +106,8 @@ class BarberController {
                 @ApiResponse(responseCode = "404", description = "Barber not found"),
                 @ApiResponse(
                         responseCode = "409",
-                        description = "Booking cancellations not confirmed or preview changed")
+                        description =
+                                "Booking cancellations not confirmed, preview changed, or the same time off exists")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<BarberTimeOffResponse> addTimeOff(
@@ -113,10 +117,27 @@ class BarberController {
         return new ResponseEntity<>(barberService.addTimeOff(barberId, request), HttpStatus.CREATED);
     }
 
+    @DeleteMapping("/{barberId}/time-off/{timeOffId}")
+    @Operation(
+            summary = "Remove time-off of a barber",
+            description = "The dates become bookable again. Bookings the time off cancelled stay cancelled.")
+    @ApiResponses(
+            value = {
+                @ApiResponse(responseCode = "204", description = "Time-off period removed"),
+                @ApiResponse(responseCode = "404", description = "Barber or time-off period not found")
+            })
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteTimeOff(
+            @Parameter(description = "Barber database ID") @PathVariable Long barberId,
+            @Parameter(description = "Time-off database ID") @PathVariable Long timeOffId) {
+        barberService.deleteTimeOff(barberId, timeOffId);
+        return ResponseEntity.noContent().build();
+    }
+
     private void validateTimeOffStart(BarberTimeOffRequest request) {
         // Today is the shop's today (app.shop.time-zone), not the JVM's.
         if (request.startDate().isBefore(LocalDate.now(clock))) {
-            throw new IllegalArgumentException("Start date must be today or in the future.");
+            throw new InvalidRequestException("Start date must be today or in the future.");
         }
     }
 }

@@ -1,6 +1,5 @@
 package com.example.taskflow.auth;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -137,7 +136,6 @@ class AccountTokenCheckTest {
 
         assertTrue(check.validate(before).hasErrors(), "no wait for the cache interval");
         assertFalse(check.validate(token("jane@x.test", "ROLE_CUSTOMER", 1)).hasErrors());
-        assertEquals(1, check.tokenVersion("jane@x.test"), "a new login gets the new version");
         verify(events).publishEvent(new AccountTokensRevokedEvent("jane@x.test"));
     }
 
@@ -214,11 +212,28 @@ class AccountTokenCheckTest {
         when(users.findTokenState("jane@example.com"))
                 .thenReturn(Optional.of(state(0, "ROLE_CUSTOMER", null)))
                 .thenReturn(Optional.of(state(0, "ROLE_CUSTOMER", java.time.Instant.parse("2026-12-01T00:00:00Z"))));
-        check.tokenVersion("jane@example.com"); // caches "not verified"
+        check.validate(token("jane@example.com", "ROLE_CUSTOMER", 0)); // caches "not verified"
 
         assertTrue(check.emailVerified("jane@example.com"));
         assertTrue(check.emailVerified("jane@example.com"));
 
         verify(users, times(2)).findTokenState("jane@example.com");
+    }
+
+    /** The read finds the old version, the revocation overtakes it, and only then is the state cached. */
+    @Test
+    void aReadOvertakenByARevocationIsNotCached() {
+        var before = Optional.of(state(0, "ROLE_CUSTOMER", null));
+        when(users.incrementTokenVersion("jane@x.test")).thenReturn(1);
+        when(users.findTokenState("jane@x.test"))
+                .thenAnswer(invocation -> {
+                    check.revokeAllTokens("jane@x.test");
+                    return before;
+                })
+                .thenReturn(Optional.of(state(1, "ROLE_CUSTOMER", null)));
+
+        check.validate(token("jane@x.test", "ROLE_CUSTOMER", 0));
+
+        assertTrue(check.validate(token("jane@x.test", "ROLE_CUSTOMER", 0)).hasErrors());
     }
 }

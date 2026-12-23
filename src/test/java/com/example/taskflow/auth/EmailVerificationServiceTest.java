@@ -40,6 +40,7 @@ class EmailVerificationServiceTest {
         service = new EmailVerificationService(users, publisher, clock);
         jane = new AppUser(EMAIL, "hash", "Jane", null, "ROLE_CUSTOMER");
         when(users.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(jane));
+        when(users.saveAndFlush(jane)).thenReturn(jane);
         doAnswer(inv -> {
                     if (inv.getArgument(0) instanceof EmailVerificationCodeIssuedEvent issued) sent.add(issued);
                     else others.add(inv.getArgument(0));
@@ -55,7 +56,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void registrationIssuesASixDigitCodeAndStoresOnlyItsHash() {
-        service.issueFor(jane);
+        service.register(jane);
 
         assertEquals(1, sent.size());
         assertTrue(lastCode().matches("\\d{6}"), lastCode());
@@ -68,7 +69,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void theRightCodeVerifiesTheAddress() {
-        service.issueFor(jane);
+        service.register(jane);
 
         service.verify(EMAIL, 0, " " + lastCode() + " ");
 
@@ -86,7 +87,7 @@ class EmailVerificationServiceTest {
                 assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, "123456"))
                         .getMessage());
 
-        service.issueFor(jane);
+        service.register(jane);
         String wrong = lastCode().equals("000000") ? "000001" : "000000";
         for (String code : List.of(wrong, "12345", "abcdef")) {
             assertEquals(
@@ -99,7 +100,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void fiveWrongGuessesUseTheCodeUp() {
-        service.issueFor(jane);
+        service.register(jane);
         String right = lastCode();
         String wrong = right.equals("000000") ? "000001" : "000000";
         for (int i = 0; i < EmailVerificationService.MAX_ATTEMPTS; i++) {
@@ -112,7 +113,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void anExpiredCodeIsRefused() {
-        service.issueFor(jane);
+        service.register(jane);
         clock.advance(EmailVerificationService.CODE_TTL);
 
         assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, lastCode()));
@@ -120,7 +121,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void aNewCodeAtMostOnceAMinuteWithFreshAttemptsAndTheOldCodeGone() {
-        service.issueFor(jane);
+        service.register(jane);
         String first = lastCode();
         String wrong = first.equals("000000") ? "000001" : "000000";
         assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, wrong));
@@ -161,7 +162,7 @@ class EmailVerificationServiceTest {
     /** Bounds guessing (25 a day against 10^6 codes) and the mail anyone can cause to an address. */
     @Test
     void atMostFiveCodesADayRegistrationIncluded() {
-        service.issueFor(jane);
+        service.register(jane);
         for (int i = 0; i < 4; i++) {
             clock.advance(Duration.ofSeconds(60));
             service.resend(EMAIL);
@@ -185,7 +186,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void registeringAnUnverifiedAddressAgainReplacesTheAccountAndEndsItsSessions() {
-        service.issueFor(jane);
+        service.register(jane);
         String squattersCode = lastCode();
         clock.advance(Duration.ofMinutes(5));
 
@@ -207,7 +208,7 @@ class EmailVerificationServiceTest {
 
     @Test
     void registeringAgainRightAfterACodeKeepsThatCodeValid() {
-        service.issueFor(jane);
+        service.register(jane);
         clock.advance(Duration.ofSeconds(10));
 
         assertTrue(service.reregisterUnverified(EMAIL, "new-hash", "Real Jane", null));

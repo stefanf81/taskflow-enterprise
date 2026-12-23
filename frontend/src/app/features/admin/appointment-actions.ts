@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, Subject, finalize, firstValueFrom, tap } from 'rxjs';
+import { Observable, Subject, finalize, firstValueFrom, takeUntil, tap } from 'rxjs';
 import { AppointmentsApi } from '../../core/api/appointments-api';
+import { SessionEvents } from '../../core/session-events';
 import { FlashMessages } from '../../core/ui/flash-messages';
 import { AdminEventsService } from './admin-events.service';
 import { AppointmentStore } from './appointment.store';
@@ -26,6 +27,7 @@ export class AppointmentActions {
   private readonly store = inject(AppointmentStore);
   private readonly events = inject(AdminEventsService);
   private readonly flash = inject(FlashMessages);
+  private readonly sessionEvents = inject(SessionEvents);
   private readonly changedSubject = new Subject<void>();
 
   /** Bookings with a request in flight. */
@@ -45,7 +47,20 @@ export class AppointmentActions {
     });
   }
 
-  deny(id: number): void {
+  /**
+   * Declines a booking. An approved one asks first: the customer was already told it is confirmed,
+   * and the button sits next to the ones for pending bookings.
+   */
+  deny({ id, status }: ActionTarget): void {
+    if (this.pendingIds().has(id)) return;
+    if (
+      status === 'APPROVED' &&
+      !confirm(
+        'This booking is already approved and the customer has been told. Decline it anyway? The time slot is released and the customer is notified.',
+      )
+    ) {
+      return;
+    }
     if (!this.lock(id)) return;
     this.send(id, this.api.updateAppointmentStatus(id, 'DENIED')).subscribe({
       next: () => {
@@ -81,15 +96,22 @@ export class AppointmentActions {
    * Approves each booking through the per-booking endpoint, `BULK_CONCURRENCY` at a time. Each one
    * succeeds or fails on its own (another request may have taken the slot or changed the status),
    * so one failure never stops the rest. Bookings already in flight are skipped. The caller
-   * reports the outcome.
+   * reports the outcome; there is none (an empty list) once the session has ended, and what was
+   * not sent by then is not sent.
    */
   async approveMany(ids: readonly number[]): Promise<{ id: number; error: unknown }[]> {
     const targets = ids.filter((id) => this.lock(id));
     const results: { id: number; error: unknown }[] = [];
     let next = 0;
+    const epoch = this.sessionEvents.epoch();
+    const sessionOver = () => this.sessionEvents.epoch() !== epoch;
     const worker = async (): Promise<void> => {
       while (next < targets.length) {
         const id = targets[next++]!;
+        if (sessionOver()) {
+          this.unlock(id);
+          continue;
+        }
         try {
           await firstValueFrom(this.send(id, this.api.updateAppointmentStatus(id, 'APPROVED')));
           results.push({ id, error: null });
@@ -99,6 +121,7 @@ export class AppointmentActions {
       }
     };
     await Promise.all(Array.from({ length: Math.min(BULK_CONCURRENCY, targets.length) }, worker));
+    if (sessionOver()) return [];
     if (results.length > 0) this.reload();
     return results;
   }
@@ -119,11 +142,13 @@ export class AppointmentActions {
 
   /**
    * The request that changes booking `id` (locked by the caller): unlocked once it settles, and the
-   * event stream told to drop the echo of this change, since {@link reload} already covers it.
+   * event stream told to drop the echo of this change, since {@link reload} already covers it. An
+   * answer that arrives after the session ended is dropped: its banner would greet the next user.
    */
   private send<T>(id: number, request: Observable<T>): Observable<T> {
     const settle = this.events.expectOwnChange(id);
     return request.pipe(
+      takeUntil(this.sessionEvents.sessionEnded),
       tap({ next: () => settle(true), error: () => settle(false) }),
       finalize(() => {
         settle(false);

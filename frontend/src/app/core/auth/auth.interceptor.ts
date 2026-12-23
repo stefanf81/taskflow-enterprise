@@ -1,4 +1,4 @@
-import { HttpContextToken, HttpInterceptorFn } from '@angular/common/http';
+import { HttpInterceptorFn, HttpXsrfTokenExtractor } from '@angular/common/http';
 import { Injector, inject } from '@angular/core';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { PUBLIC_REQUEST } from '../http/public-request.token';
@@ -6,8 +6,8 @@ import { SessionEvents } from '../session-events';
 import { AuthState, SessionChangedError } from './auth.state';
 import { hasRenewableSession } from './session-hint';
 
-/** Set on the one replay of a request after its 401 led to a session renewal. */
-export const SESSION_RENEWED = new HttpContextToken<boolean>(() => false);
+/** Name of the CSRF header (`withXsrfConfiguration` in app.config.ts). */
+const XSRF_HEADER = 'X-XSRF-TOKEN';
 
 // The JWT is stored in an HttpOnly, SameSite=Strict cookie set by the backend.
 // The browser automatically attaches it to same-origin /api requests, so the
@@ -17,7 +17,9 @@ export const SESSION_RENEWED = new HttpContextToken<boolean>(() => false);
 // PUBLIC_REQUEST context token at the API layer (see core/api/*). A 401 from a
 // protected request first tries to renew the session with the HttpOnly refresh
 // cookie (only when the readable session hint says one exists) and replays the
-// request once. Spring rejects the token before any handler runs, so the replay
+// request once: the replay goes to `next`, past this interceptor, so its own 401 cannot renew
+// again. Nothing is marked on the request for that: `httpResource.reload()` sends the same request
+// object again, and a mark would outlive the replay and end the session at the next expiry. Spring rejects the token before any handler runs, so the replay
 // cannot repeat a side effect. When renewal is impossible or the server rejects
 // the refresh credential, the 401 is broadcast through SessionEvents so app state
 // can react (AuthState clears the in-memory role) without a global DOM event bus.
@@ -28,6 +30,10 @@ export const SESSION_RENEWED = new HttpContextToken<boolean>(() => false);
 // sign-in or sign-out has replaced that session, its 401 is about a session that no
 // longer exists here: it neither ends the current one nor renews and replays.
 //
+// Angular's XSRF interceptor runs before this one, so a replayed write still carries the CSRF token
+// it was first sent with. The server may have set a new one since (with the renewal, or with
+// another request's answer) and would refuse the old one with a 403: the replay reads it again.
+//
 // It also remembers how many renewals had happened (SessionEvents.renewals). Concurrent 401s
 // share one renewal while it is in flight, but one that answers just after it finished
 // would start another, rotating the refresh cookie again and spending a request of the
@@ -36,6 +42,7 @@ export const SESSION_RENEWED = new HttpContextToken<boolean>(() => false);
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const sessionEvents = inject(SessionEvents);
   const injector = inject(Injector);
+  const xsrfToken = inject(HttpXsrfTokenExtractor);
   const sentUnder = sessionEvents.epoch();
   const sessionUnchanged = () => sessionEvents.epoch() === sentUnder;
   const renewalsBefore = sessionEvents.renewals;
@@ -45,12 +52,16 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       if (err.status !== 401 || req.context.get(PUBLIC_REQUEST) || !sessionUnchanged()) {
         return throwError(() => err);
       }
-      if (req.context.get(SESSION_RENEWED) || !hasRenewableSession()) {
+      if (!hasRenewableSession()) {
         sessionEvents.notifyUnauthorized();
         return throwError(() => err);
       }
+      const withCurrentXsrfToken = () => {
+        const token = req.headers.has(XSRF_HEADER) ? xsrfToken.getToken() : null;
+        return token ? req.clone({ setHeaders: { [XSRF_HEADER]: token } }) : req;
+      };
       const replay = () =>
-        next(req.clone({ context: req.context.set(SESSION_RENEWED, true) })).pipe(
+        next(withCurrentXsrfToken()).pipe(
           catchError((replayErr) => {
             if (replayErr?.status === 401 && sessionUnchanged()) {
               sessionEvents.notifyUnauthorized();

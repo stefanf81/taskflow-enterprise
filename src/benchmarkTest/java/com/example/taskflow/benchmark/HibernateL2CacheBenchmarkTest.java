@@ -1,5 +1,6 @@
 package com.example.taskflow.benchmark;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.example.taskflow.appointment.internal.AppointmentRepository;
@@ -36,8 +37,7 @@ import org.springframework.context.annotation.Import;
  * {@code GET /api/v1/catalog}) and single-entity lookups
  * ({@code findById}):
  * <ol>
- *   <li><b>No Cache (Baseline)</b> — JPQL DTO projection, DB round-trip every call.
- *       Current production behavior for catalog services.</li>
+ *   <li><b>No Cache (Baseline)</b> — JPQL DTO projection, DB round-trip every call.</li>
  *   <li><b>Spring @Cacheable</b> — Application-level concurrent-map cache stores the
  *       pre-mapped DTO list. Zero DB, zero mapping on hit.</li>
  *   <li><b>Hibernate L2 + Query Cache</b> — JPQL DTO projection with Hibernate's
@@ -276,9 +276,10 @@ class HibernateL2CacheBenchmarkTest {
 
     private static final String SERVICE_PROJECTION_JPQL = """
             SELECT new com.example.taskflow.catalog.ServiceItemResponse(
-                s.id, s.name, s.price, s.durationMinutes, s.category, s.description
+                s.id, s.name, s.price, s.durationMinutes, s.category, s.description, s.version
             )
             FROM ServiceItem s
+            WHERE s.active = true
             ORDER BY s.name
             """;
 
@@ -338,15 +339,13 @@ class HibernateL2CacheBenchmarkTest {
     void barberById_hibernateEntityCache() {
         System.out.println("\n" + "=".repeat(80));
         System.out.println("  ▸ BARBER BY ID: HIBERNATE L2 ENTITY CACHE");
-        System.out.println("  Entity: Barber(id=1)");
-        System.out.println("  Method: barberRepository.findById(1L)");
+        System.out.println("  Entity: one saved Barber");
+        System.out.println("  Method: barberRepository.findById(id)");
         System.out.println("=".repeat(80));
 
-        // Warm the L2 entity cache with one real DB load
-        barberRepository.findById(1L);
-
-        warmup(WARMUP_ITERATIONS, () -> barberRepository.findById(1L));
-        BenchmarkResult result = measure(MEASUREMENT_ITERATIONS, () -> barberRepository.findById(1L));
+        long id = barberRepository.findAll().getFirst().getId();
+        BenchmarkResult result =
+                measureEntityHits(() -> barberRepository.findById(id).orElseThrow());
 
         printResult("Barber by ID: Hibernate L2 Entity Cache", 1, result);
     }
@@ -355,15 +354,13 @@ class HibernateL2CacheBenchmarkTest {
     void serviceById_hibernateEntityCache() {
         System.out.println("\n" + "=".repeat(80));
         System.out.println("  ▸ SERVICE BY ID: HIBERNATE L2 ENTITY CACHE");
-        System.out.println("  Entity: ServiceItem(id=1)");
-        System.out.println("  Method: serviceItemRepository.findById(1L)");
+        System.out.println("  Entity: one saved ServiceItem");
+        System.out.println("  Method: serviceItemRepository.findById(id)");
         System.out.println("=".repeat(80));
 
-        // Warm the L2 entity cache with one real DB load
-        serviceItemRepository.findById(1L);
-
-        warmup(WARMUP_ITERATIONS, () -> serviceItemRepository.findById(1L));
-        BenchmarkResult result = measure(MEASUREMENT_ITERATIONS, () -> serviceItemRepository.findById(1L));
+        long id = serviceItemRepository.findAll().getFirst().getId();
+        BenchmarkResult result =
+                measureEntityHits(() -> serviceItemRepository.findById(id).orElseThrow());
 
         printResult("Service by ID: Hibernate L2 Entity Cache", 1, result);
     }
@@ -371,6 +368,20 @@ class HibernateL2CacheBenchmarkTest {
     // =====================================================================
     //  PRIVATE HELPERS
     // =====================================================================
+
+    /** Measures lookups of an existing row and fails unless the L2 cache answered every one of them. */
+    private BenchmarkResult measureEntityHits(Runnable lookup) {
+        lookup.run(); // loads the row and fills the cache
+        warmup(WARMUP_ITERATIONS, lookup);
+        var statistics = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        BenchmarkResult result = measure(MEASUREMENT_ITERATIONS, lookup);
+        assertEquals(MEASUREMENT_ITERATIONS, statistics.getSecondLevelCacheHitCount());
+        assertEquals(0, statistics.getPrepareStatementCount(), "no SQL");
+        statistics.setStatisticsEnabled(false);
+        return result;
+    }
 
     /**
      * Executes a JPQL query once with {@code org.hibernate.cacheable=true}

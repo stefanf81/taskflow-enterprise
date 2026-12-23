@@ -10,7 +10,10 @@ public record ServiceItemResponse(
         Integer durationMinutes,
         String category,
         // Omitted from the JSON when null (spring.jackson.default-property-inclusion=non_null).
-        @Nullable String description) {
+        @Nullable String description,
+
+        // Send it back with an edit. Omitted for a list cached before the field existed.
+        @Nullable Long version) {
     public static ServiceItemResponse fromEntity(ServiceItem item) {
         return new ServiceItemResponse(
                 item.getId(),
@@ -18,6 +21,7 @@ public record ServiceItemResponse(
                 item.getPrice(),
                 item.getDurationMinutes(),
                 item.getCategory(),
-                item.getDescription());
+                item.getDescription(),
+                item.getVersion());
     }
 }

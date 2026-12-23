@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, output, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { verifyEmailSchema } from '@taskflow/schemas';
 import { AuthApi } from '../../core/api/auth-api';
@@ -65,9 +65,6 @@ export class EmailVerification {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly auth = inject(AuthState);
 
-  /** Emitted once the code was accepted. */
-  readonly verified = output<void>();
-
   protected readonly code = signal('');
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -91,7 +88,6 @@ export class EmailVerification {
         next: () => {
           this.busy.set(false);
           this.auth.markEmailVerified();
-          this.verified.emit();
         },
         error: (err) => {
           this.busy.set(false);

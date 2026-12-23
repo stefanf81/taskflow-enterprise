@@ -34,7 +34,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * DATA-6 end to end on H2 with the real V32 schema: unique names (409), retiring a service that
+ * DATA-6 end to end with the real V32 schema: unique names (409), retiring a service that
  * appointments reference (204 instead of a 500 from fk_appointment_service), retired services
  * disappearing from the public list / booking lookup, and request-size validation.
  */

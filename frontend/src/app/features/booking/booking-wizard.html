@@ -1,7 +1,11 @@
 <!-- The steps, and beside them (from lg) the reservation summary, sticky while the steps scroll. -->
 <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
   <section class="card p-8 relative lg:col-span-8">
-    <h2 class="text-xl font-black text-zinc-100 tracking-tight uppercase mb-1">
+    <h2
+      #wizardHeading
+      tabindex="-1"
+      class="text-xl font-black text-zinc-100 tracking-tight uppercase mb-1"
+    >
       <app-icon [icon]="icons.calendar" /> Booking Assistant
     </h2>
     <p class="text-xs text-zinc-400 font-light leading-relaxed mb-8">
@@ -51,10 +55,14 @@
       }
     </div>
 
-    <!-- Active Step Indicator Badge label -->
-    <div class="text-center font-bold text-xs text-accent uppercase tracking-wider mb-6">
+    <!-- Heading of the active step; Next and Back move the focus here (changeStep). -->
+    <h3
+      #stepHeading
+      tabindex="-1"
+      class="text-center font-bold text-xs text-accent uppercase tracking-wider mb-6"
+    >
       {{ store.activeStep() }}. {{ activeStepLabel() }}
-    </div>
+    </h3>
 
     <!-- STATUS BANNERS -->
     @if (flash.errorMessage(); as message) {
@@ -63,14 +71,38 @@
       </app-alert>
     }
 
-    @if (flash.successMessage(); as message) {
-      <app-alert
-        tone="success"
-        class="mb-6"
-        dismissible
-        (dismissed)="flash.successMessage.set(null)"
-      >
-        {{ message }}
+    <!-- Always on the page, so that a message appearing in it is announced. -->
+    <div role="status">
+      @if (flash.successMessage(); as message) {
+        <app-alert
+          tone="success"
+          [announce]="false"
+          class="mb-6"
+          dismissible
+          (dismissed)="flash.successMessage.set(null)"
+        >
+          {{ message }}
+        </app-alert>
+      }
+    </div>
+
+    <!-- Shown on every step: going back shows the guest's own booking as a taken slot, and picking
+         another one would book twice. -->
+    @if (store.unconfirmedBooking(); as unconfirmed) {
+      <app-alert tone="error" class="unconfirmed-booking mb-6">
+        We did not get an answer for your booking on
+        {{ formatLocalDate(unconfirmed.bookingDate) }} at
+        {{ formatTime12Hour(unconfirmed.bookingTime) }}, so it may already be reserved. Try again to
+        confirm it before you pick another time: it will not be booked twice.
+        <button
+          type="button"
+          appButton="secondary"
+          alertAction
+          [disabled]="store.isSubmitting()"
+          (click)="store.retryUnconfirmed()"
+        >
+          {{ store.isSubmitting() ? 'Trying…' : 'Try again' }}
+        </button>
       </app-alert>
     }
 
@@ -103,7 +135,7 @@
         class="wizard-back-btn py-2 px-5"
         [disabled]="store.activeStep() === 1"
         (mousedown)="$event.preventDefault()"
-        (click)="store.goToPrevStep()"
+        (click)="goBack()"
       >
         &larr; Back
       </button>
@@ -114,7 +146,7 @@
           appButton
           class="wizard-next-btn py-2 px-6"
           [disabled]="!store.isStepValid(store.activeStep())"
-          (click)="store.goToNextStep()"
+          (click)="goNext()"
         >
           Next &rarr;
         </button>
@@ -135,7 +167,7 @@
     <app-receipt-modal
       [appointment]="store.lastBookedAppointment()"
       [checkoutTotal]="store.lastBookedTotal()"
-      (closed)="store.showReceiptModal.set(false)"
+      (closed)="closeReceipt()"
     />
   }
 } @error {
@@ -145,7 +177,7 @@
        screen wherever the page is scrolled. -->
   @if (store.showReceiptModal() && store.lastBookedAppointment(); as booked) {
     <div class="receipt-fallback fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg">
-      <app-alert tone="success" dismissible (dismissed)="store.showReceiptModal.set(false)">
+      <app-alert tone="success" dismissible (dismissed)="closeReceipt()">
         Reservation requested! Your booking code is
         <strong class="font-mono select-all">{{ booked.publicId }}</strong>. Keep it: with your
         email address it lets you cancel, reschedule or review this booking.

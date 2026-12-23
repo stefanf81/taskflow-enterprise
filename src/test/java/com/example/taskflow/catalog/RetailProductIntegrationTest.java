@@ -30,7 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Retail products (V44) end to end on H2: the seeded list in the shop's order, admin create /
+ * Retail products (V44) end to end: the seeded list in the shop's order, admin create /
  * update / delete, the public list following every write (the cache is invalidated after commit),
  * unique names (409) and request validation (400).
  */
@@ -81,7 +81,7 @@ class RetailProductIntegrationTest {
         adminToken = "Bearer " + cookie;
     }
 
-    /** Other test classes share the H2 database: leave the V44 seed as it was. */
+    /** Other test classes can share this database: leave the V44 seed as it was. */
     @AfterEach
     void restoreSeed() {
         productRepository.deleteAll();
@@ -185,5 +185,60 @@ class RetailProductIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(product("Ghost", 10, 1))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void anEditThatStartedFromAnOlderVersionIsRefused() throws Exception {
+        long id = jdbc.queryForObject("SELECT id FROM retail_products WHERE name = 'Styling Fiber Clay'", Long.class);
+        refusesStaleVersion("/api/v1/catalog/products", id, product("Styling Fiber Clay", 25, 1), 26);
+    }
+
+    @Test
+    void aServiceEditThatStartedFromAnOlderVersionIsRefused() throws Exception {
+        jdbc.update("INSERT INTO services (name, price, duration_minutes, category, active) "
+                + "VALUES ('Version Cut', 30, 30, 'Hair', TRUE)");
+        cacheManager.getCache(CatalogCacheConfig.SERVICES_CACHE).clear();
+        try {
+            long id = jdbc.queryForObject("SELECT id FROM services WHERE name = 'Version Cut'", Long.class);
+            Map<String, Object> service = new HashMap<>(
+                    Map.of("name", "Version Cut", "price", 31, "durationMinutes", 30, "category", "Hair"));
+            refusesStaleVersion("/api/v1/catalog", id, service, 32);
+        } finally {
+            jdbc.update("DELETE FROM services WHERE name = 'Version Cut'");
+            cacheManager.getCache(CatalogCacheConfig.SERVICES_CACHE).clear();
+        }
+    }
+
+    /** Two admins open version 0; the first save wins, the second is a 409 and changes nothing. */
+    private void refusesStaleVersion(String path, long id, Map<String, Object> edit, int otherPrice) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].version").value(0));
+        edit.put("version", 0);
+        save(path, id, edit)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        mockMvc.perform(get(path))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].version").value(1));
+
+        Object firstPrice = edit.put("price", otherPrice);
+        save(path, id, edit)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message", containsString("Someone else changed")));
+        mockMvc.perform(get(path))
+                .andExpect(jsonPath("$[?(@.id == " + id + ")].price").value(((Integer) firstPrice).doubleValue()));
+
+        // A client from before the field sends none and still saves.
+        edit.remove("version");
+        save(path, id, edit)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions save(String path, long id, Map<String, Object> body)
+            throws Exception {
+        return mockMvc.perform(put(path + "/" + id)
+                .header("Authorization", adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
     }
 }

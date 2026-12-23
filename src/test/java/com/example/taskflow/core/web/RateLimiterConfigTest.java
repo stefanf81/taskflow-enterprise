@@ -286,7 +286,7 @@ class RateLimiterConfigTest {
 
         String[] names = context.getBeanNamesForType(org.springframework.boot.web.servlet.FilterRegistrationBean.class);
         boolean hasRateLimitFilter = java.util.Arrays.stream(names)
-                .anyMatch(n -> n.toLowerCase().contains("rateLimit") || n.contains("rateLimitFilter"));
+                .anyMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("ratelimit"));
         assertFalse(hasRateLimitFilter, "Rate limiter filter must be absent when not explicitly enabled");
 
         context.close();

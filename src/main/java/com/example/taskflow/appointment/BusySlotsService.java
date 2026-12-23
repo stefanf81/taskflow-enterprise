@@ -6,6 +6,7 @@ import com.example.taskflow.appointment.internal.BookingInterval;
 import com.example.taskflow.barber.Barber;
 import com.example.taskflow.barber.BarberDirectory;
 import com.example.taskflow.barber.BarberSchedule;
+import com.example.taskflow.core.InvalidRequestException;
 import com.example.taskflow.core.LogSanitizer;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -174,23 +175,10 @@ public class BusySlotsService {
      * the booking transaction, so a cached choice could assign a barber who has
      * been booked since the cache entry was written. Database errors propagate.
      *
-     * <p>Issues at most four queries whatever the number of barbers (barbers, time off, schedules,
-     * bookings of the date) and evaluates every candidate in memory.
-     */
-    public Optional<Barber> findFirstAvailableBarber(LocalDate date, String bookingTime, int durationMinutes) {
-        LocalTime requested = parseSlot(bookingTime);
-        if (date == null || requested == null) {
-            return Optional.empty();
-        }
-        // Deterministic order (lowest id first) so the same slot consistently
-        // resolves to the same barber until that barber is booked.
-        return findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), date, requested, durationMinutes);
-    }
-
-    /**
-     * Resolves "No Preference" against an already-locked candidate list (e.g. from
-     * {@link BarberDirectory#findAllForBooking()}) so booking transactions do not query
-     * {@code barbers} a second time.
+     * <p>The candidates are the barbers the booking transaction locked
+     * ({@link BarberDirectory#findAllForBooking()}), in the order they are tried: lowest id first, so
+     * the same slot resolves to the same barber until that barber is booked. Issues three queries
+     * whatever their number (time off, schedules, bookings of the date).
      */
     Optional<Barber> findFirstAvailableBarber(
             List<Barber> candidates, LocalDate date, String bookingTime, int durationMinutes) {
@@ -219,6 +207,11 @@ public class BusySlotsService {
                 .filter(day -> evaluate(day, requested, durationMinutes, null).isEmpty())
                 .map(BarberDay::barber)
                 .findFirst();
+    }
+
+    /** Length to book a catalog service with: its duration, or the default when it has no positive one. */
+    static int durationOrDefault(@Nullable Integer minutes) {
+        return minutes != null && minutes > 0 ? minutes : DEFAULT_DURATION_MINUTES;
     }
 
     /** True when {@code bookingTime} (HH:mm) is one of the bookable grid slots. */
@@ -263,8 +256,9 @@ public class BusySlotsService {
      * the No Preference sentinel, for every barber). Unlike {@link #getBusySlots(String, String)}
      * this accounts for the service running into a later booking or past closing time.
      *
-     * <p>Only used for services longer than the grid step ({@link #DEFAULT_DURATION_MINUTES}); for
-     * those the start-minute-only answer would offer slots that the booking then rejects with 400.
+     * <p>Used whenever the service is known, whatever its length: the start-minute-only answer would
+     * offer slots that the booking then rejects with 400 (also for a short service, when the barber
+     * closes off the hour).
      * Cached per barber, date and duration like the start-minute answer (an uncached call ran four
      * queries on every public request), and evicted with it: {@link AppointmentStatsService#clearAvailabilityCache}
      * removes the entry of every duration the catalog offers. Errors propagate and are never
@@ -368,17 +362,17 @@ public class BusySlotsService {
 
     private static LocalDate parseDate(String bookingDate) {
         if (bookingDate == null || bookingDate.isBlank()) {
-            throw new IllegalArgumentException("Booking date is required (format YYYY-MM-DD).");
+            throw new InvalidRequestException("Booking date is required (format YYYY-MM-DD).");
         }
         try {
             return LocalDate.parse(bookingDate.trim());
         } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException("Invalid booking date. Expected a real date in the format YYYY-MM-DD.");
+            throw new InvalidRequestException("Invalid booking date. Expected a real date in the format YYYY-MM-DD.");
         }
     }
 
     static IllegalArgumentException unknownBarber(String barberName) {
-        return new IllegalArgumentException("Unknown barber: '" + LogSanitizer.stripNewlines(barberName)
+        return new InvalidRequestException("Unknown barber: '" + LogSanitizer.stripNewlines(barberName)
                 + "'. Please select a barber from the list.");
     }
 }

@@ -10,7 +10,6 @@ describe('EmailVerification', () => {
   let fixture: ComponentFixture<EmailVerification>;
   let http: HttpTestingController;
   let auth: AuthState;
-  let verifiedEvents: number;
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -21,8 +20,6 @@ describe('EmailVerification', () => {
     auth = TestBed.inject(AuthState);
     auth.applyRole('ROLE_CUSTOMER', 'jane@example.com', false);
     fixture = TestBed.createComponent(EmailVerification);
-    verifiedEvents = 0;
-    fixture.componentInstance.verified.subscribe(() => verifiedEvents++);
     fixture.detectChanges();
   });
 
@@ -73,7 +70,6 @@ describe('EmailVerification', () => {
     req.flush(null, { status: 204, statusText: 'No Content' });
 
     expect(auth.emailVerified()).toBe(true);
-    expect(verifiedEvents).toBe(1);
   });
 
   it("shows the server's answer for a wrong code and stays unverified", () => {
@@ -89,7 +85,6 @@ describe('EmailVerification', () => {
 
     expect(element().querySelector('app-alert')?.textContent).toContain('The code is not valid');
     expect(auth.emailVerified()).toBe(false);
-    expect(verifiedEvents).toBe(0);
   });
 
   it('sends a new code, and says so when one was sent too recently', () => {

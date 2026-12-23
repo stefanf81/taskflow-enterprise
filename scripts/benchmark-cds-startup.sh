@@ -47,7 +47,10 @@ cleanup() {
   docker network rm "$NET" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A trap that only cleans up lets the script carry on without its containers.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The prod profile refuses to start without a persistent JWT key pair.
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$WORK/key.pem" 2>/dev/null

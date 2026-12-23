@@ -35,7 +35,7 @@ import org.springframework.util.StopWatch;
  * our booking database and validates that average latency remains below a threshold.
  */
 @Tag("benchmark")
-@SpringBootTest(properties = {"app.rate-limit.enabled=false", "app.stats.cache.ttl=0"})
+@SpringBootTest(properties = {"app.rate-limit.enabled=false"})
 @AutoConfigureMockMvc
 @Import(TestSecurityConfig.class)
 public class AppointmentControllerBenchmarkTest {

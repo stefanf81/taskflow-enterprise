@@ -90,9 +90,17 @@ jobs:
           args=(--redact --verbose --no-banner --exit-code=2 --ignore-gitleaks-allow
             --report-format=sarif --report-path=results.sarif)
 
+          # What `git log -p` hides by default, and with it from gitleaks:
+          # --text: files a .gitattributes marks `-diff`/`binary`, or that hold
+          # a NUL byte, are otherwise only reported as "Binary files differ".
+          # --diff-merges=remerge: a merge commit otherwise shows no diff, so a
+          # secret added while merging went unseen. This shows only what the
+          # person merging changed, not everything the merge brought in.
+          log_opts="--text --diff-merges=remerge"
+
           # PRs scan only the commits they add. Every other event scans the
-          # full history of all fetched branches (gitleaks' default
-          # `git log --full-history --all`, ~2 s here), so every analysis in
+          # full history of all fetched branches (~2 s here; the two options are
+          # gitleaks' defaults, which --log-opts replaces), so every analysis in
           # the `gitleaks` Code Scanning category covers all of history. A
           # per-push delta in that category would replace the nightly
           # full-history analysis and close its alerts.
@@ -105,7 +113,7 @@ jobs:
                 exit 1
               fi
             done
-            args+=("--log-opts=--no-merges ${BASE_SHA}..${HEAD_SHA}")
+            log_opts+=" ${BASE_SHA}..${HEAD_SHA}"
 
             # A pull request must not bring its own suppressions: gitleaks reads
             # .gitleaks.toml and .gitleaksignore from the working tree, so a
@@ -125,10 +133,12 @@ jobs:
                 git show "${BASE_SHA}:${file}" > "${file}"
               fi
             done
+          else
+            log_opts+=" --full-history --all"
           fi
 
           status=0
-          gitleaks git "${args[@]}" . || status=$?
+          gitleaks git "${args[@]}" "--log-opts=${log_opts}" . || status=$?
 
           case "${status}" in
             0)

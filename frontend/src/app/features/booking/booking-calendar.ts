@@ -72,19 +72,6 @@ export function pageOfDay(days: readonly BookingDay[], dateStr: string): number 
   return index < 0 ? 0 : Math.floor(index / CAROUSEL_DAY_COUNT);
 }
 
-/**
- * The first page of {@link bookableDays}: the next {@link CAROUSEL_DAY_COUNT} days a booking can
- * be made on, starting today (`page` pages further for later ones).
- */
-export function upcomingBookingDays(
-  now: WallClock,
-  slots: readonly string[],
-  rules: ShopRules,
-  page = 0,
-): BookingDay[] {
-  return daysOfPage(bookableDays(now, slots, rules), page);
-}
-
 export type PartOfDay = 'morning' | 'afternoon' | 'evening';
 
 /** The slots of one part of the day. */

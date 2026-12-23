@@ -320,6 +320,28 @@ class SingleFlightCacheManagerTest {
         }
     }
 
+    /** An admin's change commits and evicts while a slow load still holds the old value. */
+    @Test
+    void aLoadOvertakenByAnEvictionDoesNotBringTheOldValueBack() {
+        for (java.util.function.Consumer<Cache> eviction : List.<java.util.function.Consumer<Cache>>of(
+                cache -> cache.evict("k"), cache -> cache.evictIfPresent("k"), Cache::clear, Cache::invalidate)) {
+            Cache cache = new SingleFlightCacheManager(naiveManager()).getCache("barbers");
+
+            assertEquals("old", cache.get("k", () -> {
+                eviction.accept(cache);
+                // Whoever asks after the eviction loads again instead of joining this load.
+                try (ExecutorService other = Executors.newSingleThreadExecutor()) {
+                    assertEquals(
+                            "new",
+                            other.submit(() -> cache.get("k", () -> "new")).get(5, TimeUnit.SECONDS));
+                }
+                return "old";
+            }));
+
+            assertEquals("newest", cache.get("k", () -> "newest"));
+        }
+    }
+
     @Test
     void cachedValuesAreServedWithoutRunningTheLoader() {
         Cache cache = new SingleFlightCacheManager(naiveManager()).getCache("services");

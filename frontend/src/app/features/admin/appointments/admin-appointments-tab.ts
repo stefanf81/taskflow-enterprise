@@ -20,6 +20,7 @@ import {
   formatTime12Hour,
   formatLocalDate,
   isOverdue,
+  isSlotInPast,
   toLocalDateString,
 } from '../../../core/time-utils';
 
@@ -47,8 +48,29 @@ export class AdminAppointmentsTab {
   /** Ticked bookings. Only ones still pending and on screen count (see `selectedPending`). */
   protected readonly selectedIds = signal<ReadonlySet<number>>(new Set());
   protected readonly isBulkApproving = signal(false);
+  /**
+   * The bookings Approve is offered for. Not one that has started, which the server always refuses.
+   * It follows the clock's minutes, but publishes (and so re-renders the rows) only a changed set.
+   */
+  protected readonly approvableIds = computed<ReadonlySet<number>>(
+    () => {
+      const now = this.shopMinute();
+      return new Set(
+        this.appointments()
+          .filter(
+            ({ status, bookingDate, bookingTime }) =>
+              (status === 'PENDING' || status === 'DENIED') &&
+              !isSlotInPast(bookingDate, bookingTime, now),
+          )
+          .map((appt) => appt.id),
+      );
+    },
+    { equal: (a, b) => a.size === b.size && [...a].every((id) => b.has(id)) },
+  );
   protected readonly pendingOnPage = computed(() =>
-    this.appointments().filter((appt) => appt.status === 'PENDING'),
+    this.appointments().filter(
+      (appt) => appt.status === 'PENDING' && this.approvableIds().has(appt.id),
+    ),
   );
   /** The ticked bookings that can still be approved: a refresh may have changed or dropped some. */
   private readonly selectedPending = computed(() => {
@@ -77,12 +99,13 @@ export class AdminAppointmentsTab {
     x: xIcon,
   };
 
+  private readonly shopMinute = computed(() => this.shopClock.now());
   /**
    * The shop's clock, read once for all rows: a reading formats the shop's time zone, and the
    * template asks up to four times per row. It changes only with the shop's date, which is all
    * {@link isOverdue} looks at, so the clock's minute ticks do not re-render the list.
    */
-  private readonly shopNow = computed(() => this.shopClock.now(), {
+  private readonly shopNow = computed(() => this.shopMinute(), {
     equal: (a, b) => toLocalDateString(a) === toLocalDateString(b),
   });
 
@@ -145,6 +168,7 @@ export class AdminAppointmentsTab {
 
     void this.actions.approveMany(ids).then((results) => {
       this.isBulkApproving.set(false);
+      if (results.length === 0) return; // the session ended
       const failed = results.filter((result) => result.error !== null);
       const approved = results.length - failed.length;
       // Whatever was ticked is dealt with: approved ones are no longer pending, and a failed
@@ -171,7 +195,8 @@ export class AdminAppointmentsTab {
   }
 
   denyAppointment(id: number): void {
-    this.actions.deny(id);
+    const appointment = this.appointments().find((item) => item.id === id);
+    if (appointment) this.actions.deny(appointment);
   }
 
   cancelAppointment(id: number): void {

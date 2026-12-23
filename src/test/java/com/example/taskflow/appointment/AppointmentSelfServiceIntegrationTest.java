@@ -256,6 +256,154 @@ class AppointmentSelfServiceIntegrationTest {
                 .andExpect(jsonPath("$.bookingTime", is("11:00")));
     }
 
+    private ResultActions guestMove(String publicId, String email, LocalDate date, String time) throws Exception {
+        return mockMvc.perform(put("/api/v1/appointments/public/reschedule/" + publicId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        Map.of("email", email, "bookingDate", date.toString(), "bookingTime", time))));
+    }
+
+    private ResultActions customerMove(String publicId, String token, LocalDate date, String time) throws Exception {
+        return mockMvc.perform(put("/api/v1/customer/appointments/" + publicId + "/reschedule")
+                .header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("bookingDate", date.toString(), "bookingTime", time))));
+    }
+
+    private void assertUntouched(String publicId, String time, long mails) {
+        var booking = appointmentRepository.findByPublicId(publicId);
+        assertEquals(THURSDAY, booking.getBookingDate());
+        assertEquals(time, booking.getBookingTime());
+        assertEquals(mails, outboxRepository.count(), "a refused move mails nobody");
+    }
+
+    @Test
+    void nobodyMovesSomeoneElsesBooking() throws Exception {
+        String bobs = bookThursday("Bob Roe", "bob@taskflow.com", "10:00", "Signature Cut");
+        long mails = outboxRepository.count();
+
+        // The same 404 as for a booking that does not exist.
+        String missing = guestMove("no-such-booking", "jane@taskflow.com", FRIDAY, "11:00")
+                .andExpect(status().isNotFound())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        for (ResultActions refused : List.of(
+                guestMove(bobs, "jane@taskflow.com", FRIDAY, "11:00"),
+                customerMove(bobs, customerToken, FRIDAY, "11:00"),
+                customerMove(bobs, adminToken, FRIDAY, "11:00"))) {
+            String body = refused.andExpect(status().isNotFound())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString();
+            assertEquals(
+                    objectMapper.readTree(missing).get("message"),
+                    objectMapper.readTree(body).get("message"));
+        }
+
+        assertUntouched(bobs, "10:00", mails);
+    }
+
+    @Test
+    void aRefusedMoveLeavesTheBookingWhereItWas() throws Exception {
+        String publicId = bookThursday("Jane Doe", "jane@taskflow.com", "10:00", "Signature Cut");
+        bookThursday("Bob Roe", "bob@taskflow.com", "14:00", "Signature Cut");
+        long mails = outboxRepository.count();
+        String email = "jane@taskflow.com";
+
+        // Off the slot grid, in the past, beyond the booking window.
+        guestMove(publicId, email, FRIDAY, "10:07").andExpect(status().isBadRequest());
+        guestMove(publicId, email, THURSDAY.minusWeeks(4), "10:00").andExpect(status().isBadRequest());
+        guestMove(publicId, email, THURSDAY.plusWeeks(52), "10:00").andExpect(status().isBadRequest());
+        // Taken by Bob, closing time, and a day Marco does not work.
+        guestMove(publicId, email, THURSDAY, "14:00").andExpect(status().isConflict());
+        customerMove(publicId, customerToken, THURSDAY, "14:00").andExpect(status().isConflict());
+        guestMove(publicId, email, FRIDAY, "17:00").andExpect(status().isBadRequest());
+        guestMove(publicId, email, FRIDAY.plusDays(1), "10:00").andExpect(status().isConflict());
+        assertUntouched(publicId, "10:00", mails);
+
+        mockMvc.perform(put("/api/v1/appointments/public/cancel/" + publicId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"jane@taskflow.com\"}"))
+                .andExpect(status().isNoContent());
+        guestMove(publicId, email, FRIDAY, "11:00").andExpect(status().isConflict());
+        assertUntouched(publicId, "10:00", mails + 1); // the cancellation's own mail
+    }
+
+    @Test
+    void aMoveIsMailedToTheCustomerWithTheNewDateAndTime() throws Exception {
+        String publicId = bookThursday("Jane Doe", "jane@taskflow.com", "10:00", "Signature Cut");
+        outboxRepository.deleteAll();
+
+        guestMove(publicId, "jane@taskflow.com", THURSDAY, "14:00").andExpect(status().isOk());
+        var byGuest = outboxRepository.findAll().getFirst();
+        assertEquals("jane@taskflow.com", byGuest.getRecipient());
+        assertTrue(byGuest.getMessage().contains("moved to " + THURSDAY + " at 14:00"), byGuest.getMessage());
+
+        outboxRepository.deleteAll();
+        customerMove(publicId, customerToken, FRIDAY, "11:00").andExpect(status().isOk());
+        assertEquals(1, outboxRepository.count());
+        String byCustomer = outboxRepository.findAll().getFirst().getMessage();
+        assertTrue(byCustomer.contains("moved to " + FRIDAY + " at 11:00"), byCustomer);
+        assertTrue(byCustomer.contains("Jane Doe"), "a signed-in customer is greeted by name");
+
+        // Saving the slot it already has is not a move.
+        customerMove(publicId, customerToken, FRIDAY, "11:00").andExpect(status().isOk());
+        assertEquals(1, outboxRepository.count());
+    }
+
+    /** Moving one booking back and forth must not mail its (unproven) address without end. */
+    @Test
+    void guestMovesKeepWorkingButStopMailingAtTheDailyLimit() throws Exception {
+        String publicId = bookThursday("Visit evil.example", "victim@taskflow.com", "10:00", "Signature Cut");
+        long before = outboxRepository.count();
+
+        for (int move = 0; move < 7; move++) {
+            // Sent meanwhile: a mail still waiting would be replaced by the next move's.
+            outboxRepository.findAll().forEach(mail -> {
+                mail.setStatus("SENT");
+                outboxRepository.save(mail);
+            });
+            mockMvc.perform(put("/api/v1/appointments/public/reschedule/" + publicId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "email",
+                                    "VICTIM@taskflow.com",
+                                    "bookingDate",
+                                    THURSDAY.toString(),
+                                    "bookingTime",
+                                    move % 2 == 0 ? "14:00" : "10:00"))))
+                    .andExpect(status().isOk());
+        }
+
+        assertEquals(before + 5, outboxRepository.count());
+        assertTrue(outboxRepository.findAll().stream()
+                .noneMatch(mail -> mail.getMessage().contains("evil.example")));
+    }
+
+    /** Only the newest state is worth mailing, and a delayed older mail must not arrive after it. */
+    @Test
+    void aNewerMailReplacesTheOnesOfTheBookingStillWaiting() throws Exception {
+        String moved = bookThursday("Jane Doe", "jane@taskflow.com", "10:00", "Signature Cut");
+        String other = bookThursday("Jane Doe", "jane@taskflow.com", "15:00", "Signature Cut");
+        outboxRepository.deleteAll();
+        guestMove(other, "jane@taskflow.com", FRIDAY, "15:00").andExpect(status().isOk());
+        guestMove(moved, "jane@taskflow.com", THURSDAY, "14:00").andExpect(status().isOk());
+        var retrying = outboxRepository.findAll().getLast();
+        retrying.setStatus("FAILED");
+        retrying.setRetryCount(1);
+        outboxRepository.save(retrying);
+
+        guestMove(moved, "jane@taskflow.com", FRIDAY, "11:00").andExpect(status().isOk());
+
+        var mails = outboxRepository.findAll().stream()
+                .map(mail -> mail.getMessage())
+                .toList();
+        assertEquals(2, mails.size(), mails.toString());
+        assertTrue(mails.getFirst().contains("at 15:00"), "the other booking's mail stays");
+        assertTrue(mails.getLast().contains("at 11:00"));
+    }
+
     private String bookThursday(String name, String email, String time, String serviceType) throws Exception {
         String json = mockMvc.perform(post("/api/v1/appointments")
                         .contentType(MediaType.APPLICATION_JSON)

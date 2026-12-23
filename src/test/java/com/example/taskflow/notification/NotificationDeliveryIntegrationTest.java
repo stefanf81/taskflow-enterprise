@@ -11,6 +11,7 @@ import jakarta.mail.internet.MimeMessage;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,16 +96,16 @@ class NotificationDeliveryIntegrationTest {
                     return null;
                 })
                 .when(mailSender)
-                .send(any(MimeMessage.class));
+                .send(any(MimeMessage[].class));
 
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-            sender.process(claim);
+            sender.process(List.of(claim));
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive(), "caller transaction resumes");
         });
 
         assertEquals("SENT", reload(row).getStatus());
-        verify(mailSender).send(any(MimeMessage.class));
+        verify(mailSender).send(any(MimeMessage[].class));
     }
 
     @Test

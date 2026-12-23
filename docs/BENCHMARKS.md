@@ -28,6 +28,7 @@ All benchmarks were run locally on an **Apple M4 Pro (14-Core, AArch64)** utiliz
   - [§99. Observation Wrappers, the AOT Cache Layer, Playwright Traces and the Admin List's Clock](#-99-observation-wrappers-the-aot-cache-layer-playwright-traces-and-the-admin-lists-clock-2026-12-22)
   - [§100. The Backend Image Job Prepares Its Scan While the Image Builds](#-100-the-backend-image-job-prepares-its-scan-while-the-image-builds-2026-12-22)
   - [§101. Leaving a Slow Ubuntu Mirror](#-101-leaving-a-slow-ubuntu-mirror-2026-12-22)
+  - [§102. Connection Pool Size Measured Again, and a Cold-Start Stall](#-102-connection-pool-size-measured-again-and-a-cold-start-stall-2026-12-23)
 - **🗄️ Database, Hibernate & Connection Pooling**
   - [§5. Database Connection Pooling (HikariCP)](#-5-database-connection-pooling-hikaricp)
   - [§6. Lazy Connection Fetching Under Pool Saturation](#-6-lazy-connection-fetching-under-pool-saturation)
@@ -100,7 +101,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
      *   **AOT Cache (§62)**: a Java 25 AOT cache (JEP 483/514/515) trained on the full app at image build time replaces the §56 CDS archive: prod-profile startup 3.19 → 2.67 s, no clear throughput regression observed on two cached endpoints on arm64. The latest available official image remains digest-pinned; production risk approval and native amd64 checks remain pending (§62).
      *   **GC Model (G1GC — verified against ZGC on allocation-heavy paths)**: The collector is left unpinned so the JVM uses **G1GC** (the JDK default; the §1/§30 measurements below were taken on JDK 21). Earlier benchmarks (§1) showed G1GC and ParallelGC are **statistically identical** (~189 RPS on the CPU-bound `/login` path). A deeper **G1GC vs Generational ZGC** comparison on allocation-heavy endpoints (§30) confirms G1GC wins by **2–104% throughput** depending on allocation intensity, while ZGC's sub-millisecond pauses offer no practical advantage at this scale. G1GC remains the default.
      *   **Deterministic Heap Allocation (local benchmark)**: Sized to a static `1GB` (`-Xms1g -Xmx1g`) for local benchmarking to eliminate heap-expansion noise. Runtime images do not embed heap sizing; Docker Compose and production deployment manifests use `-XX:MaxRAMPercentage=50.0`, with the local 2560M limit yielding approximately 1.25 GiB of heap.
-     *   **Project Loom / Virtual Threads**: Explicitly enabled with `spring.threads.virtual.enabled=true` and kept alive with `spring.main.keep-alive=true`. §32 benchmarks the full I/O-bound mixed workload — VT delivers marginal gains on H2 in-memory (+0.4% throughput) but significantly higher throughput on PostgreSQL when combined with larger HikariCP pool sizes (§33). The earlier §3 finding that VT hurts the CPU-bound `/login` (BCrypt/RSA) path is absorbed by the read-heavy workload mix in production.
+     *   **Project Loom / Virtual Threads**: Explicitly enabled with `spring.threads.virtual.enabled=true` and kept alive with `spring.main.keep-alive=true`. §32 benchmarks the full I/O-bound mixed workload — VT delivers marginal gains on H2 in-memory (+0.4% throughput). Pool sizes were measured on PostgreSQL in §102; §33 is invalid. The earlier §3 finding that VT hurts the CPU-bound `/login` (BCrypt/RSA) path is absorbed by the read-heavy workload mix in production.
      *   **Container Support & Crash Diagnostics (P1-2 §43)**: Explicit `-XX:+UseContainerSupport` for cgroup-aware heap sizing (self-documenting), `-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/taskflow` for post-mortem dumps, and `-Xlog:gc*:file=/var/log/taskflow/gc.log:time,uptime:filecount=3,filesize=10m` for GC analysis. Deployed via `JAVA_TOOL_OPTIONS` in `docker-compose.yml` (local) and `homelab/TF/gitops/apps/taskflow/backend.yaml` (prod); `/var/log/taskflow` is the `backend-diagnostics` named volume, not the `/tmp` tmpfs, which would charge a dump to the memory limit and lose it when the container stops (§60). Zero overhead until OOM; GC log ~0.7% at 10% tracing (see §7).
 
 ### 🍃 2. Spring Boot 4.2 Application Layer
@@ -239,7 +240,7 @@ The **TaskFlow Enterprise** stack is fully optimized across every layer. Below i
 *   **Tightened Web Vitals Budgets (P2 §49)**:
      *   `k6/browser.js` (`shared-iterations` 1 VU Chromium) tightens thresholds to CWV **good** thresholds (`ttfb<800 fcp<1800 lcp<2500`, per web.dev) vs previous lenient `p(95)<2500`/`lcp<6000`. Browser wizard scenario exercises Lookbook → stylist → date-slot → form.
 *   **PgBouncer Connection Pooling Docs (P2 §50)**:
-      *   `application-prod.properties` documents HikariCP knee curve (size=10→3015 RPS / size=25→4128 RPS (+37%) / size=50→4257 RPS (+3%)). The current deployment is single replica; any scale-out requires distributed SSE and PgBouncer transaction pooling before replica count increases.
+      *   `application-prod.properties` documents the pool sweep of §102 (size=25: a third more throughput than 10, and 50 adds nothing measurable). The current deployment is single replica; any scale-out requires distributed SSE and PgBouncer transaction pooling before replica count increases.
 
 
 
@@ -710,6 +711,8 @@ The earlier GC benchmark (§1) used the CPU-bound `/login` path (BCrypt hashing,
 
 ## ⚡ 31. Hibernate 2nd-Level Cache vs Spring @Cacheable vs No Cache
 
+> **Corrected 2026-12-23:** the "Hibernate L2 Entity (by ID)" rows below are invalid. They looked up id 1, which did not exist, so every call was a miss that queried the database. §103 has the figures for real cache hits. The recommendation is unchanged.
+
 **Goal:** Compare four caching strategies for read-mostly reference data endpoints (`GET /api/v1/barbers`, `GET /api/v1/catalog`) and single-entity lookups (`findById`):
 
 1. **No Cache (Baseline)** — JPQL DTO projection, full DB round-trip every call. Current production behavior for catalog services.
@@ -800,15 +803,17 @@ The `@Cache(usage=READ_WRITE)` annotations on `Barber`, `ServiceItem`, and `Revi
 
 2. **p99 is slightly worse for VT (41 ms vs 36 ms).** Under H2's zero-latency I/O, the virtual thread carrier scheduling overhead adds tail latency. On PostgreSQL with real network round-trips (5–50 ms per query), VT would show significantly larger gains because threads yield instead of blocking carrier threads.
 
-3. **HikariCP pool size dominates under VT.** The real VT benefit emerges when combined with larger connection pools — see §33. With VT enabled and pool=50, throughput reaches 5,648 req/s (2.96× the PT baseline of 1,908 req/s at pool=10).
+3. **HikariCP pool size dominates under VT.** *(Corrected 2026-12-23: this cited 5,648 req/s at pool=50 from §33, which is invalid. See §102.)*
 
 4. **VT is enabled in production.** `spring.threads.virtual.enabled=true` is explicitly configured; it is not assumed to be a Spring Boot default. The earlier §3 benchmark found VT hurt the CPU-bound `/login` (BCrypt) path, but §32 shows that on the full mixed I/O workload, VT is a net positive. The BCrypt-specific regression is absorbed by the read-heavy workload mix.
 
-**Verdict:** Virtual threads are explicitly enabled by TaskFlow and provide marginal improvement on H2 in-memory benchmarks. The real benefit materializes on PostgreSQL with real I/O latency, especially when combined with larger HikariCP pool sizes (§33).
+**Verdict:** Virtual threads are explicitly enabled by TaskFlow and provide marginal improvement on H2 in-memory benchmarks. A larger benefit on PostgreSQL is expected but was not measured here.
 
 ---
 
 ## ⚡ 33. HikariCP Pool Size Sweep Under Virtual Threads
+
+> **Invalid, replaced by §102 (2026-12-23).** The benchmark never changed the pool: `DataSource` is a lazy proxy, so the code that resized a `HikariDataSource` was skipped. The sizes ran once, in ascending order, so the rising throughput below is the JVM warming up. Failed requests were caught without being counted. Kept for the record only.
 
 **Goal:** Determine the optimal HikariCP connection pool size when Virtual Threads are enabled. Platform threads block on I/O, so pool size directly caps concurrency. Virtual threads yield during I/O, so larger pools unlock more parallelism.
 
@@ -1045,6 +1050,8 @@ proxy_set_header Connection "";
 
 ## ⚡ 38. Bounded Async Executor (P0-1)
 
+> **Corrected 2026-12-23:** the figures below do not show backpressure. The benchmark had 50 callers that each waited for their task, so 8 threads ran, at most 42 tasks queued, and `CallerRunsPolicy` never applied. §103 measures a burst that fills pool and queue. The configuration is unchanged.
+
 **Goal:** Eliminate heap-exhaustion and thread-explosion risk from Spring's unbounded `ThreadPoolTaskExecutor` default (`core=8, max=Integer.MAX_VALUE, queue=Integer.MAX_VALUE`) by enforcing a bounded pool with deterministic backpressure.
 
 **Implementation:** `src/main/java/com/example/taskflow/core/AsyncConfig.java:40` — `AsyncConfig implements AsyncConfigurer` replaces the auto-configured executor. `Logback AsyncAppender` queue `16384` in `logback-spring.xml` was the companion unbounded risk.
@@ -1123,6 +1130,8 @@ On H2 the in-test speedup is **50–90×** (0.6 µs cached vs 42 µs DB); on Pos
 ---
 
 ## ⚡ 40. Lua-Atomic Rate Limiter (P0-3)
+
+> **Changed since:** the script now returns `{count, remaining ms}` and gives any key without a TTL one. The benchmark moved to `src/benchmarkTest/java/com/example/taskflow/core/web/RateLimiterBenchmarkTest.java`, runs that production script, and starts its own Redis container. Current figures: §103.
 
 **Goal:** Fix the `INCR` + `EXPIRE` two-round-trip race in `RateLimiterConfig` that leaks a key without TTL if the process crashes between commands — leaving the client **permanently blocked** (`-1` no-expire) until manual `DEL`.
 
@@ -1336,7 +1345,7 @@ Catalog, public barbers and shop info keep `public, max-age=300`: no client edit
 * `timeout 10s` vs old 15s: user sees an error boundary 5s sooner on flaky mobile networks, while the 10s ceiling still sits above the server's ~9s worst case (5s JPA + 4s Hikari), so most failures surface as a server-side timeout response rather than a client-side abort.
 * **Correction (2026-11):** the ~9 s figure is the worst case of *one* query (pool wait + query timeout), not a whole-request deadline. A request that runs several queries, waits on Redis or on a row lock can take longer than the client's 10 s; nginx's `proxy_read_timeout 30s` bounds silence between reads, not the request.
 
-**Verification:** `P1AndP2BenchmarkTest.p1_4_mobile_tuning` asserts `queryClient.ts` contains `staleTime: 60_000`, `gcTime: 5 * 60_000`, `retryDelay`, and `client.ts` contains `timeout: 10000` and no `timeout: 15000`.
+**Verification (at the time; the test left with the mobile app):** `P1AndP2BenchmarkTest.p1_4_mobile_tuning` asserted `queryClient.ts` contains `staleTime: 60_000`, `gcTime: 5 * 60_000`, `retryDelay`, and `client.ts` contains `timeout: 10000` and no `timeout: 15000`.
 
 **Verdict:** `60s` stale + `5m` GC + one retry for transient failures only is the correct mobile default for read-mostly reference data. Combined with the native `expo-secure-store` bearer flow, it keeps the mobile app responsive on flaky networks without hammering the backend.
 
@@ -1485,7 +1494,7 @@ Each iteration records per-endpoint `Trend` (`catalog_duration`, `barbers_durati
 *   For 4 static items overhead is **~0** (no virtualization needed).
 *   Guard: when catalogue exceeds **50 items**, swap to `FlashList` (shopify) for true recycling — comment at `:55` documents this: `swap to FlashList when catalogue >50`.
 
-**Verification:** `P1AndP2BenchmarkTest.p2_lookbook_virtualization` asserts `LookbookGallery.tsx` contains no `<FlatList` / `scrollEnabled={false}`, uses `LOOKBOOK_DATA.map`, and has the explanatory `FlatList inside parent ScrollView` comment.
+**Verification (at the time; the test left with the mobile app):** `P1AndP2BenchmarkTest.p2_lookbook_virtualization` asserted `LookbookGallery.tsx` contains no `<FlatList` / `scrollEnabled={false}`, uses `LOOKBOOK_DATA.map`, and has the explanatory `FlatList inside parent ScrollView` comment.
 
 **Verdict:** CWV gates now match the web standard for **good** UX (TTFB 800 / FCP 1800 / LCP 2500). The Lookbook fix removes a latent scalability trap with zero cost today and a documented upgrade path to `FlashList`.
 
@@ -1495,15 +1504,9 @@ Each iteration records per-endpoint `Trend` (`catalog_duration`, `barbers_durati
 
 **Goal:** Document the HikariCP vs PostgreSQL `max_connections` ceiling and the PgBouncer transaction-pooling escape hatch so horizontal scaling does not exhaust the database.
 
-**Context:** PostgreSQL default `max_connections=100`. Each TaskFlow replica opens up to `maximum-pool-size=25` Hikari connections (§33 sweep: 50 concurrent users I/O-bound).
+**Context:** PostgreSQL default `max_connections=100`. Each TaskFlow replica opens up to `maximum-pool-size=25` Hikari connections (measured in §102).
 
-| Pool Size | Throughput (50 VU, VT, H2) | p99 | vs pool=10 |
-| :--- | ---: | ---: | :--- |
-| 10 | 3,015 req/s | 62 ms | — |
-| **25 (selected)** | **4,128 req/s** | **39 ms** | **+37%** |
-| 50 | 4,257 req/s | 35 ms | +3% over 25 |
-
-*Knee curve measured in prod profile; H2 in-memory is faster than PG network, but the relative shape holds (§33 micro-benchmarks).*
+The size of 25 is supported by §102. *(Corrected 2026-12-23: the table that stood here, 3,015 / 4,128 / 4,257 req/s for 10 / 25 / 50, relied on §33, which is invalid.)*
 
 **Documentation:** `src/main/resources/application-prod.properties:38` comment:
 
@@ -3865,3 +3868,67 @@ Medians in seconds, range in brackets:
 ### Limits
 
 - If `archive.ubuntu.com` is slow as well (§88), the build is slow: there is no third source.
+
+---
+
+## 🧵 102. Connection Pool Size Measured Again, and a Cold-Start Stall (2026-12-23)
+
+**Goal:** replace §33, whose benchmark never changed the pool size, and check whether 25 connections is still the right number.
+
+**Methodology:** `HikariPoolSweepBenchmarkTest`, rewritten. Virtual threads, PostgreSQL 19 (default durability, in a local container), Redis cache, 50 clients, the mix of §32. After 10,000 warm-up requests every size runs once in each of 6 rounds of 3,000 requests, in an order that rotates and reverses. Each run confirms the number of open connections, and any failed request fails the benchmark. The whole sweep ran twice, each time from an empty cache, on a 12-core Mac that also ran the clients, PostgreSQL and Redis.
+
+### Results
+
+Median of 6 rounds, first sweep / second sweep:
+
+| Pool | req/s | Average (ms) | p95 (ms) | p99 (ms) | Most waiting |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 3,160 / 2,908 | 15.7 / 17.0 | 42.5 / 42.4 | 58.0 / 58.1 | 43 / 43 |
+| 10 | 4,364 / 4,241 | 11.4 / 11.6 | 30.6 / 28.9 | 39.5 / 37.7 | 38 / 37 |
+| 15 | 4,830 / 5,016 | 10.2 / 9.8 | 27.5 / 23.9 | 38.9 / 32.9 | 31 / 33 |
+| **25** | **5,985 / 5,588** | **8.1 / 8.8** | **23.4 / 25.2** | **34.3 / 37.2** | **22 / 20** |
+| 50 | 5,640 / 5,749 | 8.7 / 8.5 | 28.4 / 28.0 | 43.6 / 46.0 | 0 / 0 |
+
+* **25 stays.** It gives 32–37% more throughput than 10. Doubling it to 50 changed throughput by −6% and +3%, within the noise, and made p99 worse in both sweeps.
+
+### The stall
+
+The first run of the repaired benchmark answered nothing for 30 s and then returned 503s. A thread dump showed:
+
+* All 10 connections were held by bookings that had just committed. A transaction gives its connection back only after its after-commit listeners.
+* `AvailabilityCacheEvictionListener` read the service durations through `getAllServices()`. With an empty catalog cache it waited for the one request loading the catalog (single flight, §80).
+* That request was waiting for a connection.
+
+Nothing moved until the pool's timeout: 30 s by default, 4 s in production. Production needs 25 such bookings at once while the catalog is not cached (after a deploy, a catalog change or the 10-minute TTL), so it was unlikely but possible.
+
+### Adopted
+
+* `CatalogService.getAllServicesWithoutWaiting()`: uses the cached catalog, otherwise reads it on the connection the caller already holds. The eviction uses it. `AvailabilityEvictionConnectionTest` fails without it.
+* The sweep and the §32 benchmarks use the Redis cache, as production does.
+
+### Limits
+
+- Clients, server and databases share one machine, so the absolute numbers say little about production. Single rounds differ by up to about 80% between slowest and fastest.
+- The in-memory cache (`spring.cache.type=simple`, local H2 runs and tests) can still stall in a similar way: its evictions wait for a running load of the same key. Redis evictions do not.
+- The §32 benchmarks were only run again to see that they work. Their table was not measured again.
+
+---
+
+## 🧪 103. Benchmarks That Did Not Measure Their Subject (2026-12-23)
+
+**Goal:** repeat the parts of §31, §38 and §40 whose benchmarks were wrong or out of date.
+
+**Methodology:** the corrected tests in `src/benchmarkTest`, Java 25, on a Mac that also ran the containers. One run each (§31's twice), so read these as orders of magnitude.
+
+### Results
+
+| Subject | What was wrong | Now |
+| :--- | :--- | :--- |
+| Hibernate L2, entity by id (§31) | looked up a row that did not exist | barber 16.4 / 16.8 µs, service 17.6 / 17.7 µs; the test asserts 10,000 hits and no SQL |
+| Hibernate L2 + query cache, 200 rows (§31) | the services query no longer matched the response record | barbers 79 / 81 µs against 24 / 25 µs without a cache; services 160 µs against 40 µs (H2) |
+| Spring cache, in memory, 200 rows (§31) | nothing | 0.02–0.08 µs |
+| Async executor (§38) | never filled the queue | 500 tasks of 50 ms from one caller: 64 threads, 100 queued, 6 run by the caller, 432 ms in total, none dropped |
+| Rate limiter, Redis in a container (§40) | tested a copy of an old script | script 116 µs, separate `INCR` + `EXPIRE` 173 µs; 1,000 concurrent increments of one key counted exactly |
+
+* No decision changes: the reference lists stay in the Spring cache, L2 stays off, and the executor and limiter settings stay.
+* The GC, JWT and thread-model benchmarks were corrected too, and run without failures. Their single runs are not recorded here, because the order in which they run changes the result.

@@ -168,6 +168,26 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
     expect(component.customerStore.cancelErrorMessage()).toBeNull();
   });
 
+  it('announces a success in a live region that is there before the message', () => {
+    const region = (fixture.nativeElement as HTMLElement).querySelector('main div[role="status"]');
+    expect(region).not.toBeNull();
+    expect(region?.textContent?.trim()).toBe('');
+
+    TestBed.inject(FlashMessages).showSuccess('Booking cancelled.');
+    fixture.detectChanges();
+    expect(region?.textContent).toContain('Booking cancelled.');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it('names each booking in its buttons, so they can be told apart', () => {
+    fixture.detectChanges();
+    const labels = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button[aria-label]'),
+    ).map((b) => b.getAttribute('aria-label'));
+    expect(labels).toContain('Reschedule Classic Haircut, August 1, 2026 at 9:00 AM');
+    expect(labels).toContain('Cancel Booking: Beard Trim, August 2, 2026 at 1:30 PM');
+  });
+
   it('should surface a cancel failure on the cancel error signal', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     component.customerStore.cancelAppointment('another-uuid');
@@ -220,12 +240,13 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
       buttonWith('Reschedule').click();
       fixture.detectChanges();
 
-      // Today (Wed 15 July, 12:00) is the first open day; the slots the server refuses for this
-      // booking (its barber and booked length) are excluded.
+      // Today is Wed 15 July; the booking's own day is preselected although it is more than 14 open
+      // days ahead. The slots the server refuses for this booking (its barber and booked length)
+      // are excluded.
       const busy = availabilityOf('pub-1');
       expect(busy.request.method).toBe('GET');
-      expect(busy.request.params.get('bookingDate')).toBe('2026-07-15');
-      busy.flush(['13:00']);
+      expect(busy.request.params.get('bookingDate')).toBe('2026-08-01');
+      busy.flush(['11:00', '13:00']);
       await fixture.whenStable();
       fixture.detectChanges();
 
@@ -239,10 +260,10 @@ describe('CustomerPortal Component Quality Assurance Suite', () => {
         r.url.endsWith('/api/v1/customer/appointments/pub-1/reschedule'),
       );
       expect(move.request.method).toBe('PUT');
-      expect(move.request.body).toEqual({ bookingDate: '2026-07-15', bookingTime: '14:00' });
+      expect(move.request.body).toEqual({ bookingDate: '2026-08-01', bookingTime: '14:00' });
       move.flush({
         ...mockAppointments.content[0]!,
-        bookingDate: '2026-07-15',
+        bookingDate: '2026-08-01',
         bookingTime: '14:00',
       });
       fixture.detectChanges();

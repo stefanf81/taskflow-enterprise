@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment.stream;
 
 import com.example.taskflow.auth.AccountTokensRevokedEvent;
+import com.example.taskflow.auth.SessionRevokedEvent;
 import com.example.taskflow.auth.TokenRevokedEvent;
 import com.example.taskflow.core.SchedulerProperties;
 import jakarta.annotation.PreDestroy;
@@ -19,6 +20,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,7 +58,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * <p><b>Token expiry.</b> The stream outlives the request that authenticated it, so the controller
  * passes the access token's expiry when subscribing; every heartbeat completes connections whose token
  * has expired (the client reconnects and is re-authenticated). A <em>revoked</em> token (logout) is
- * observable: {@link TokenRevokedEvent} closes its streams, and {@link AccountTokensRevokedEvent} (every
+ * observable: {@link TokenRevokedEvent} closes its streams, {@link SessionRevokedEvent} those of a login
+ * session, and {@link AccountTokensRevokedEvent} (every
  * token of the account revoked) closes all streams of that account on this replica. A role removal or
  * account deletion made straight in the database is not observable here without a database lookup per
  * heartbeat; such a connection stays open until its token expires, the 30-minute stream timeout elapses
@@ -78,9 +81,9 @@ public class AppointmentEventStreamService {
 
     /**
      * One open dashboard stream; {@code expiresAt} is the access token's expiry and {@code tokenId}
-     * its {@code jti} ({@code null} = unknown).
+     * its {@code jti}, {@code sessionId} the login session it belongs to ({@code null} = unknown).
      */
-    private record Subscription(SseEmitter emitter, Instant expiresAt, String tokenId) {}
+    private record Subscription(SseEmitter emitter, Instant expiresAt, String tokenId, String sessionId) {}
 
     /** Name of the event that tells a client its stream was replaced and it must not reconnect. */
     static final String EVICTED_EVENT = "evicted";
@@ -157,14 +160,20 @@ public class AppointmentEventStreamService {
         return subscribe(adminName, tokenExpiresAt, null);
     }
 
+    /** Subscribe without a login session (tests, tokens that name none). */
+    public SseEmitter subscribe(String adminName, Instant tokenExpiresAt, String tokenId) {
+        return subscribe(adminName, tokenExpiresAt, tokenId, null);
+    }
+
     /**
      * Registers a stream for {@code adminName}.
      *
      * @param tokenExpiresAt expiry of the access token that authenticated the request; the stream is
      *                       closed at the first heartbeat after this instant. {@code null} = never.
      * @param tokenId        the access token's {@code jti}; the stream is closed when it is revoked
+     * @param sessionId      the token's login session; the stream is closed when that is revoked
      */
-    public SseEmitter subscribe(String adminName, Instant tokenExpiresAt, String tokenId) {
+    public SseEmitter subscribe(String adminName, Instant tokenExpiresAt, String tokenId, String sessionId) {
         if (closing) {
             throw shuttingDown();
         }
@@ -173,7 +182,7 @@ public class AppointmentEventStreamService {
         emitter.onTimeout(() -> remove(adminName, emitter));
         emitter.onError(ignored -> remove(adminName, emitter));
 
-        Subscription subscription = new Subscription(emitter, tokenExpiresAt, tokenId);
+        Subscription subscription = new Subscription(emitter, tokenExpiresAt, tokenId, sessionId);
         List<Subscription> evicted = new ArrayList<>();
         emittersByAdmin.compute(adminName, (ignored, current) -> {
             evicted.clear();
@@ -220,7 +229,7 @@ public class AppointmentEventStreamService {
         emittersByAdmin.forEach((adminName, subscriptions) -> {
             for (Subscription subscription : subscriptions) {
                 remove(adminName, subscription.emitter());
-                subscription.emitter().complete();
+                close(subscription.emitter());
             }
         });
     }
@@ -281,7 +290,7 @@ public class AppointmentEventStreamService {
                         && !subscription.expiresAt().isAfter(now)) {
                     logger.debug("Closing dashboard event stream: access token expired");
                     remove(adminName, subscription.emitter());
-                    subscription.emitter().complete();
+                    close(subscription.emitter());
                     continue;
                 }
                 try {
@@ -302,12 +311,25 @@ public class AppointmentEventStreamService {
         if (event.tokenId() == null) {
             return;
         }
+        closeWhere(subscription -> event.tokenId().equals(subscription.tokenId()), "access token revoked");
+    }
+
+    /**
+     * Closes every stream opened with a token of a now-revoked login session: a renewed token has
+     * another {@code jti}, so the token's own revocation does not reach the streams of older ones.
+     */
+    @EventListener
+    void onSessionRevoked(SessionRevokedEvent event) {
+        closeWhere(subscription -> event.sessionId().equals(subscription.sessionId()), "session revoked");
+    }
+
+    private void closeWhere(Predicate<Subscription> affected, String reason) {
         emittersByAdmin.forEach((adminName, subscriptions) -> {
             for (Subscription subscription : subscriptions) {
-                if (event.tokenId().equals(subscription.tokenId())) {
-                    logger.debug("Closing dashboard event stream: access token revoked");
+                if (affected.test(subscription)) {
+                    logger.debug("Closing dashboard event stream: {}", reason);
                     remove(adminName, subscription.emitter());
-                    subscription.emitter().complete();
+                    close(subscription.emitter());
                 }
             }
         });
@@ -326,7 +348,7 @@ public class AppointmentEventStreamService {
             for (Subscription subscription : subscriptions) {
                 logger.debug("Closing dashboard event stream: every token of the account revoked");
                 remove(adminName, subscription.emitter());
-                subscription.emitter().complete();
+                close(subscription.emitter());
             }
         });
     }
@@ -343,13 +365,34 @@ public class AppointmentEventStreamService {
             } catch (IOException | IllegalStateException ignored) {
                 // already gone; completing below is still correct
             } finally {
-                emitter.complete();
+                complete(emitter);
             }
         };
+        runOffCaller(task);
+    }
+
+    /**
+     * Completes a stream. Not on the caller's thread: {@code complete()} waits for a write in progress,
+     * so a dead client would hold up the logout, heartbeat or shutdown that closes its stream.
+     */
+    private void close(SseEmitter emitter) {
+        runOffCaller(() -> complete(emitter));
+    }
+
+    private static void complete(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (IllegalStateException ex) {
+            // Tomcat has already seen the client's disconnect and ended the request itself.
+            logger.debug("Dashboard event stream was already closed");
+        }
+    }
+
+    private void runOffCaller(Runnable task) {
         try {
             dispatcher.execute(task);
         } catch (RejectedExecutionException ex) {
-            emitter.complete();
+            Thread.startVirtualThread(task); // the queue is full (or shut down): closing must still happen
         }
     }
 

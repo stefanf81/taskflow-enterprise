@@ -1,4 +1,13 @@
-import { Component, DestroyRef, computed, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { form, required, FormField } from '@angular/forms/signals';
 import { AdminWeeklySchedule } from './admin-weekly-schedule';
 import { AppointmentActions } from '../appointment-actions';
@@ -10,7 +19,7 @@ import { Icon } from '../../../core/ui/icon';
 import { Button } from '../../../core/ui/button';
 import { Alert } from '../../../core/ui/alert';
 import { EmptyState } from '../../../core/ui/empty-state';
-import { SchedulePreviewResponse } from '../../../types/api';
+import { BarberTimeOff, SchedulePreviewResponse } from '../../../types/api';
 
 interface TimeOffFormModel {
   startDate: string;
@@ -60,6 +69,7 @@ export class AdminSchedulesTab {
     required(f.startDate);
     required(f.endDate);
   });
+  private readonly timeOffHeading = viewChild<ElementRef<HTMLElement>>('timeOffHeading');
   protected readonly newBarberName = signal('');
   protected readonly newBarberEmail = signal('');
   protected readonly newBarberPhone = signal('');
@@ -136,6 +146,23 @@ export class AdminSchedulesTab {
         this.timeOffModel.set({ startDate: '', endDate: '', reason: '' });
       }
       if (result.conflictCount > 0) this.appointmentActions.changedHere();
+    }
+  }
+
+  protected async removeTimeOff(timeOff: BarberTimeOff): Promise<void> {
+    if (this.isSaving()) return;
+    const period = `${formatLocalDate(timeOff.startDate)} – ${formatLocalDate(timeOff.endDate)}`;
+    if (
+      !confirm(
+        `Remove the time off ${period}? Customers can book these days again. ` +
+          'Bookings it cancelled stay cancelled.',
+      )
+    ) {
+      return;
+    }
+    // The entry's button goes away with it: continue at the list's heading.
+    if (await this.barberStore.removeTimeOff(timeOff.id)) {
+      this.timeOffHeading()?.nativeElement.focus();
     }
   }
 

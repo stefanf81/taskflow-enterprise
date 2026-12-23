@@ -31,10 +31,8 @@ export const REGISTRATION_RECEIVED_MESSAGE =
  * Designed for @defer lazy-loading since the modal only appears on-demand
  * when the user clicks "Sign in" in the landing page's nav.
  *
- * Migrated to Angular 22 Signal Forms (`@angular/forms/signals`) to match
- * the booking wizard in `app.ts`: a single signal-backed model is bound to
- * the form via `[formRoot]` and each input via `[formField]`, replacing the
- * legacy template-driven `FormsModule` + `ngModel` + `#form="ngForm"` pattern.
+ * Uses Signal Forms (`@angular/forms/signals`) like the booking wizard: one signal-backed model,
+ * with each input bound via `[formField]`.
  */
 @Component({
   selector: 'app-auth-modal',

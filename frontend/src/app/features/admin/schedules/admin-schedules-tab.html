@@ -188,7 +188,11 @@
 
       <!-- Existing Time Off -->
       <div>
-        <h3 class="text-zinc-400 text-xs font-bold uppercase tracking-wider mb-3">
+        <h3
+          #timeOffHeading
+          tabindex="-1"
+          class="text-zinc-400 text-xs font-bold uppercase tracking-wider mb-3"
+        >
           Scheduled Time-Off
         </h3>
         @if (timeOffs().length === 0) {
@@ -197,7 +201,7 @@
           <div class="space-y-3">
             @for (to of timeOffs(); track to.id) {
               <div
-                class="p-4 rounded-xl border border-white/5 bg-zinc-900/50 flex justify-between items-center"
+                class="p-4 rounded-xl border border-white/5 bg-zinc-900/50 flex justify-between items-center gap-3"
               >
                 <div>
                   <p class="text-sm font-bold text-rose-400">
@@ -209,6 +213,21 @@
                     {{ to.reason }}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  appButton="secondary"
+                  class="px-3.5 py-1.5 text-xs"
+                  [disabled]="isSaving()"
+                  [attr.aria-label]="
+                    'Remove time off ' +
+                    formatLocalDate(to.startDate) +
+                    ' to ' +
+                    formatLocalDate(to.endDate)
+                  "
+                  (click)="removeTimeOff(to)"
+                >
+                  Remove
+                </button>
               </div>
             }
           </div>

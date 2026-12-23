@@ -8,6 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthState } from '../../../core/auth/auth.state';
 import type { CalendarAppointmentResponse } from '../../../types/api';
+import { BarberStore } from '../barber.store';
 import { AdminCalendarTab } from './admin-calendar-tab';
 import { CalendarStore } from './calendar.store';
 
@@ -25,6 +26,7 @@ const item = (
   barberName,
   bookingDate,
   bookingTime,
+  bookingEndTime: bookingTime.replace(/:\d\d$/, ':45'),
   serviceType: 'Classic Haircut',
   status,
 });
@@ -116,8 +118,8 @@ describe('AdminCalendarTab', () => {
 
   it('draws only bookings that hold a slot, in their barber and hour', () => {
     expect(events()).toEqual([
-      '9:00 AM Customer 1 Classic Haircut',
-      '10:30 AM Customer 2 Classic Haircut',
+      '9:00 AM – 9:45 AM Customer 1 Classic Haircut',
+      '10:30 AM – 10:45 AM Customer 2 Classic Haircut',
     ]);
     const cells = Array.from(el().querySelectorAll('tbody tr')).map((row) =>
       Array.from(row.querySelectorAll('td')).map(
@@ -172,8 +174,8 @@ describe('AdminCalendarTab', () => {
     ]);
     // the barber shows on each booking when no barber is chosen
     expect(events()).toEqual([
-      '9:00 AM Customer 1 Classic Haircut · Alex',
-      '10:30 AM Customer 2 Classic Haircut · Sara',
+      '9:00 AM – 9:45 AM Customer 1 Classic Haircut · Alex',
+      '10:30 AM – 10:45 AM Customer 2 Classic Haircut · Sara',
     ]);
 
     const thursday = Array.from(el().querySelectorAll('thead th button')).find((b) =>
@@ -203,7 +205,7 @@ describe('AdminCalendarTab', () => {
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
-    expect(events()).toEqual(['10:30 AM Customer 2 Classic Haircut']);
+    expect(events()).toEqual(['10:30 AM – 10:45 AM Customer 2 Classic Haircut']);
     expect(el().textContent).toContain('1 booking');
   });
 
@@ -234,7 +236,7 @@ describe('AdminCalendarTab', () => {
     select.value = 'Kim';
     select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(events()).toEqual(['2:00 PM Customer 6 Classic Haircut']);
+    expect(events()).toEqual(['2:00 PM – 2:45 PM Customer 6 Classic Haircut']);
 
     // Kim's booking was cancelled: Kim (not on the roster) leaves the list, the filter with it.
     store.refresh();
@@ -242,11 +244,99 @@ describe('AdminCalendarTab', () => {
     expect(Array.from(select.options).map((o) => o.textContent?.trim())).not.toContain('Kim');
     expect(select.value).toBe('');
     // All barbers again, so each booking names its barber.
-    expect(events()).toEqual(['9:00 AM Customer 1 Classic Haircut · Alex']);
+    expect(events()).toEqual(['9:00 AM – 9:45 AM Customer 1 Classic Haircut · Alex']);
+  });
+
+  it('shows the active barber filter when the week view is opened again', async () => {
+    const view = (label: string) => {
+      (
+        Array.from(el().querySelectorAll('app-segmented-control button')).find(
+          (b) => b.textContent?.trim() === label,
+        ) as HTMLButtonElement
+      ).click();
+      fixture.detectChanges();
+    };
+    const select = () => el().querySelector('#calendar-barber') as HTMLSelectElement;
+    const week = [
+      item(1, 'Alex', '2026-11-24', '09:00', 'APPROVED'),
+      item(2, 'Sara', '2026-11-26', '10:30'),
+    ];
+    view('Week');
+    await answer(week);
+    select().value = 'Sara';
+    select().dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    view('Day');
+    await answer([]);
+    view('Week');
+    await answer(week);
+
+    expect(events()).toEqual(['10:30 AM – 10:45 AM Customer 2 Classic Haircut']);
+    expect(select().value).toBe('Sara');
+  });
+
+  it("never shows the previous day's bookings under the next day while it loads", async () => {
+    (el().querySelector('button[aria-label="Next day"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el().querySelector('h2')?.textContent).toContain('Wednesday, November 25, 2026');
+    expect(el().textContent).toContain('Loading bookings…');
+    expect(events()).toEqual([]);
+
+    await answer([item(3, 'Alex', '2026-11-25', '11:00')]);
+    expect(events()).toEqual(['11:00 AM – 11:45 AM Customer 3 Classic Haircut']);
+  });
+
+  it('says the barbers are loading or could not be loaded, not that there are none', async () => {
+    store.refresh();
+    await answer([]); // no booking supplies a column
+    const barbers = TestBed.inject(BarberStore);
+    const roster = async (respond: (r: TestRequest) => void) => {
+      TestBed.tick();
+      http.match('/api/v1/barbers/admin').forEach(respond);
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+    };
+
+    barbers.loadBarbers();
+    await roster((r) => r.flush(null, { status: 500, statusText: 'Server Error' }));
+    expect(el().textContent).toContain('Could not load barbers.');
+    expect(el().textContent).not.toContain('No barbers yet');
+
+    const retry = Array.from(el().querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Retry',
+    ) as HTMLButtonElement;
+    retry.click();
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(el().textContent).toContain('Loading barbers…');
+    expect(el().textContent).not.toContain('No barbers yet');
+
+    await roster((r) => r.flush([]));
+    expect(el().textContent).toContain('No barbers yet');
+  });
+
+  it('keeps the loaded bookings and the open panel when a refresh fails', async () => {
+    store.refresh();
+    await answer([item(1, 'Alex', '2026-11-24', '10:00')]);
+    el().querySelector<HTMLButtonElement>('.calendar-event')!.click();
+    fixture.detectChanges();
+
+    store.refresh();
+    TestBed.tick();
+    http
+      .match((r) => r.url === '/api/v1/appointments/calendar')
+      .forEach((r) => r.flush(null, { status: 500, statusText: 'Server Error' }));
+    await new Promise((resolve) => setTimeout(resolve));
+    fixture.detectChanges();
+
+    expect(el().querySelector('[role="alert"]')?.textContent).toContain('may be out of date');
+    expect(events()).toEqual(['10:00 AM – 10:45 AM Customer 1 Classic Haircut']);
+    expect(el().querySelector('section[aria-label="Selected booking"]')).not.toBeNull();
   });
 
   it('offers a retry when the calendar cannot be loaded', async () => {
-    store.refresh();
+    store.step(1); // a day that has not been loaded
     TestBed.tick();
     http
       .match((r) => r.url === '/api/v1/appointments/calendar')
@@ -265,6 +355,9 @@ describe('AdminCalendarTab', () => {
   });
 
   describe('selected booking', () => {
+    // The day before: Approve is only offered for a booking that has not started.
+    beforeEach(() => vi.setSystemTime(new Date('2026-11-23T12:00:00Z')));
+
     const chip = (text: string) =>
       Array.from(el().querySelectorAll<HTMLButtonElement>('.calendar-event')).find((b) =>
         b.textContent?.includes(text),
@@ -290,6 +383,13 @@ describe('AdminCalendarTab', () => {
       chip('Customer 2').click(); // the same chip again
       fixture.detectChanges();
       expect(panel()).toBeNull();
+    });
+
+    it('offers no Approve on a pending booking that has started', () => {
+      vi.setSystemTime(new Date('2026-11-25T12:00:00Z'));
+      chip('Customer 2').click();
+      fixture.detectChanges();
+      expect(panelButtons()).toEqual(['Deny', 'Cancel booking', 'Close']);
     });
 
     it('offers no Approve on an approved booking', () => {

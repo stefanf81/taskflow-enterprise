@@ -53,3 +53,13 @@ Benchmark: `src/benchmarkTest/java/com/example/taskflow/benchmark/RateLimiterBen
 ## Update (2026-10-17)
 
 The inline back-off was replaced by `RedisBackoff.allowRequest()`: when a back-off interval ends, exactly one request probes Redis and the rest keep the per-JVM counter, instead of every in-flight request stalling on Redis at once (ADR-018). CORS preflights (`OPTIONS`) are no longer counted. Measured cost of the limiter: 7–12% of throughput against a local Redis (BENCHMARKS.md §58); kept.
+
+## Update (2026-12-23)
+
+The decision stands; the text above describes the first version:
+
+- **Script:** it returns `{count, remaining window in ms}` and sets the TTL whenever the key has none, not only on the first increment.
+- **`Retry-After`** is the time left in the window, not a fixed 60, and the 429 body is `ErrorResponse`.
+- **Redis errors do not fail open.** The limiter falls back to a per-JVM counter with the same limits.
+- **Client address:** `server.tomcat.remoteip.*` replaced `server.forward-headers-strategy=native` (Spring Boot 4.2).
+- **Benchmark:** `src/benchmarkTest/java/com/example/taskflow/core/web/RateLimiterBenchmarkTest.java` runs the production script on a Redis container (or `TASKFLOW_TEST_REDIS_URL`). It does not check the filter order. Current figures: BENCHMARKS.md §103.

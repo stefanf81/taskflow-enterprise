@@ -409,13 +409,14 @@ class BusySlotsServiceTest {
         when(barberDirectory.findAllByOrderByIdAsc()).thenReturn(List.of(early, late));
         when(appointmentRepository.findActiveOnDate(TEST_DATE)).thenReturn(List.of());
 
-        Optional<Barber> resolved = busySlotsService.findFirstAvailableBarber(TEST_DATE, "10:00", 30);
+        Optional<Barber> resolved = busySlotsService.findFirstAvailableBarber(
+                barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "10:00", 30);
         assertTrue(resolved.isPresent());
         assertEquals("Early", resolved.get().getName());
 
         // 15:00 is outside Early's window; Late is off -> nobody available.
         assertTrue(busySlotsService
-                .findFirstAvailableBarber(TEST_DATE, "15:00", 30)
+                .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "15:00", 30)
                 .isEmpty());
     }
 
@@ -434,13 +435,13 @@ class BusySlotsServiceTest {
         assertEquals(
                 "Sara",
                 busySlotsService
-                        .findFirstAvailableBarber(TEST_DATE, "11:00", 30)
+                        .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "11:00", 30)
                         .orElseThrow()
                         .getName());
         assertEquals(
                 "Alex",
                 busySlotsService
-                        .findFirstAvailableBarber(TEST_DATE, "13:00", 30)
+                        .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "13:00", 30)
                         .orElseThrow()
                         .getName());
     }
@@ -458,24 +459,16 @@ class BusySlotsServiceTest {
         assertEquals(
                 "Short",
                 busySlotsService
-                        .findFirstAvailableBarber(TEST_DATE, "15:00", 60)
+                        .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "15:00", 60)
                         .orElseThrow()
                         .getName());
         // 15:00 + 90 overruns Short's closing time, so Full gets it
         assertEquals(
                 "Full",
                 busySlotsService
-                        .findFirstAvailableBarber(TEST_DATE, "15:00", 90)
+                        .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "15:00", 90)
                         .orElseThrow()
                         .getName());
-    }
-
-    @Test
-    void findFirstAvailableBarber_databaseFailurePropagates() {
-        when(barberDirectory.findAllByOrderByIdAsc()).thenThrow(new QueryTimeoutException("timeout"));
-
-        assertThrows(
-                QueryTimeoutException.class, () -> busySlotsService.findFirstAvailableBarber(TEST_DATE, "10:00", 30));
     }
 
     // ── TODO 2.5: "No Preference" loads its inputs set-based, not per barber ────────────────
@@ -497,7 +490,7 @@ class BusySlotsServiceTest {
                         .toList());
 
         assertTrue(busySlotsService
-                .findFirstAvailableBarber(TEST_DATE, "10:00", 30)
+                .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "10:00", 30)
                 .isEmpty());
 
         verify(barberDirectory, times(1)).findAllByOrderByIdAsc();
@@ -519,7 +512,7 @@ class BusySlotsServiceTest {
         assertEquals(
                 "First",
                 busySlotsService
-                        .findFirstAvailableBarber(TEST_DATE, "10:00", 30)
+                        .findFirstAvailableBarber(barberDirectory.findAllByOrderByIdAsc(), TEST_DATE, "10:00", 30)
                         .orElseThrow()
                         .getName());
     }
@@ -531,7 +524,7 @@ class BusySlotsServiceTest {
         stubWorkingBarber(barber, schedule(9, 17));
         Appointment existing = booking(5, "Alex", "10:00", 30);
         // booked when the service still took 90 minutes: 10:00-11:30
-        existing.setBookingEndTime(LocalTime.of(11, 30));
+        existing.setBookingSlot(TEST_DATE, "10:00", LocalTime.of(11, 30));
         when(appointmentRepository.findActiveForBarberOnDate("Alex", TEST_DATE))
                 .thenReturn(List.of(intervalOf(existing)));
 

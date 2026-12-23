@@ -34,6 +34,7 @@ class AppointmentEventStreamServiceTest {
         final AtomicInteger sends = new AtomicInteger();
         volatile boolean completed;
         volatile Exception failWith;
+        volatile RuntimeException completeFailsWith;
         volatile CountDownLatch blockUntil;
         final CountDownLatch firstSendAfterReady = new CountDownLatch(1);
 
@@ -66,6 +67,9 @@ class AppointmentEventStreamServiceTest {
         @Override
         public void complete() {
             completed = true;
+            if (completeFailsWith != null) {
+                throw completeFailsWith;
+            }
         }
     }
 
@@ -352,6 +356,62 @@ class AppointmentEventStreamServiceTest {
         service.publish(EVENT);
         assertEquals(1, revokedStream.sends.get());
         assertEquals(2, otherStream.sends.get());
+    }
+
+    /** complete() waits for a write in progress, so it must never run on the thread that logs out. */
+    @Test
+    void closingAStreamIsLeftToTheDispatcher() throws Exception {
+        TestEmitter queued = new TestEmitter();
+        List<Runnable> tasks = new ArrayList<>();
+        AppointmentEventStreamService service =
+                serviceWith(2, tasks::add, new MutableTestClock(START), List.of(queued));
+        service.subscribe("admin", START.plusSeconds(3600), "jti-1");
+
+        service.onTokenRevoked(new com.example.taskflow.auth.TokenRevokedEvent("jti-1"));
+
+        assertEquals(0, service.connectionCount("admin"));
+        assertFalse(queued.completed);
+        tasks.forEach(Runnable::run);
+        assertTrue(queued.completed);
+    }
+
+    /** Tomcat refuses complete() once it has seen the client's disconnect; nobody is left to close. */
+    @Test
+    void closingOrEvictingAStreamWhoseClientIsGoneDoesNotThrow() {
+        TestEmitter evicted = new TestEmitter();
+        TestEmitter closed = new TestEmitter();
+        evicted.completeFailsWith = new IllegalStateException("AsyncContext after an error");
+        closed.completeFailsWith = new IllegalStateException("AsyncContext after an error");
+        AppointmentEventStreamService service =
+                serviceWith(1, Runnable::run, new MutableTestClock(START), List.of(evicted, closed));
+        service.subscribe("admin", START.plusSeconds(3600), "jti-1");
+
+        service.subscribe("admin", START.plusSeconds(3600), "jti-2");
+        service.onTokenRevoked(new com.example.taskflow.auth.TokenRevokedEvent("jti-2"));
+
+        assertTrue(evicted.completed);
+        assertTrue(closed.completed);
+        assertEquals(0, service.connectionCount("admin"));
+    }
+
+    /** A renewed token has another jti: the session is what ties a stream to a later logout or reuse. */
+    @Test
+    void revokingASessionClosesTheStreamsOfAllItsTokens() {
+        TestEmitter beforeRenewal = new TestEmitter();
+        TestEmitter afterRenewal = new TestEmitter();
+        TestEmitter otherSession = new TestEmitter();
+        AppointmentEventStreamService service = serviceWith(
+                3, Runnable::run, new MutableTestClock(START), List.of(beforeRenewal, afterRenewal, otherSession));
+        service.subscribe("admin", START.plusSeconds(3600), "jti-1", "session-1");
+        service.subscribe("admin", START.plusSeconds(3600), "jti-2", "session-1");
+        service.subscribe("admin", START.plusSeconds(3600), "jti-3", "session-2");
+
+        service.onSessionRevoked(new com.example.taskflow.auth.SessionRevokedEvent("session-1"));
+
+        assertTrue(beforeRenewal.completed);
+        assertTrue(afterRenewal.completed);
+        assertFalse(otherSession.completed);
+        assertEquals(1, service.connectionCount("admin"));
     }
 
     /** #218: every token of the account revoked (version raised) closes all of its streams, nobody else's. */

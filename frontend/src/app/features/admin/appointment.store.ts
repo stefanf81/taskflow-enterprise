@@ -118,7 +118,11 @@ export class AppointmentStore {
   // Error-safe view: the empty dashboard (never a throw) on the first load or a failure. While a
   // page, filter, search or refresh loads it keeps the previous answer: the rows, the stats tiles
   // and the pagination (with the focused Next button) stay until the new answer replaces them.
-  private readonly dashboard = keepValueWhileLoading(this.appointmentsResource, EMPTY_DASHBOARD);
+  private readonly dashboard = keepValueWhileLoading(
+    this.appointmentsResource,
+    EMPTY_DASHBOARD,
+    () => this.sessionEvents.epoch(),
+  );
 
   readonly appointments = computed(() => this.dashboard().page.content);
   readonly stats = computed(() => this.dashboard().stats);
@@ -198,19 +202,6 @@ export class AppointmentStore {
 
   prevPage(): void {
     this.setPage(this.currentPage() - 1);
-  }
-
-  /**
-   * Forces an explicit refetch — used when the server data changed without any
-   * reactive signal changing (approve/deny/delete success).
-   */
-  loadAppointments(selectedFilter?: string, searchQuery?: string): void {
-    if (selectedFilter !== undefined) this.selectedFilter.set(selectedFilter);
-    if (searchQuery !== undefined) {
-      this.searchQuery.set(searchQuery);
-      this.searchDebounced.set(searchQuery);
-    }
-    this.refresh();
   }
 
   /** Refetch now; a request already in flight is restarted rather than the refresh dropped. */

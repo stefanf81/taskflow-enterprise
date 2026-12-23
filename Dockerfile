@@ -32,7 +32,7 @@
 # tracks the current Ubuntu release and would drift silently. Renovate updates
 # the digest while the project's Java 25 policy keeps the major. Unlike the
 # Java 21 image, this base ships no curl, wget or gnupg (BENCHMARKS.md §62).
-# The pinned digest (pushed 2026-11-20) ships Temurin 25.0.5.1+2; each digest
+# The pinned digest (created 2026-12-02) ships Temurin 25.0.5.1+2; each digest
 # refresh and its scan are recorded in docs/deployment/java25-image-security.md,
 # along with the known JRE risks outside Trivy's coverage. Retain the digest pin. APT cannot update
 # Temurin. Track Renovate/upstream for the patched image, then rebuild the cache.
@@ -255,6 +255,12 @@ COPY --link --from=extractor --chown=0:0 /app/extracted/application/ ./
 COPY --link --from=cds-training --chown=0:0 --chmod=0444 /tmp/application.aot ./application.aot
 
 USER 10001:10001
+
+# Without a profile the application starts on its development defaults: in-memory H2, admin /
+# admin-password, no rate limit. The checks that refuse unsafe settings live in the prod profile, so
+# they would not run either. A deployment that forgets the variable now fails on its missing secrets
+# instead. The training and validation runs use `env -i` and are not affected.
+ENV SPRING_PROFILES_ACTIVE=prod
 
 # Validate the cache after the package refresh, under the final identity and
 # classpath, by booting the application with it exactly like the training run

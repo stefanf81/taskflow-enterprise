@@ -36,6 +36,11 @@ public class ServiceItem {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Rejects an edit that started from an older version of the row (JPA {@code @Version}). */
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     public ServiceItem() {}
 
     public ServiceItem(String name, BigDecimal price, Integer durationMinutes, String category, String description) {
@@ -93,6 +98,10 @@ public class ServiceItem {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     public boolean isActive() {

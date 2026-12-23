@@ -1,6 +1,7 @@
 package com.example.taskflow.catalog;
 
 import com.example.taskflow.catalog.internal.ServiceItemRepository;
+import com.example.taskflow.core.ConflictException;
 import com.example.taskflow.core.ResourceNotFoundException;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +35,14 @@ class CatalogServiceImpl implements CatalogService {
         return repository.findAllProjectedBy();
     }
 
+    /** Not {@code sync}, and never stored: storing can wait for a running load as well (in-memory cache). */
+    @Override
+    @Transactional(readOnly = true)
+    @Cacheable(value = "services", unless = "true")
+    public List<ServiceItemResponse> getAllServicesWithoutWaiting() {
+        return repository.findAllProjectedBy();
+    }
+
     @Override
     @Transactional(readOnly = true)
     public ServiceItemResponse getServiceById(Long id) {
@@ -61,7 +70,7 @@ class CatalogServiceImpl implements CatalogService {
             apply(existing, name, request);
             existing.setActive(true);
             events.publishEvent(new CatalogChangedEvent(true));
-            return ServiceItemResponse.fromEntity(repository.save(existing));
+            return ServiceItemResponse.fromEntity(repository.saveAndFlush(existing));
         }
 
         ServiceItem item = new ServiceItem();
@@ -76,6 +85,10 @@ class CatalogServiceImpl implements CatalogService {
                 .findById(id)
                 .filter(ServiceItem::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException("Service not found with id: " + id));
+        if (request.version() != null && request.version() != item.getVersion()) {
+            throw new ConflictException(
+                    "Someone else changed this service. Open it again to edit the current version.");
+        }
 
         String name = request.name().trim();
         if (repository.existsByNameIgnoreCaseAndIdNot(name, id)) {
@@ -86,7 +99,8 @@ class CatalogServiceImpl implements CatalogService {
         apply(item, name, request);
         events.publishEvent(new CatalogChangedEvent(availabilityChanged));
 
-        return ServiceItemResponse.fromEntity(repository.save(item));
+        // Flushed, so the response carries the new version.
+        return ServiceItemResponse.fromEntity(repository.saveAndFlush(item));
     }
 
     /**
@@ -128,7 +142,7 @@ class CatalogServiceImpl implements CatalogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Service not found with id: " + id));
         if (!item.isActive()) {
             item.setActive(true);
-            item = repository.save(item);
+            item = repository.saveAndFlush(item);
             events.publishEvent(new CatalogChangedEvent(true));
             logger.info("Service id={} restored", id);
         }

@@ -24,6 +24,7 @@ const item = (id: number, date = '2026-11-24'): CalendarAppointmentResponse => (
   barberName: 'Alex',
   bookingDate: date,
   bookingTime: '10:00',
+  bookingEndTime: '10:30',
   serviceType: 'Cut',
   status: 'PENDING',
 });

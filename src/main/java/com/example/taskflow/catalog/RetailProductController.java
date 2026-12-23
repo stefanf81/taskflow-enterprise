@@ -67,7 +67,9 @@ class RetailProductController {
                 @ApiResponse(responseCode = "200", description = "Product updated"),
                 @ApiResponse(responseCode = "400", description = "Invalid product data"),
                 @ApiResponse(responseCode = "404", description = "Product not found"),
-                @ApiResponse(responseCode = "409", description = "A product with that name exists")
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "A product with that name exists, or someone else changed this one")
             })
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RetailProductResponse> updateProduct(

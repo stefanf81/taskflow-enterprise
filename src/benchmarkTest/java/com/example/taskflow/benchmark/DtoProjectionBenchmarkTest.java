@@ -46,7 +46,6 @@ import org.springframework.context.annotation.Import;
 @SpringBootTest(
         properties = {
             "app.rate-limit.enabled=false",
-            "app.stats.cache.ttl=0",
             "spring.datasource.hikari.maximum-pool-size=10",
         })
 @Import(TestSecurityConfig.class)

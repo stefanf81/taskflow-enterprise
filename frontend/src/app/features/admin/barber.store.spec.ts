@@ -5,6 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { BarberStore } from './barber.store';
 import { BarbersApi } from '../../core/api/barbers-api';
+import { SessionEvents } from '../../core/session-events';
 import { AuthState } from '../../core/auth/auth.state';
 
 @Component({ template: '' })
@@ -269,6 +270,36 @@ describe('BarberStore', () => {
       .flush({ message: 'Overlap' }, { status: 409, statusText: 'Conflict' });
     expect(await failed).toBe(false);
     expect(store.actionErrorMessage()).toBe('Overlap');
+  });
+
+  it('drops answers that arrive after the session ended', async () => {
+    const change = { days: [], expectedRevision: 'rev-1', cancelConflictingAppointments: false };
+    const calls: [() => Promise<unknown>, string][] = [
+      [
+        () => store.createBarber({ name: 'Kim', email: 'k@example.com', phone: '1' }),
+        '/api/v1/barbers',
+      ],
+      [() => store.previewSchedule(1, change), '/api/v1/barbers/1/schedule/preview'],
+      [() => store.updateSchedule(1, change), '/api/v1/barbers/1/schedule'],
+    ];
+    for (const [call, url] of calls) {
+      const pending = call();
+      const request = httpMock.expectOne((r) => r.url === url && r.method !== 'GET');
+      TestBed.inject(SessionEvents).notifySessionEnded();
+      expect(request.cancelled).toBe(true);
+      await expect(pending).resolves.toBeNull();
+      expect(store.isSaving()).toBe(false);
+      expect(store.actionSuccessMessage()).toBeNull();
+    }
+    httpMock.match(() => true);
+  });
+
+  it('does not keep the result of an action for the next visit', () => {
+    store.actionErrorMessage.set('Old error');
+    store.actionSuccessMessage.set('Old success');
+    fixture.destroy();
+    expect(store.actionErrorMessage()).toBeNull();
+    expect(store.actionSuccessMessage()).toBeNull();
   });
 
   it('clears action banners only when changing barber, including via loadTimeOffs', () => {
