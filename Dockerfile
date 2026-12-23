@@ -256,6 +256,12 @@ COPY --link --from=cds-training --chown=0:0 --chmod=0444 /tmp/application.aot ./
 
 USER 10001:10001
 
+# Without a profile the application starts on its development defaults: in-memory H2, admin /
+# admin-password, no rate limit. The checks that refuse unsafe settings live in the prod profile, so
+# they would not run either. A deployment that forgets the variable now fails on its missing secrets
+# instead. The training and validation runs use `env -i` and are not affected.
+ENV SPRING_PROFILES_ACTIVE=prod
+
 # Validate the cache after the package refresh, under the final identity and
 # classpath, by booting the application with it exactly like the training run
 # (-XX:AOTMode=on fails instead of silently falling back). A plain

@@ -54,7 +54,9 @@ export class CustomerStore {
 
   // Error-safe view: reading the raw resource value throws while it is in the error state. It
   // keeps the previous page while the next one loads, so turning a page does not blank the list.
-  private readonly page = keepValueWhileLoading(this.appointmentsResource, EMPTY_PAGE);
+  private readonly page = keepValueWhileLoading(this.appointmentsResource, EMPTY_PAGE, () =>
+    this.sessionEvents.epoch(),
+  );
 
   readonly appointments = computed(() => this.page().content);
   readonly totalPages = computed(() => this.page().page.totalPages);

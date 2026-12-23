@@ -166,10 +166,11 @@ class AppointmentBookingService {
                         "This time slot was just booked by someone else. Please select a different time.");
             }
             // Unknown constraint violation (FK, NOT NULL, CHECK, etc.)
+            // Type and SQLSTATE only: the exception's text can quote the booking's row.
             logger.error(
-                    "Unexpected data integrity violation during appointment creation (root: {})",
-                    LogSanitizer.safeMessage(ex),
-                    ex);
+                    "Unexpected data integrity violation during appointment creation ({}, SQLState {})",
+                    ex.getClass().getSimpleName(),
+                    SqlStates.of(ex));
             throw new IllegalArgumentException(
                     "Unable to process the booking due to a data conflict. Please try again.");
         } finally {

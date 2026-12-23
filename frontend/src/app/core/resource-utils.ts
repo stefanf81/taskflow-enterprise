@@ -30,17 +30,32 @@ const LOADING = Symbol('loading');
  * list built on `safeResourceValue` blanked its rows, counters and pagination on every change,
  * and the button that had focus left the DOM.
  *
- * Only `loading` keeps the old value: on an error or once the resource is idle (signed out) this
- * gives `fallback`, so a failed load never passes for data and nothing outlives the session.
+ * Only `loading` keeps the old value: on an error or once the resource is idle this gives
+ * `fallback`, so a failed load never passes for data.
+ *
+ * `epoch` is `SessionEvents.epoch`: a value is kept only within the session it was loaded in. The
+ * idle state in between is not enough, because this signal is lazy: if nothing reads it while the
+ * user is signed out, the next user's first load would still find the previous user's value.
  */
 export function keepValueWhileLoading<T>(
   resource: ReadableResource<T> & { status(): ResourceStatus },
   fallback: T,
+  epoch: () => number,
 ): Signal<T> {
-  return linkedSignal<T | typeof LOADING, T>({
-    source: () =>
-      resource.status() === 'loading' ? LOADING : resource.hasValue() ? resource.value() : fallback,
-    computation: (next, previous) => (next === LOADING ? (previous?.value ?? fallback) : next),
+  return linkedSignal<{ next: T | typeof LOADING; epoch: number }, T>({
+    source: () => ({
+      next:
+        resource.status() === 'loading'
+          ? LOADING
+          : resource.hasValue()
+            ? resource.value()
+            : fallback,
+      epoch: epoch(),
+    }),
+    computation: ({ next, epoch: current }, previous) => {
+      if (next !== LOADING) return next;
+      return previous && previous.source.epoch === current ? previous.value : fallback;
+    },
   }).asReadonly();
 }
 

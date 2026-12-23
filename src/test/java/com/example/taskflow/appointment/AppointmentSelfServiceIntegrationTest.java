@@ -256,6 +256,30 @@ class AppointmentSelfServiceIntegrationTest {
                 .andExpect(jsonPath("$.bookingTime", is("11:00")));
     }
 
+    /** Moving one booking back and forth must not mail its (unproven) address without end. */
+    @Test
+    void guestMovesKeepWorkingButStopMailingAtTheDailyLimit() throws Exception {
+        String publicId = bookThursday("Visit evil.example", "victim@taskflow.com", "10:00", "Signature Cut");
+        long before = outboxRepository.count();
+
+        for (int move = 0; move < 7; move++) {
+            mockMvc.perform(put("/api/v1/appointments/public/reschedule/" + publicId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "email",
+                                    "VICTIM@taskflow.com",
+                                    "bookingDate",
+                                    THURSDAY.toString(),
+                                    "bookingTime",
+                                    move % 2 == 0 ? "14:00" : "10:00"))))
+                    .andExpect(status().isOk());
+        }
+
+        assertEquals(before + 5, outboxRepository.count());
+        assertTrue(outboxRepository.findAll().stream()
+                .noneMatch(mail -> mail.getMessage().contains("evil.example")));
+    }
+
     private String bookThursday(String name, String email, String time, String serviceType) throws Exception {
         String json = mockMvc.perform(post("/api/v1/appointments")
                         .contentType(MediaType.APPLICATION_JSON)

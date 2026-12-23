@@ -118,7 +118,11 @@ export class AppointmentStore {
   // Error-safe view: the empty dashboard (never a throw) on the first load or a failure. While a
   // page, filter, search or refresh loads it keeps the previous answer: the rows, the stats tiles
   // and the pagination (with the focused Next button) stay until the new answer replaces them.
-  private readonly dashboard = keepValueWhileLoading(this.appointmentsResource, EMPTY_DASHBOARD);
+  private readonly dashboard = keepValueWhileLoading(
+    this.appointmentsResource,
+    EMPTY_DASHBOARD,
+    () => this.sessionEvents.epoch(),
+  );
 
   readonly appointments = computed(() => this.dashboard().page.content);
   readonly stats = computed(() => this.dashboard().stats);

@@ -23,6 +23,14 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     /** Whether this exact message was already enqueued for the recipient since {@code since}. */
     boolean existsByRecipientAndMessageAndSentAtAfter(String recipient, String message, LocalDateTime since);
 
+    /** Mails enqueued for the recipient (any letter case) since {@code since} whose text matches a LIKE pattern. */
+    @Query("SELECT COUNT(n) FROM NotificationOutbox n WHERE n.sentAt > :since "
+            + "AND lower(n.recipient) = lower(:recipient) AND n.message LIKE :pattern")
+    long countMailsLike(
+            @Param("recipient") String recipient,
+            @Param("pattern") String pattern,
+            @Param("since") LocalDateTime since);
+
     /**
      * Atomically claim claimable rows for delivery. Uses PESSIMISTIC_WRITE with
      * a SKIP LOCKED hint (jakarta.persistence.lock.timeout = -2 → PostgreSQL

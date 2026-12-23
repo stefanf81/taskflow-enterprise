@@ -46,7 +46,7 @@ class PropertyKeysMetadataTest {
 
     private static final String JPA_PROPERTIES = "spring.jpa.properties.";
 
-    /** Canonical key -> metadata entry, plus the canonical names of Map-typed properties. */
+    /** Canonical key -> metadata entry, plus the canonical names of Map- or Properties-typed properties. */
     private static final Map<String, JsonNode> PROPERTIES = new HashMap<>();
 
     private static final List<String> MAP_PROPERTIES = new ArrayList<>();
@@ -182,7 +182,8 @@ class PropertyKeysMetadataTest {
                     // additional-* metadata only adds fields (e.g. a deprecation) to an existing entry
                     PROPERTIES.merge(
                             name, property, (a, b) -> a.path("deprecation").isMissingNode() ? b : a);
-                    if (property.path("type").asString("").startsWith("java.util.Map<")) {
+                    String type = property.path("type").asString("");
+                    if (type.startsWith("java.util.Map<") || type.equals("java.util.Properties")) {
                         MAP_PROPERTIES.add(name);
                     }
                 }

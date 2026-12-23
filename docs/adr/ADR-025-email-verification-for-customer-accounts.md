@@ -26,7 +26,8 @@ answering differently for an unknown booking and a wrong e-mail) had already bee
    use it up (the counter is committed even though the request fails, and the row lock serialises parallel guesses). A
    new code, with fresh attempts, at most once a minute **and 5 times in 24 hours per address** (429 otherwise),
    registrations included. That leaves an attacker 25 guesses a day against 10^6 codes (0.0025% a day), and is also all
-   the mail anyone can cause to an address that is not theirs. Every failure (wrong, expired, used up, no code)
+   the mail registration can cause to an address that is not theirs (guest bookings have their own limit: at most 5
+   cancel/move mails per address in 24 hours, without the typed name, `NotificationOutboxWriter`). Every failure (wrong, expired, used up, no code)
    gives one answer, so nothing is revealed.
 4. **The state is checked per request, not carried in the token.** `AccountTokenCheck` already reads every token's
    account (cached 10 s per JVM) and now also reads `email_verified_at`. So existing tokens keep working and no new token

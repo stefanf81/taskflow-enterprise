@@ -71,7 +71,7 @@ describe('keepValueWhileLoading', () => {
 
   it('gives the fallback on the first load, when there is nothing to keep', () => {
     const fake = fakeLoadingResource<string[]>([]);
-    const kept = keepValueWhileLoading(fake.resource, ['fallback']);
+    const kept = keepValueWhileLoading(fake.resource, ['fallback'], () => 1);
 
     load(fake, []);
     expect(kept()).toEqual(['fallback']);
@@ -79,7 +79,7 @@ describe('keepValueWhileLoading', () => {
 
   it('keeps the last answer while the next request loads, then shows the new one', () => {
     const fake = fakeLoadingResource<string[]>([]);
-    const kept = keepValueWhileLoading(fake.resource, []);
+    const kept = keepValueWhileLoading(fake.resource, [], () => 1);
     resolve(fake, ['page 1']);
     expect(kept()).toEqual(['page 1']);
 
@@ -92,7 +92,7 @@ describe('keepValueWhileLoading', () => {
 
   it('gives the fallback on an error, so a failed load never passes for data', () => {
     const fake = fakeLoadingResource<string[]>([]);
-    const kept = keepValueWhileLoading(fake.resource, ['fallback']);
+    const kept = keepValueWhileLoading(fake.resource, ['fallback'], () => 1);
     resolve(fake, ['page 1']);
 
     fake.status.set('error');
@@ -103,12 +103,25 @@ describe('keepValueWhileLoading', () => {
 
   it('drops the value once the resource is idle (signed out), so the next user starts empty', () => {
     const fake = fakeLoadingResource<string[]>([]);
-    const kept = keepValueWhileLoading(fake.resource, []);
+    const kept = keepValueWhileLoading(fake.resource, [], () => 1);
     resolve(fake, ["Alice's bookings"]);
 
     fake.status.set('idle');
     fake.value.set([]);
     expect(kept()).toEqual([]);
+    load(fake, []);
+    expect(kept()).toEqual([]);
+  });
+
+  it('drops the value of an earlier session even if nothing read it in between', () => {
+    let epoch = 1;
+    const fake = fakeLoadingResource<string[]>([]);
+    const kept = keepValueWhileLoading(fake.resource, [], () => epoch);
+    resolve(fake, ["Alice's bookings"]);
+    expect(kept()).toEqual(["Alice's bookings"]);
+
+    fake.status.set('idle');
+    epoch = 3; // signed out, then someone else signed in
     load(fake, []);
     expect(kept()).toEqual([]);
   });

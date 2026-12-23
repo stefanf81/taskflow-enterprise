@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import java.sql.SQLException;
+import org.jspecify.annotations.Nullable;
 
 /** SQLSTATE checks on a data-access exception's cause chain, shared by booking and approval. */
 final class SqlStates {
@@ -26,6 +27,16 @@ final class SqlStates {
             cause = cause.getCause();
         }
         return false;
+    }
+
+    /** The first SQLSTATE in the cause chain, or {@code null}: safe to log, unlike the message. */
+    static @Nullable String of(Throwable ex) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sqlEx && sqlEx.getSQLState() != null) {
+                return sqlEx.getSQLState();
+            }
+        }
+        return null;
     }
 
     /** PostgreSQL {@code deadlock_detected} (SQLSTATE 40P01) anywhere in the cause chain. */

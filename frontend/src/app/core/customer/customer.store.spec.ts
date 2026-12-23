@@ -328,6 +328,20 @@ describe('CustomerStore', () => {
     httpMock.match(() => true);
   });
 
+  it("never shows the previous customer's bookings while the next customer's load", () => {
+    expect(store.appointments()).toHaveLength(1);
+
+    // Nothing reads the list while signed out (the portal shows no bookings then).
+    TestBed.inject(AuthState).clear();
+    fixture.detectChanges();
+    TestBed.inject(AuthState).applyRole('ROLE_CUSTOMER', 'bob@example.com');
+    fixture.detectChanges();
+
+    const pending = httpMock.expectOne((r) => r.url.includes('/api/v1/customer/appointments'));
+    expect(store.appointments()).toEqual([]);
+    pending.flush(mockAppointments);
+  });
+
   it('does not show a stale cancel error for a 401 (the expiry flow explains it)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
 

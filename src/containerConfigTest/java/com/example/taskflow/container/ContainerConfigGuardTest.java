@@ -371,6 +371,31 @@ class ContainerConfigGuardTest {
                 "locations either use the main format or log nothing");
     }
 
+    /**
+     * nginx's error log quotes the whole request line, query string included, and its format is fixed:
+     * the proxied locations must not log ordinary upstream failures there.
+     */
+    @Test
+    void nginx_error_log_of_the_api_locations_omits_upstream_errors() throws Exception {
+        String server = Files.readString(Path.of("frontend/nginx.conf"));
+        for (String location : List.of("location ^~ /api/ {", "location = /api/v1/appointments/events {")) {
+            assertTrue(
+                    directives(block(server, location))
+                            .anyMatch(line -> line.startsWith("error_log /dev/stderr crit;")),
+                    location + " would log customer search terms with every upstream error");
+        }
+        assertTrue(
+                Files.readString(Path.of("frontend/nginx-main.conf")).contains("$upstream_status"),
+                "the access log is what is left to diagnose upstream failures");
+    }
+
+    /** The image must not fall back to the development defaults when a deployment forgets the profile. */
+    @Test
+    void prod_target_defaults_to_the_prod_profile() throws Exception {
+        String d = Files.readString(Path.of("Dockerfile"));
+        assertTrue(DockerfileStages.instructions(d, "prod", "ENV").contains("SPRING_PROFILES_ACTIVE=prod"));
+    }
+
     /** The text between a block's opening line and its matching closing brace. */
     private static String block(String content, String opening) {
         int start = content.indexOf(opening);
