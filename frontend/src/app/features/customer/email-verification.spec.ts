@@ -47,7 +47,8 @@ describe('EmailVerification', () => {
     const text = element().querySelector('p')?.textContent?.replace(/\s+/g, ' ');
     expect(text).toContain('made with jane@example.com, enter the 6-digit code');
     // An account from before the check was never sent a code (ADR-025).
-    expect(text).toContain('No code yet');
+    expect(text).toContain('16-character recovery code');
+    expect(text).toContain('Send a new code');
     expect(text).not.toContain('We sent');
     expect(element().querySelector('#verification-code')?.getAttribute('autocomplete')).toBe(
       'one-time-code',
@@ -72,6 +73,15 @@ describe('EmailVerification', () => {
     expect(auth.emailVerified()).toBe(true);
   });
 
+  it('submits the recovery code using the same verification endpoint', () => {
+    enter('ABCDefgh-1234_XY');
+
+    const req = http.expectOne('/api/v1/auth/verify-email');
+    expect(req.request.body).toEqual({ code: 'ABCDefgh-1234_XY' });
+    req.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.emailVerified()).toBe(true);
+  });
+
   it("shows the server's answer for a wrong code and stays unverified", () => {
     enter('000000');
 
@@ -93,7 +103,9 @@ describe('EmailVerification', () => {
       .expectOne('/api/v1/auth/verify-email/resend')
       .flush(null, { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
-    expect(element().querySelector('app-alert')?.textContent).toContain('A new code is on its way');
+    expect(element().querySelector('app-alert')?.textContent).toContain(
+      'A new short code is on its way',
+    );
 
     clickResend();
     http

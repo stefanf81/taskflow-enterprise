@@ -1,5 +1,7 @@
 package com.example.taskflow.auth;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A verification code was issued for an account's address and must be e-mailed to it (ADR-025).
  * Published inside the transaction that stored the code's hash; the notification module writes the
@@ -10,7 +12,11 @@ package com.example.taskflow.auth;
  * @param code the 6 digits (only ever in this event and the e-mail, never stored by this module)
  * @param validMinutes how long the code stays valid
  */
-public record EmailVerificationCodeIssuedEvent(String email, String code, long validMinutes) {
+public record EmailVerificationCodeIssuedEvent(
+        String email,
+        String code,
+        long validMinutes,
+        @Nullable String recoveryCode) {
 
     @Override
     public String toString() {

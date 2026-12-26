@@ -1,16 +1,26 @@
 package com.example.taskflow.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.temporal.TemporalAdjusters;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The application's default profile on in-memory H2, the database the Dockerfile's AOT-cache training
@@ -23,9 +33,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
         properties = {
             "app.rate-limit.enabled=false",
             "app.schedulers.enabled=false",
+            "app.booking.require-email-verification=true",
             // Pinned explicitly, so PostgresTestDatabaseEnvironmentPostProcessor leaves it alone.
             "spring.datasource.url=jdbc:h2:mem:h2-default-profile-smoke;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
         })
+@AutoConfigureMockMvc
 class H2DefaultProfileSmokeTest {
 
     @Autowired
@@ -36,6 +48,12 @@ class H2DefaultProfileSmokeTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private Clock clock;
 
     @Test
     void defaultProfileMigratesAndValidatesOnH2() throws SQLException {
@@ -52,5 +70,70 @@ class H2DefaultProfileSmokeTest {
                 .isPositive();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM services WHERE active = TRUE", Integer.class))
                 .isPositive();
+    }
+
+    @Test
+    void bookingWithAnAccessCookieRequiresCsrf() throws Exception {
+        var access = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"admin-password"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getCookie("access_token");
+        assertThat(access).isNotNull();
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}")
+                        .cookie(access))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void guestEmailChallengeHoldsNoSlotAndCodeIsBoundToTheAddress() throws Exception {
+        String email = "booking-proof@example.test";
+        String payload = """
+                {
+                  "customerName": "Guest", "customerEmail": "%s", "customerPhone": "555-0123",
+                  "barberName": "No Preference (First Available)", "serviceType": "Classic Haircut",
+                  "bookingDate": "%s", "bookingTime": "10:00"
+                }
+                """.formatted(email, LocalDate.now(clock).with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
+
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().is(428));
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().is(428));
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM appointments WHERE customer_email = ?", Integer.class, email))
+                .isZero();
+        String mail =
+                jdbc.queryForObject("SELECT message FROM notification_outbox WHERE recipient = ?", String.class, email);
+        var code = Pattern.compile("Enter ([A-Za-z0-9_-]{16})").matcher(mail);
+        assertThat(code.find()).isTrue();
+
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload.replace(email, "different-address@example.test"))
+                        .header("X-Booking-Email-Code", code.group(1)))
+                .andExpect(status().is(428));
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("X-Booking-Email-Code", code.group(1))
+                        .header("Idempotency-Key", "booking-email-smoke"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload)
+                        .header("X-Booking-Email-Code", code.group(1))
+                        .header("Idempotency-Key", "booking-email-smoke"))
+                .andExpect(status().isOk());
     }
 }

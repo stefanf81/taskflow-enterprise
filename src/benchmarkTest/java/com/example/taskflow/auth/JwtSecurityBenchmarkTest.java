@@ -19,7 +19,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.util.StopWatch;
 
 /**
- * STATE-OF-THE-ART ASYMMETRIC RSA-2048 JWT BENCHMARK
+ * Asymmetric RS256 JWT benchmark.
  *
  * Why this is used:
  * In a stateless REST API, JWT signature parsing and verification occur on every single incoming HTTP call.
@@ -57,8 +57,8 @@ public class JwtSecurityBenchmarkTest {
     void benchmarkJwtCryptographicOperations() {
         StopWatch stopWatch = new StopWatch("JWT Cryptography Benchmark");
 
-        // 1. Benchmark Token Generation (Asymmetric RSA-2048 Sign)
-        stopWatch.start("Token Generation (RSA-2048 Sign)");
+        // 1. Benchmark token signing.
+        stopWatch.start("Token Generation (RS256 Sign)");
         List<String> tokens = new ArrayList<>(ITERATIONS);
         Instant now = Instant.now();
         for (int i = 0; i < ITERATIONS; i++) {
@@ -75,7 +75,7 @@ public class JwtSecurityBenchmarkTest {
         stopWatch.stop();
         long genTimeNs = stopWatch.lastTaskInfo().getTimeNanos();
 
-        // 2. Benchmark Token Validation & Claims Parsing (Asymmetric RSA-2048 Verify)
+        // 2. Benchmark token verification and claims parsing.
         stopWatch.start("Token Parsing & Signature Verification");
         int validCount = 0;
         for (String token : tokens) {
@@ -99,10 +99,11 @@ public class JwtSecurityBenchmarkTest {
 
         // Print out a beautifully typeset cryptographic benchmark metrics table
         System.out.println("\n=========================================================================");
-        System.out.println("\uD83D\uDD10 SECURITY LAYER: ASYMMETRIC RSA-2048 JWT BENCHMARK");
+        System.out.println("\uD83D\uDD10 SECURITY LAYER: RS256 JWT BENCHMARK");
         System.out.println("=========================================================================");
         System.out.printf("  %-35s : %d cycles\n", "Benchmark Operations Iterations", ITERATIONS);
-        System.out.printf("  %-35s : %s\n", "Signature Algorithm", "Asymmetric RSA-2048");
+        System.out.printf(
+                "  %-35s : RS256 (%d-bit RSA minimum)\n", "Signature Algorithm", SecurityConfig.MIN_RSA_KEY_BITS);
         System.out.println("-------------------------------------------------------------------------");
         System.out.printf("  %-35s : %.2f ms\n", "Total Token Generation Time", genTimeMs);
         System.out.printf("  %-35s : %.2f tokens/sec\n", "Token Generation Throughput", genOpsPerSec);

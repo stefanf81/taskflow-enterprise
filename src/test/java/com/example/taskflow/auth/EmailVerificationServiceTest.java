@@ -112,6 +112,39 @@ class EmailVerificationServiceTest {
     }
 
     @Test
+    void mailboxOwnerCanRecoverAfterShortCodeAndResendLimitsAreExhausted() {
+        service.register(jane);
+        String recovery = sent.getFirst().recoveryCode();
+        assertTrue(recovery.matches("[A-Za-z0-9_-]{16}"));
+        assertFalse(sent.getFirst().toString().contains(recovery));
+        for (int i = 1; i < EmailVerificationService.MAX_CODES_PER_WINDOW; i++) {
+            clock.advance(EmailVerificationService.RESEND_INTERVAL);
+            service.resend(EMAIL);
+            assertNull(sent.getLast().recoveryCode());
+        }
+        String wrong = lastCode().equals("000000") ? "000001" : "000000";
+        for (int i = 0; i < EmailVerificationService.MAX_ATTEMPTS; i++) {
+            assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, wrong));
+        }
+        clock.advance(EmailVerificationService.CODE_TTL);
+        assertThrows(VerificationCodeThrottledException.class, () -> service.resend(EMAIL));
+        assertTrue(service.reregisterUnverified(EMAIL, "real-owner", "Jane", null));
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, recovery));
+        service.verify(EMAIL, 1, recovery);
+        assertTrue(jane.isEmailVerified());
+        assertNull(jane.getVerificationRecoveryHash());
+    }
+
+    @Test
+    void recoveryCodeExpiresWithItsSendWindow() {
+        service.register(jane);
+        String recovery = sent.getFirst().recoveryCode();
+        clock.advance(EmailVerificationService.CODE_WINDOW);
+
+        assertThrows(InvalidVerificationCodeException.class, () -> service.verify(EMAIL, 0, recovery));
+    }
+
+    @Test
     void anExpiredCodeIsRefused() {
         service.register(jane);
         clock.advance(EmailVerificationService.CODE_TTL);

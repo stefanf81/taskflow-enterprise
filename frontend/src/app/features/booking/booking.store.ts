@@ -78,6 +78,7 @@ interface BookingAttempt {
   payload: BookingFormModel;
   key: string;
   total: number;
+  emailCode?: string;
 }
 
 /**
@@ -333,6 +334,11 @@ export class BookingStore {
    * wizard offers to send it again with the same key, which the server answers with the original.
    */
   private readonly unconfirmed = signal<BookingAttempt | null>(null);
+  private readonly challengedEmail = signal<string | null>(null);
+  readonly bookingEmailCode = signal('');
+  readonly needsBookingEmailCode = computed(
+    () => this.challengedEmail() === this.bookingModel().customerEmail.trim().toLowerCase(),
+  );
   readonly unconfirmedBooking = computed(() => this.unconfirmed()?.payload ?? null);
 
   /** The slot of a refused submit, until the availability re-check that follows has answered. */
@@ -431,6 +437,8 @@ export class BookingStore {
   /** Drops what belongs to the visitor who was here before: remembered contact details, receipt. */
   private clearPersonalState(): void {
     this.sessionContact = NO_CONTACT;
+    this.challengedEmail.set(null);
+    this.bookingEmailCode.set('');
     this.showReceiptModal.set(false);
     this.lastBookedAppointment.set(null);
     this.lastBookedTotal.set(0);
@@ -799,7 +807,12 @@ export class BookingStore {
       this.idempotencyFingerprint = fingerprint;
     }
 
-    this.send({ payload, key: this.idempotencyKey, total: bookedTotal });
+    const emailCode = this.needsBookingEmailCode() ? this.bookingEmailCode().trim() : undefined;
+    if (emailCode !== undefined && !/^[A-Za-z0-9_-]{16}$/.test(emailCode)) {
+      errorMessage.set('Enter the 16-character booking code from your email.');
+      return;
+    }
+    this.send({ payload, key: this.idempotencyKey, total: bookedTotal, emailCode });
   }
 
   /** Sends the booking whose answer was lost again, whatever the wizard shows by now. */
@@ -808,11 +821,15 @@ export class BookingStore {
     if (!attempt || this.isSubmitting()) return;
     this.idempotencyKey = attempt.key;
     this.idempotencyFingerprint = JSON.stringify(attempt.payload);
-    this.send(attempt);
+    const emailCode =
+      this.challengedEmail() === attempt.payload.customerEmail.toLowerCase()
+        ? this.bookingEmailCode().trim() || attempt.emailCode
+        : attempt.emailCode;
+    this.send({ ...attempt, emailCode });
   }
 
   private send(attempt: BookingAttempt): void {
-    const { payload, key, total } = attempt;
+    const { payload, key, total, emailCode } = attempt;
     const errorMessage = this.flash.errorMessage;
     const epoch = this.sessionEvents.epoch();
     // Nothing that can throw comes between this and the request: a throw after this point would
@@ -821,7 +838,7 @@ export class BookingStore {
     errorMessage.set(null);
 
     this.appointmentsApi
-      .createAppointment(payload, key)
+      .createAppointment(payload, key, emailCode)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (created) => {
@@ -854,6 +871,17 @@ export class BookingStore {
           if (err?.status === 409) {
             this.idempotencyKey = null;
             this.idempotencyFingerprint = null;
+          }
+          if (err?.status === 428) {
+            this.isSubmitting.set(false);
+            this.challengedEmail.set(payload.customerEmail.toLowerCase());
+            this.bookingEmailCode.set('');
+            errorMessage.set(
+              emailCode
+                ? 'That booking code did not match or has expired. Check your email and try again.'
+                : 'Check your email for the booking code. Your slot has not been reserved yet.',
+            );
+            return;
           }
           // Verbose error logging only in dev builds to avoid leaking backend
           // error details (validation field names, partial payloads) into the
@@ -893,6 +921,8 @@ export class BookingStore {
 
   /** Back to step 1 with an empty selection (the signed-in customer's contact stays). */
   resetBookingForm(): void {
+    this.challengedEmail.set(null);
+    this.bookingEmailCode.set('');
     const defaultService = this.services()[0]?.name ?? '';
     // An empty date also drops any availability lookup in flight.
     this.bookingModel.set({

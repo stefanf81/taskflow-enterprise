@@ -1,5 +1,6 @@
 package com.example.taskflow.notification;
 
+import com.example.taskflow.appointment.BookingEmailCodeIssuedEvent;
 import com.example.taskflow.auth.EmailVerificationCodeIssuedEvent;
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
 import java.time.Clock;
@@ -32,10 +33,16 @@ class VerificationCodeNotifier {
         this.clock = clock;
     }
 
-    static String message(String code, long validMinutes) {
-        return "Subject: Your verification code - Enter " + code + " to confirm your email address. "
-                + "The code expires in " + validMinutes + " minutes. If you did not create an account, "
-                + "ignore this message: nobody can see your bookings without this code.";
+    static String message(EmailVerificationCodeIssuedEvent event) {
+        String recovery = event.recoveryCode();
+        String recoveryInstructions = recovery == null
+                ? ""
+                : "\n\nIf the short code doesn't work, sign in on the website with the account you registered "
+                        + "and enter this recovery code: " + recovery + "\n"
+                        + "Keep this email: requesting a new short code does not replace your recovery code.";
+        return "Subject: Your verification code - Enter " + event.code() + " to confirm your email address. "
+                + "The code expires in " + event.validMinutes() + " minutes. If you did not create an account, "
+                + "ignore this message: nobody can see your bookings without verification." + recoveryInstructions;
     }
 
     @EventListener
@@ -43,12 +50,26 @@ class VerificationCodeNotifier {
         try {
             String recipient = event.email().replace("\n", "").replace("\r", "");
             LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-            outboxRepository.save(new NotificationOutbox(
-                    recipient, "EMAIL", message(event.code(), event.validMinutes()), now, "PENDING"));
+            outboxRepository.save(new NotificationOutbox(recipient, "EMAIL", message(event), now, "PENDING"));
         } catch (RuntimeException e) {
             // The class only: the message of a persistence error can contain the address.
             logger.warn(
                     "Could not enqueue the verification code ({})", e.getClass().getSimpleName());
         }
+    }
+
+    @EventListener
+    void onBookingCodeIssued(BookingEmailCodeIssuedEvent event) {
+        LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
+        var mail = new NotificationOutbox(
+                event.email(),
+                "EMAIL",
+                "Subject: Your booking code - Enter " + event.code()
+                        + " to confirm your email and continue booking. The code is valid for 24 hours. "
+                        + "If you did not request a booking, ignore this email.",
+                now,
+                "PENDING");
+        mail.setExpiresAt(event.expiresAt());
+        outboxRepository.save(mail);
     }
 }

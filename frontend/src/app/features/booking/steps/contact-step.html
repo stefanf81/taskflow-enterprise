@@ -75,6 +75,23 @@
       </div>
     </div>
 
+    @if (store.needsBookingEmailCode()) {
+      <div class="form-group">
+        <label for="booking-email-code" class="form-label">Booking email code</label>
+        <input
+          id="booking-email-code"
+          class="form-control"
+          autocomplete="one-time-code"
+          autocapitalize="off"
+          spellcheck="false"
+          maxlength="16"
+          [value]="store.bookingEmailCode()"
+          [disabled]="store.isSubmitting()"
+          (input)="store.bookingEmailCode.set($any($event.target).value)"
+        />
+      </div>
+    }
+
     <!-- On a desktop the summary sits beside the steps (the wizard's sticky aside); on a phone it
          is shown here, above the confirm button. -->
     <div class="lg:hidden mt-6"><app-booking-summary /></div>

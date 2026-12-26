@@ -73,7 +73,7 @@ runs:
         # in the PKCS#8/X.509 DER format expected by SecurityConfig and scope it
         # only to the backend process. pkcs8 is explicit because the default
         # private-key output format of OpenSSL is version-dependent.
-        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem" 2>/dev/null
+        openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$key_dir/private.pem" 2>/dev/null
         openssl pkcs8 -topk8 -nocrypt -in "$key_dir/private.pem" \
           -outform DER -out "$key_dir/private.der"
         openssl rsa -in "$key_dir/private.pem" -pubout -outform DER \

@@ -6,6 +6,7 @@ import jakarta.persistence.*;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import org.jspecify.annotations.Nullable;
 
 @Entity
 @Table(name = "app_users")
@@ -48,6 +49,9 @@ public class AppUser implements Timestamped {
 
     @Column(name = "verification_code_expires_at")
     private Instant verificationCodeExpiresAt;
+
+    @Column(name = "verification_recovery_hash", length = 64)
+    private @Nullable String verificationRecoveryHash;
 
     /** Wrong guesses against the current code. */
     @Column(name = "verification_attempts", nullable = false)
@@ -112,6 +116,7 @@ public class AppUser implements Timestamped {
         emailVerifiedAt = now;
         verificationCodeHash = null;
         verificationCodeExpiresAt = null;
+        verificationRecoveryHash = null;
         verificationAttempts = 0;
     }
 
@@ -148,6 +153,14 @@ public class AppUser implements Timestamped {
 
     void recordWrongVerificationCode() {
         verificationAttempts++;
+    }
+
+    @Nullable String getVerificationRecoveryHash() {
+        return verificationRecoveryHash;
+    }
+
+    void setVerificationRecoveryHash(String hash) {
+        verificationRecoveryHash = hash;
     }
 
     String getVerificationCodeHash() {

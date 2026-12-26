@@ -410,6 +410,35 @@ describe('BookingStore', () => {
     expect(store.isSubmitting()).toBe(false);
   });
 
+  it('retries an email challenge with the booking code and original idempotency key', async () => {
+    store.bookingModel.update((m) => ({
+      ...m,
+      customerName: 'Jane',
+      customerEmail: 'jane@example.com',
+      customerPhone: '555',
+      bookingDate: FUTURE,
+      bookingTime: '10:00',
+    }));
+    await answerBusySlots();
+    store.activeStep.set(4);
+    store.submitBooking();
+    const first = httpMock.expectOne('/api/v1/appointments');
+    first.flush(null, { status: 428, statusText: 'Precondition Required' });
+
+    expect(store.needsBookingEmailCode()).toBe(true);
+    expect(store.lastBookedAppointment()).toBeNull();
+    store.bookingEmailCode.set('ABCDefgh-1234_XY');
+    store.submitBooking();
+    const confirmation = httpMock.expectOne('/api/v1/appointments');
+    expect(confirmation.request.body).toEqual(first.request.body);
+    expect(confirmation.request.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+    expect(confirmation.request.headers.get('X-Booking-Email-Code')).toBe('ABCDefgh-1234_XY');
+    confirmation.flush(null, { status: 428, statusText: 'Precondition Required' });
+    expect(store.bookingEmailCode()).toBe('');
+  });
+
   it('refuses a stale slot that was taken since the last availability check', async () => {
     store.bookingModel.update((m) => ({
       ...m,

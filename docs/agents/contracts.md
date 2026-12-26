@@ -43,3 +43,11 @@ Detox suites run against the published backend image. What that means for a chan
 5. The usual contract steps still apply after a backend DTO or endpoint change: start the backend, `npm run
    api:spec:update`, `npm run sync:api-types`, commit the baseline and `shared/schemas/src/generated/`, then
    `npm run sync:api-types:check`, `npm run lint:all` and `npm run test:all`.
+
+**Guest booking rollout:** A `428` from `POST /api/v1/appointments` asks the client to collect the
+16-character code emailed to the booking address. Resubmit with `X-Booking-Email-Code` and the same
+`Idempotency-Key`. No appointment or hold exists until proof passes and the slot is still available.
+A verified signed-in customer booking with their own email already meets the requirement. Leave
+`APP_BOOKING_REQUIRE_EMAIL_VERIFICATION` off until the released mobile app handles `428`; then
+enable it on the backend. The challenge is active for 24 hours and reuses the already-sent code on
+retries, limiting new mail to one message per address per 24 hours.

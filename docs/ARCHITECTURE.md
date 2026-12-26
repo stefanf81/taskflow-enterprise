@@ -26,7 +26,7 @@ Below is the complete sequence of an authenticated, paginated API query from the
     │                                                    │   Spring Security filter chain (CSRF double-submit, JWT resource server)
     │                                                    │     │
     │                                                    │     ▼ (6. Cookie JWT validated statelessly)
-    │                                                    │   NimbusJwtDecoder (Asymmetric RSA-2048)
+    │                                                    │   NimbusJwtDecoder (RSA, 3072-bit minimum)
     │                                                    │     │
     │                                                    │     ▼ (7. Context set)
     │                                                    │   SecurityContextHolder
@@ -67,7 +67,7 @@ Below is the complete sequence of an authenticated, paginated API query from the
     2.  `AuthApi` sends a `POST /api/v1/auth/login` containing the credentials.
     3.  On the backend, `SecurityConfig` permits exactly this `POST` without a session. Rules are per method and endpoint: login, registration, refresh, logout and `/csrf` are public, `/me` and e-mail verification need a session, and anything unlisted is denied.
     4.  `AuthController` delegates authentication to the `AuthenticationManager`. It loads the account from PostgreSQL (`CustomUserDetailsService`, table `app_users`) and checks the password with BCrypt (`BoundedPasswordEncoder`).
-    5.  Once authenticated, `TokenProvider` generates a cryptographically signed JSON Web Token (JWT) using asymmetric RS256 (RSA 2048-bit keys) and sets it as an `HttpOnly`, `SameSite=Strict` cookie (`access_token`). The backend also issues a readable `XSRF-TOKEN` cookie via `CookieCsrfTokenRepository` for double-submit CSRF protection.
+    5.  Once authenticated, `TokenProvider` generates an RS256-signed JWT using an RSA key of at least 3072 bits and sets it as an `HttpOnly`, `SameSite=Strict` cookie (`access_token`). The backend also issues a readable `XSRF-TOKEN` cookie via `CookieCsrfTokenRepository` for double-submit CSRF protection.
 
 ### **Step 3: Storing and Intercepting Request Tokens**
 *   **Active Files**: `auth.state.ts` (Angular), `auth.interceptor.ts` (Angular), `appointment.store.ts` (Angular), `app.config.ts` (Angular), `nginx.conf` (Nginx)
@@ -81,7 +81,7 @@ Below is the complete sequence of an authenticated, paginated API query from the
 *   **Active Files**: `docker-compose.yml`, `Dockerfile` (Backend), `SecurityConfig.java`
 *   **The Flow**:
     1.  The HTTP request passes the Docker container network boundary. The container runs under an unprivileged numeric UID (`10001:10001`, user `appuser`) with CPU/Memory limits, preventing system-level exploits.
-    2.  Spring Security extracts the JWT from the HttpOnly `access_token` cookie, decodes and validates its signature statelessly using **`NimbusJwtDecoder`** (utilizing our RSA 2048-bit public key), checks the `X-XSRF-TOKEN` header against the CSRF token cookie on state-changing operations, and establishes the authenticated security session inside `SecurityContextHolder`.
+    2.  Spring Security extracts the JWT from the HttpOnly `access_token` cookie, verifies its signature with **`NimbusJwtDecoder`** and the configured RSA public key, checks the `X-XSRF-TOKEN` header against the CSRF token cookie on state-changing operations, and establishes the authenticated security session inside `SecurityContextHolder`.
 
 ### **Step 5: High-Performance Database Querying & Connection Protection**
 *   **Active Files**: `AppointmentController.java`, `AppointmentQueryService.java`, `AppointmentRepository.java`, `BusySlotsService.java`, `V1__init_schema.sql` / `V21__fix_double_booking_index.java` / `V25__converge_appointment_slot_index.java` (Flyway), `application-prod.properties`

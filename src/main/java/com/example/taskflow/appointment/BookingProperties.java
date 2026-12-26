@@ -17,7 +17,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "app.booking")
 record BookingProperties(
         @DefaultValue("90") int maxAdvanceDays,
-        @DefaultValue("5") int maxActivePerEmail) {
+        @DefaultValue("5") int maxActivePerEmail,
+        @DefaultValue("false") boolean requireEmailVerification) {
 
     public BookingProperties {
         if (maxAdvanceDays < 1) {
@@ -30,6 +31,6 @@ record BookingProperties(
 
     /** The built-in defaults (also what the tests use). */
     public static BookingProperties defaults() {
-        return new BookingProperties(90, 5);
+        return new BookingProperties(90, 5, false);
     }
 }

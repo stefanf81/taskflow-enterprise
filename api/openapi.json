@@ -1288,6 +1288,16 @@
               "minLength": 0,
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Booking-Email-Code",
+            "required": false,
+            "schema": {
+              "maxLength": 16,
+              "minLength": 0,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1340,6 +1350,16 @@
               }
             },
             "description": "Idempotency-Key already used for a different request, or slot just taken"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Booking email proof required; enter the code emailed to the booking address"
           }
         },
         "security": [],

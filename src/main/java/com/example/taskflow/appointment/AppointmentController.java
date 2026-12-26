@@ -1,6 +1,7 @@
 package com.example.taskflow.appointment;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.auth.AccountTokenCheck;
 import com.example.taskflow.auth.SessionRevokedEvent;
 import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.catalog.ShopAnnouncementService;
@@ -45,6 +46,8 @@ class AppointmentController {
     private final AppointmentEventStreamService eventStreamService;
     private final BarberService barberService;
     private final BookingProperties bookingProperties;
+    private final BookingEmailVerification bookingEmailVerification;
+    private final AccountTokenCheck accounts;
     private final ShopAnnouncementService announcements;
     private final Clock clock;
 
@@ -56,13 +59,17 @@ class AppointmentController {
             BarberService barberService,
             BookingProperties bookingProperties,
             ShopAnnouncementService announcements,
-            Clock clock) {
+            Clock clock,
+            BookingEmailVerification bookingEmailVerification,
+            AccountTokenCheck accounts) {
         this.queryService = queryService;
         this.bookingService = bookingService;
         this.lifecycleService = lifecycleService;
         this.eventStreamService = eventStreamService;
         this.barberService = barberService;
         this.bookingProperties = bookingProperties;
+        this.bookingEmailVerification = bookingEmailVerification;
+        this.accounts = accounts;
         this.announcements = announcements;
         this.clock = clock;
     }
@@ -250,16 +257,32 @@ class AppointmentController {
                                 "Invalid request payload, off-grid or past time, too far ahead, too many upcoming bookings, or slot unavailable"),
                 @ApiResponse(
                         responseCode = "409",
-                        description = "Idempotency-Key already used for a different request, or slot just taken")
+                        description = "Idempotency-Key already used for a different request, or slot just taken"),
+                @ApiResponse(
+                        responseCode = "428",
+                        description = "Booking email proof required; enter the code emailed to the booking address")
             })
     public ResponseEntity<AppointmentResponse> createAppointment(
             @RequestHeader(value = "Idempotency-Key", required = false)
                     @Size(max = 100, message = "Idempotency-Key must not exceed 100 characters") String idempotencyKey,
-            @Valid @RequestBody AppointmentCreateRequest request) {
+            @RequestHeader(value = "X-Booking-Email-Code", required = false) @Size(max = 16) String emailCode,
+            @Valid @RequestBody AppointmentCreateRequest request,
+            Authentication authentication) {
 
+        if (bookingProperties.requireEmailVerification()
+                && !verifiedBookingEmail(authentication, request.customerEmail())
+                && !bookingEmailVerification.confirmOrSend(request.customerEmail(), emailCode)) {
+            throw new BookingEmailVerificationRequiredException();
+        }
         AppointmentCreationResult result = bookingService.createAppointment(request, idempotencyKey);
         HttpStatus status = result.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status).body(result.appointment());
+    }
+
+    private boolean verifiedBookingEmail(Authentication authentication, String email) {
+        return authentication instanceof JwtAuthenticationToken jwt
+                && BookingEmailLock.key(jwt.getName()).equals(BookingEmailLock.key(email))
+                && accounts.emailVerified(jwt.getName());
     }
 
     @PutMapping("/{id}")

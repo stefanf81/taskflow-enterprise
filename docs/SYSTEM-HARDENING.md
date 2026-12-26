@@ -12,7 +12,7 @@ A full-stack static and dynamic audit was executed over the backend (Spring Boot
 
 The codebase was found to be exceptionally robust, implementing:
 *   **Zero-Trust Networking:** Deep isolation of database and cache layers using private tiers.
-*   **Role-Based Security:** Asymmetric RSA-2048 JWT token parsing utilizing stateless Spring Security filters.
+*   **Role-Based Security:** RS256 JWTs with RSA keys of at least 3072 bits, verified by stateless Spring Security filters.
 *   **Container Hardening:** Unprivileged user execution (`10001:10001`), read-only root filesystems, and complete capability dropping (`cap_drop: [ALL]`).
 *   **Fine-Grained UI Repaints:** Modern Angular 22 Signals avoiding high-overhead Zone.js cycles.
 
@@ -307,7 +307,7 @@ To run the suite in a secure, high-performance configuration, please adhere to t
 2.  **Persistent JWT Cryptography:** Generate a persistent RSA keypair to prevent user logout on container restarts:
     ```bash
     umask 077
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt.pem
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out jwt.pem
     openssl pkcs8 -topk8 -nocrypt -in jwt.pem -outform DER | openssl base64 -A   # APP_RSA_PRIVATE_KEY
     openssl pkey -in jwt.pem -pubout -outform DER | openssl base64 -A            # APP_RSA_PUBLIC_KEY
     ```
