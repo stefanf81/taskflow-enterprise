@@ -23,7 +23,8 @@ import { Button } from '../../core/ui/button';
         <p class="text-sm text-zinc-400 font-light">
           To see and manage the bookings made with
           <strong class="text-zinc-200">{{ auth.username() }}</strong>, enter the 6-digit code from
-          our email. No code yet, or is it more than 15 minutes old? Choose “Send a new code”.
+          our email. If the short code no longer works, use the 16-character recovery code from your
+          first verification email or choose “Send a new code”.
         </p>
       </div>
 
@@ -42,9 +43,10 @@ import { Button } from '../../core/ui/button';
           <input
             id="verification-code"
             class="form-control w-40 tracking-widest"
-            inputmode="numeric"
+            autocapitalize="off"
+            spellcheck="false"
             autocomplete="one-time-code"
-            maxlength="6"
+            maxlength="16"
             [disabled]="busy()"
             [value]="code()"
             (input)="code.set($any($event.target).value)"
@@ -108,7 +110,7 @@ export class EmailVerification {
         next: () => {
           this.busy.set(false);
           this.code.set('');
-          this.notice.set('A new code is on its way. It replaces the previous one.');
+          this.notice.set('A new short code is on its way. Your recovery code is unchanged.');
         },
         error: (err) => {
           this.busy.set(false);

@@ -38,8 +38,8 @@ class CorsConfig {
         configuration.setAllowCredentials(true);
 
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(
-                Arrays.asList("Content-Type", "Authorization", "X-XSRF-TOKEN", "Idempotency-Key"));
+        configuration.setAllowedHeaders(Arrays.asList(
+                "Content-Type", "Authorization", "X-XSRF-TOKEN", "Idempotency-Key", "X-Booking-Email-Code"));
         // No Set-Cookie: it is a forbidden response header name (Fetch standard) that a browser never
         // exposes to scripts, whatever this list says; the browser stores the cookies itself.
         configuration.setExposedHeaders(List.of("X-XSRF-TOKEN", "Retry-After"));

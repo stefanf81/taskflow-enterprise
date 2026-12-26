@@ -128,7 +128,11 @@ class SecurityConfig {
                         PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/login"),
                         PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/mobile/login"),
                         PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/auth/register"),
-                        PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/appointments"),
+                        // A verified browser session can stand in for the emailed booking code.
+                        // Only guests and clients without ambient credentials may skip CSRF.
+                        new AndRequestMatcher(
+                                PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/appointments"),
+                                request -> !hasCredentialCookies(request)),
                         PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, "/api/v1/appointments/public/cancel/*"),
                         PathPatternRequestMatcher.pathPattern(
                                 HttpMethod.PUT, "/api/v1/appointments/public/reschedule/*"),
@@ -556,7 +560,7 @@ class SecurityConfig {
     }
 
     /** Smallest modulus accepted for a configured signing key; Nimbus refuses to sign RS256 below it. */
-    static final int MIN_RSA_KEY_BITS = 2048;
+    static final int MIN_RSA_KEY_BITS = 3072;
 
     /**
      * Refuses a configured pair this instance could not use. Each half parses on its own, so two

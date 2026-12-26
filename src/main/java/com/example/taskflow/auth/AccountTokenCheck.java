@@ -42,7 +42,7 @@ import org.springframework.transaction.TransactionException;
  * back to an older state then, but only behind an accepted token.
  */
 @Component
-class AccountTokenCheck {
+public class AccountTokenCheck {
 
     private static final Logger logger = LoggerFactory.getLogger(AccountTokenCheck.class);
 
@@ -89,7 +89,7 @@ class AccountTokenCheck {
      * by another replica) and would refuse them for up to {@link #CACHE_TTL}. So that answer is always
      * read again; clients do not call the gated endpoints before verifying, so this costs little.
      */
-    boolean emailVerified(String username) {
+    public boolean emailVerified(String username) {
         if (username == null || username.isBlank()) {
             return false;
         }

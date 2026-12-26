@@ -56,12 +56,16 @@ export class AppointmentsApi {
   createAppointment(
     request: AppointmentCreateRequest,
     idempotencyKey?: string,
+    emailCode?: string,
   ): Observable<AppointmentItem> {
     return defer(() => {
       const validated = parseRequest(appointmentCreateSchema, request);
       return this.http
         .post<AppointmentItem>(this.base, validated, {
-          ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
+          headers: {
+            ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+            ...(emailCode ? { 'X-Booking-Email-Code': emailCode } : {}),
+          },
           context: new HttpContext().set(PUBLIC_REQUEST, true),
         })
         .pipe(

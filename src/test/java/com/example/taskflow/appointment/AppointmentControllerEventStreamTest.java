@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.taskflow.appointment.stream.AppointmentEventStreamService;
+import com.example.taskflow.auth.AccountTokenCheck;
 import com.example.taskflow.barber.BarberService;
 import com.example.taskflow.barber.OpeningHoursResponse;
 import com.example.taskflow.catalog.AnnouncementResponse;
@@ -38,7 +39,9 @@ class AppointmentControllerEventStreamTest {
             barberService,
             BookingProperties.defaults(),
             announcements,
-            java.time.Clock.systemUTC());
+            java.time.Clock.systemUTC(),
+            mock(BookingEmailVerification.class),
+            mock(AccountTokenCheck.class));
 
     @Test
     void jwtPrincipalPassesItsExpiryAndIdToTheStream() {
@@ -78,7 +81,7 @@ class AppointmentControllerEventStreamTest {
     void shopInfoReportsTheClockZoneWindowAndHoursAndIsPubliclyCacheable() {
         List<OpeningHoursResponse> hours = List.of(new OpeningHoursResponse(1, "09:00", "17:00"));
         when(barberService.getOpeningHours()).thenReturn(hours);
-        BookingProperties window = new BookingProperties(30, 5);
+        BookingProperties window = new BookingProperties(30, 5, false);
         when(announcements.current()).thenReturn(new AnnouncementResponse(true, "Half-price beard trims on Tuesdays"));
         AppointmentController inNewYork = new AppointmentController(
                 queryService,
@@ -88,7 +91,9 @@ class AppointmentControllerEventStreamTest {
                 barberService,
                 window,
                 announcements,
-                java.time.Clock.system(java.time.ZoneId.of("America/New_York")));
+                java.time.Clock.system(java.time.ZoneId.of("America/New_York")),
+                mock(BookingEmailVerification.class),
+                mock(AccountTokenCheck.class));
 
         var response = inNewYork.getShopInfo();
 

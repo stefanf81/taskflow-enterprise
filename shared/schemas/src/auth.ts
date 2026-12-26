@@ -103,11 +103,11 @@ export const mobileLoginResponseSchema = object({
   emailVerified: boolean(),
 });
 
-/** POST /api/v1/auth/verify-email request: the 6 digits from the e-mail. */
+/** POST /api/v1/auth/verify-email request: a short code or recovery code from the email. */
 export const verifyEmailSchema = object({
   code: string().check(
     trim(),
-    regex(/^\d{6}$/, "Enter the 6-digit code from the email"),
+    regex(/^(?:\d{6}|[A-Za-z0-9_-]{16})$/, "Enter the 6-digit code from the email"),
   ),
 });
 

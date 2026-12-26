@@ -17,7 +17,7 @@ class BookingPropertiesTest {
 
     @Test
     void invalidConfigurationFailsFast() {
-        assertThrows(IllegalArgumentException.class, () -> new BookingProperties(0, 5));
-        assertThrows(IllegalArgumentException.class, () -> new BookingProperties(90, 0));
+        assertThrows(IllegalArgumentException.class, () -> new BookingProperties(0, 5, false));
+        assertThrows(IllegalArgumentException.class, () -> new BookingProperties(90, 0, false));
     }
 }

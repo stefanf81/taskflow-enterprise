@@ -240,7 +240,7 @@ abstract class AbstractRedisSecurityStateTest {
     @Test
     void twoApplicationReplicasShareLogoutAndTheLoginThrottle() throws Exception {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
+        generator.initialize(SecurityConfig.MIN_RSA_KEY_BITS);
         KeyPair keys = generator.generateKeyPair();
         String[] args =
                 replicaArgs(keys, "jdbc:h2:mem:replicas-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");

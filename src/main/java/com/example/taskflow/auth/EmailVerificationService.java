@@ -8,6 +8,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.HexFormat;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       leaves an attacker 25 guesses a day against 10^6 codes, and is also all the mail anyone can
  *       cause to an address that is not theirs.
  *   <li>Every failure gives the same answer ({@link InvalidVerificationCodeException}).
+ *   <li>The first email of the window also contains a 96-bit recovery code. A resend cannot
+ *       replace it and failed guesses against the short code cannot consume it.
  * </ul>
  */
 @Service
@@ -136,19 +139,26 @@ class EmailVerificationService {
             return;
         }
         Instant now = Instant.now(clock);
+        if (tokenVersion != user.getTokenVersion()) {
+            throw new InvalidVerificationCodeException();
+        }
+        String entered = code == null ? "" : code.trim();
+        if (entered.matches("[A-Za-z0-9_-]{16}")) {
+            if (user.verificationCodesSentWithin(CODE_WINDOW, now) == 0
+                    || !matches(user.getVerificationRecoveryHash(), entered)) {
+                throw new InvalidVerificationCodeException();
+            }
+            user.markEmailVerified(now);
+            return;
+        }
         String expected = user.getVerificationCodeHash();
-        if (tokenVersion != user.getTokenVersion()
-                || expected == null
+        if (expected == null
                 || user.getVerificationCodeExpiresAt() == null
                 || !now.isBefore(user.getVerificationCodeExpiresAt())
                 || user.getVerificationAttempts() >= MAX_ATTEMPTS) {
             throw new InvalidVerificationCodeException();
         }
-        if (code == null
-                || !code.trim().matches("\\d{6}")
-                || !MessageDigest.isEqual(
-                        expected.getBytes(StandardCharsets.US_ASCII),
-                        hash(code.trim()).getBytes(StandardCharsets.US_ASCII))) {
+        if (!entered.matches("\\d{6}") || !matches(expected, entered)) {
             // Counted even for a malformed code, and committed despite the exception (noRollbackFor).
             user.recordWrongVerificationCode();
             throw new InvalidVerificationCodeException();
@@ -158,9 +168,24 @@ class EmailVerificationService {
 
     private void issue(AppUser user, Instant now) {
         String code = "%06d".formatted(random.nextInt(1_000_000));
+        String recoveryCode = null;
+        if (user.verificationCodesSentWithin(CODE_WINDOW, now) == 0 || user.getVerificationRecoveryHash() == null) {
+            byte[] secret = new byte[12];
+            random.nextBytes(secret);
+            recoveryCode = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
+            user.setVerificationRecoveryHash(hash(recoveryCode));
+        }
         user.issueVerificationCode(hash(code), now.plus(CODE_TTL), now, CODE_WINDOW);
         users.save(user);
-        events.publishEvent(new EmailVerificationCodeIssuedEvent(user.getEmail(), code, CODE_TTL.toMinutes()));
+        events.publishEvent(
+                new EmailVerificationCodeIssuedEvent(user.getEmail(), code, CODE_TTL.toMinutes(), recoveryCode));
+    }
+
+    private static boolean matches(@Nullable String expected, String entered) {
+        return expected != null
+                && MessageDigest.isEqual(
+                        expected.getBytes(StandardCharsets.US_ASCII),
+                        hash(entered).getBytes(StandardCharsets.US_ASCII));
     }
 
     private static boolean verified(AppUser user) {
