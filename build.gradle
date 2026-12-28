@@ -435,6 +435,8 @@ testing {
 							"frontend/nginx-main.conf", "frontend/nginx-upstream-server.conf",
 							"frontend/nginx-upstream-server-ci.conf", ".github/workflows/ci.yml", ".github/workflows/pushdockerimage.yml", "docs/BENCHMARKS.md",
 							"scripts/benchmark-cds-startup.sh", "scripts/benchmark-glibc-tuning.sh",
+							"scripts/benchmark-postgres-memory.sh", "scripts/sync-compose-secrets.sh",
+							"docker/postgres/init-roles.sh", "docker/redis/entrypoint.sh",
 							// Undeclared, a change to one of these left the task UP-TO-DATE. workflow-policy.test.cjs
 							// compares this list with the paths the guards name.
 							".env.example", ".dockerignore", "frontend/Dockerfile", "frontend/angular.json",

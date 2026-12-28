@@ -3686,7 +3686,7 @@ Mirror the first two in the production PostgreSQL and `backend.yaml` (homelab/TF
 | `frontend/Dockerfile`: `apk del --no-cache --purge apk-tools` after installing nginx | Run with `apk.static` 3.0.13 against the Alpine 3.25.1 rootfs: apk-tools, `libapk` and `ca-certificates-bundle` are removed, the package database stays (nginx and its libraries still listed, so Trivy and the SBOM see them), and the brotli modules remain. nginx makes no TLS connections, so it needs no CA bundle. |
 | `docker-compose.yml`: `name: taskflow` | Volumes and networks are `taskflow_*` wherever the repository is checked out. A local database created before the pin lives in `<checkout folder>_pgdata` and is no longer used (Flyway rebuilds the new one). |
 
-Not changed: the Redis password stays on the command line. Moving it to a Compose secret would not keep it out of `docker inspect`, because the backend still receives it through `env_file: .env`; that needs the backend to read its secrets from files first.
+Not changed at the time: the Redis password stayed on the command line because the backend still received it through `env_file: .env`. *(Superseded: `application-prod.properties` now imports `optional:configtree:/run/secrets/`, `docker-compose.yml` removes `env_file: .env` and distributes all secrets via scoped file-based Docker secrets materialized by `scripts/sync-compose-secrets.sh`, and `docker/redis/entrypoint.sh` loads `requirepass` from `/run/secrets/redis_password` into a mode-0600 tmpfs include file.)*
 
 ## ☕ 98. Backend Heap Sizing Under Mixed Load (2026-12-21)
 

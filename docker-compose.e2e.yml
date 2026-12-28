@@ -3,4 +3,8 @@ services:
   backend:
     environment:
       APP_REQUIRE_STRONG_ADMIN_PASSWORD: "false"
+      # OS environment variables take precedence over /run/secrets/spring.security.user.password
+      # (Spring Boot configtree import); keep SPRING_SECURITY_PASSWORD alongside for callers that
+      # still read the legacy placeholder variable.
+      SPRING_SECURITY_USER_PASSWORD: admin-password
       SPRING_SECURITY_PASSWORD: admin-password

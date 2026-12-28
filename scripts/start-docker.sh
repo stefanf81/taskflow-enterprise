@@ -39,6 +39,9 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
+echo "🔐 Syncing Docker Compose secret files..."
+"$ROOT/scripts/sync-compose-secrets.sh"
+
 # =========================================================================================
 # 2. Build backend and frontend artifacts on the host
 # Reusing pre-built artifacts in Docker is a huge optimization that prevents in-container rebuilding.

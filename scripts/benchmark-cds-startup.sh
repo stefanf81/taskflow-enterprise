@@ -125,15 +125,19 @@ done
 for variant in "${VARIANTS[@]}"; do
   IFS='|' read -r label image cmd <<< "$variant"
   read -r -a cmd_args <<< "$cmd"
-  boot "$image" "-Xlog:class+load=info:file=/tmp/class-load.log" ${cmd_args[@]+"${cmd_args[@]}"} >/dev/null
+  boot "$image" "-Xlog:class+load=info:file=/tmp/class-load.log -Xlog:aot=info:file=/tmp/aot.log" ${cmd_args[@]+"${cmd_args[@]}"} >/dev/null
   total="$(docker exec cds-bench-app grep -c 'source:' /tmp/class-load.log || true)"
   shared="$(docker exec cds-bench-app grep -c 'source: shared objects file' /tmp/class-load.log || true)"
+  aot_linked="$(docker exec cds-bench-app grep -c 'Using AOT-linked classes: true' /tmp/aot.log || true)"
+  aot_heap="$(docker exec cds-bench-app grep -c 'Heap data mapped at ' /tmp/aot.log || true)"
   sort -n "$WORK/$(echo "$label" | tr -c 'A-Za-z0-9' '_')" | awk -v label="$label" \
-    -v total="${total:-0}" -v shared="${shared:-0}" '
+    -v total="${total:-0}" -v shared="${shared:-0}" \
+    -v aot_linked="${aot_linked:-0}" -v aot_heap="${aot_heap:-0}" '
       { a[NR] = $1 }
       END {
         median = (NR % 2) ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2
-        printf "RESULT | %-40s | median=%.2fs | min=%.2fs | max=%.2fs | cds_classes=%d/%d (%.0f%%)\n",
-          label, median, a[1], a[NR], shared, total, total ? 100 * shared / total : 0
+        printf "RESULT | %-40s | median=%.2fs | min=%.2fs | max=%.2fs | cds_classes=%d/%d (%.0f%%) | aot_linked=%s | aot_heap=%s\n",
+          label, median, a[1], a[NR], shared, total, total ? 100 * shared / total : 0,
+          aot_linked > 0 ? "yes" : "no", aot_heap > 0 ? "yes" : "no"
       }'
 done

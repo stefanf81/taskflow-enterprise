@@ -9,16 +9,25 @@ services:
     container_name: taskflow-db
     command:
       - "postgres"
+      # Memory and worker budget sized for the 1024M / 2-CPU container limit:
+      # shared_buffers (256M) + 25 active Hikari connections x work_mem (8M) +
+      # 2 autovacuum workers x autovacuum_work_mem (64M) stays well inside 1024M
+      # without triggering the cgroup OOM killer (re-measurable via
+      # scripts/benchmark-postgres-memory.sh).
       - "-c"
-      - "max_parallel_maintenance_workers=4"
+      - "max_parallel_maintenance_workers=2"
+      - "-c"
+      - "max_parallel_workers=4"
+      - "-c"
+      - "max_parallel_workers_per_gather=2"
       - "-c"
       - "shared_buffers=256MB"
       - "-c"
-      - "effective_cache_size=768MB"
+      - "effective_cache_size=640MB"
       - "-c"
-      - "work_mem=16MB"
+      - "work_mem=8MB"
       - "-c"
-      - "maintenance_work_mem=256MB"
+      - "maintenance_work_mem=128MB"
       - "-c"
       - "wal_buffers=16MB"
       - "-c"
@@ -47,23 +56,37 @@ services:
       # and the duration only. Mirror in the production PostgreSQL (homelab/TF).
       - "log_parameter_max_length=0"
       - "-c"
-      - "autovacuum_work_mem=128MB"
+      - "autovacuum_work_mem=64MB"
+      - "-c"
+      - "autovacuum_max_workers=2"
+      - "-c"
+      # Cap per-session disk spills from unexpected sorts/hashes so a single query cannot fill pgdata.
+      - "temp_file_limit=256MB"
       - "-c"
       # Parity with production (application-prod.properties: one replica, pool 25 of 50).
       - "max_connections=50"
-    # Only what the image reads. env_file: .env also handed this container the JWT private key,
-    # the admin password and every other application secret it has no use for. The values come
-    # from the same .env through Compose interpolation.
+    # Only non-secret identifiers and *_FILE secret paths. Passwords arrive exclusively via
+    # read-only secret mounts under /run/secrets/, never in container environment variables.
     environment:
-      - POSTGRES_DB=${POSTGRES_DB}
-      - POSTGRES_USER=${POSTGRES_USER}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-    # Start as the image's own unprivileged account instead of root. The entrypoint's root
-    # phase only chowns the data directory and switches to `postgres` with gosu; the image
-    # creates /var/lib/postgresql and /run/postgresql owned by that account, and a new named
-    # volume copies that ownership (an existing one was chowned by earlier root starts), so
-    # the server needs no capability at all (the image docs' "Arbitrary --user" mode).
+      - POSTGRES_DB=${POSTGRES_DB:?set POSTGRES_DB in .env}
+      - POSTGRES_USER=${POSTGRES_USER:?set POSTGRES_USER in .env}
+      - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      - POSTGRES_MIGRATOR_USER=${POSTGRES_MIGRATOR_USER:-taskflow_migrator}
+      - POSTGRES_MIGRATOR_PASSWORD_FILE=/run/secrets/postgres_migrator_password
+      - POSTGRES_APP_USER=${POSTGRES_APP_USER:-taskflow_app}
+      - POSTGRES_APP_PASSWORD_FILE=/run/secrets/postgres_app_password
+    secrets:
+      - postgres_password
+      - postgres_migrator_password
+      - postgres_app_password
+    # Start as the image's own unprivileged account (uid/gid 70 on Alpine) with a read-only
+    # rootfs. Writable runtime state is confined to the pgdata volume and bounded tmpfs mounts
+    # for /tmp and /run/postgresql (leaving /run/secrets intact).
     user: postgres
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=70,gid=70,mode=1777
+      - /run/postgresql:rw,nosuid,nodev,noexec,size=16m,uid=70,gid=70,mode=1775
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -77,11 +100,11 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
     # Parallel queries allocate their dynamic shared memory in /dev/shm, which Docker
-    # caps at 64 MB. One parallel hash join may use work_mem x hash_mem_multiplier x
-    # (2 workers + leader) = 16 MB x 2 x 3 = 96 MB; on PostgreSQL 18.6 with these
-    # settings it failed with "could not resize shared memory segment ... No space
-    # left on device" at 64m and succeeded at 256m. Pages are charged only when used.
+    # caps at 64 MB. With work_mem=8MB and hash_mem_multiplier=2, one parallel hash join
+    # uses up to 8 MB x 2 x 3 = 48 MB; 256m leaves room for several concurrent parallel
+    # plans. Pages are charged only when used.
     shm_size: 256mb
     networks:
       - backend-tier
@@ -128,9 +151,12 @@ services:
     container_name: taskflow-backend
     environment:
       - SPRING_PROFILES_ACTIVE=prod
-      # The account the db service creates (the prod profile defaults to postgres).
-      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER}
-      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
+      # Separate PostgreSQL roles: the runtime pool uses the least-privilege DML-only role
+      # (taskflow_app) and Flyway migrates as the non-superuser schema owner (taskflow_migrator).
+      # Passwords arrive via /run/secrets/* (Spring Boot configtree import); the superuser
+      # password (postgres_password) is never mounted into this container.
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_APP_USER:-taskflow_app}
+      - SPRING_FLYWAY_USER=${POSTGRES_MIGRATOR_USER:-taskflow_migrator}
       # Span export is off unless Jaeger runs: it only starts with the `observability` profile,
       # and without it every sampled span (10%) is a failed DNS lookup plus an ERROR line, noise
       # in the E2E and k6 runs this stack is for. Tracing itself stays active. To look at traces,
@@ -166,6 +192,22 @@ services:
       # The mail guard is off: this stack simulates delivery, so a customer's verification code
       # (ADR-025) is read in the admin's Notifications tab. Real deployments leave this unset.
       - APP_REQUIRE_NOTIFICATION_DELIVERY=${APP_REQUIRE_NOTIFICATION_DELIVERY:-false}
+      - APP_REQUIRE_METRICS_SCRAPE_TOKEN=${APP_REQUIRE_METRICS_SCRAPE_TOKEN:-false}
+      # Optional non-secret runtime toggles forwarded explicitly from .env (since env_file is not used).
+      - APP_SHOP_TIME_ZONE=${APP_SHOP_TIME_ZONE:-UTC}
+      - APP_BOOKING_REQUIRE_EMAIL_VERIFICATION=${APP_BOOKING_REQUIRE_EMAIL_VERIFICATION:-false}
+      - APP_JWT_LIFETIME_SECONDS=${APP_JWT_LIFETIME_SECONDS:-3600}
+      - APP_CACHE_SINGLE_FLIGHT_DISTRIBUTED_LEASE_ENABLED=${APP_CACHE_SINGLE_FLIGHT_DISTRIBUTED_LEASE_ENABLED:-true}
+      - APP_NOTIFICATION_GATEWAY=${APP_NOTIFICATION_GATEWAY:-simulated}
+      - APP_NOTIFICATION_SMTP_HOST=${APP_NOTIFICATION_SMTP_HOST:-}
+      - APP_NOTIFICATION_SMTP_PORT=${APP_NOTIFICATION_SMTP_PORT:-587}
+      - APP_NOTIFICATION_SMTP_FROM=${APP_NOTIFICATION_SMTP_FROM:-}
+      - APP_NOTIFICATION_SMTP_USERNAME=${APP_NOTIFICATION_SMTP_USERNAME:-}
+      - APP_NOTIFICATION_SMTP_SSL=${APP_NOTIFICATION_SMTP_SSL:-false}
+      - APP_NOTIFICATION_SMTP_START_TLS=${APP_NOTIFICATION_SMTP_START_TLS:-true}
+      - APP_NOTIFICATION_SMTP_CONNECT_TIMEOUT_MS=${APP_NOTIFICATION_SMTP_CONNECT_TIMEOUT_MS:-5000}
+      - APP_NOTIFICATION_SMTP_READ_TIMEOUT_MS=${APP_NOTIFICATION_SMTP_READ_TIMEOUT_MS:-5000}
+      - APP_NOTIFICATION_SMTP_WRITE_TIMEOUT_MS=${APP_NOTIFICATION_SMTP_WRITE_TIMEOUT_MS:-5000}
       # JVM sizing is owned by the deployment (JAVA_TOOL_OPTIONS), not the image
       # CMD — see the Dockerfile's shared runtime stage for the sizing-agnostic rationale.
       # This block mirrors the prod homelab/TF backend.yaml intent.
@@ -192,14 +234,32 @@ services:
       # across them, padding RSS. 2 recovered ~72 MiB (median) with no
       # throughput or GC change (BENCHMARKS.md §51); mirror in homelab/TF.
       - MALLOC_ARENA_MAX=2
-    env_file:
-      - .env
+    # Each secret is mounted directly at /run/secrets/<spring.property.key> and imported by
+    # Spring Boot's `optional:configtree:/run/secrets/` in application-prod.properties.
+    # No env_file: .env, so unrelated variables and the DB superuser password never enter the JVM.
+    secrets:
+      - source: postgres_app_password
+        target: spring.datasource.password
+      - source: postgres_migrator_password
+        target: spring.flyway.password
+      - source: redis_password
+        target: spring.data.redis.password
+      - source: spring_security_password
+        target: spring.security.user.password
+      - source: app_rsa_private_key
+        target: app.rsa.private-key
+      - source: app_rsa_public_key
+        target: app.rsa.public-key
+      - source: app_metrics_scrape_token
+        target: app.metrics.scrape-token
+      - source: app_notification_smtp_password
+        target: app.notification.smtp.password
     networks:
       - frontend-tier
       - backend-tier
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,uid=10001,gid=10001,mode=1777
     # Writable JVM diagnostics (see JAVA_TOOL_OPTIONS). The image creates the
     # directory owned by 10001, and a new named volume inherits that ownership.
     volumes:
@@ -257,8 +317,13 @@ services:
   redis:
     image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: taskflow-redis
+    # Load requirepass from /run/secrets/redis_password into a mode-0600 tmpfs include file
+    # and exec redis-server directly as PID 1, so the password never appears in `docker inspect`,
+    # container environment variables, or `/proc/<pid>/cmdline`.
+    entrypoint:
+      - "/bin/sh"
+      - "/usr/local/bin/taskflow-redis-entrypoint.sh"
     command:
-      - "redis-server"
       # No --io-threads: redis.conf asks for at least 4 cores with one spare, and the
       # backend talks to Redis over one shared Lettuce connection. Measured on Redis
       # 8.10.2 under a 1-CPU quota (cpus: '1.0'), io-threads 2 raised the single-
@@ -294,22 +359,15 @@ services:
       # makes redundant. Its rewrite (BGREWRITEAOF) still compacts the file. Mirror in homelab/TF.
       - "--save"
       - ""
-      # The official image turns protected-mode off, so without a password any client that
-      # reaches the port could flush the rate-limit counters, read cached barber contact
-      # details or poison the cache and the token denylist. The backend gets the same value
-      # as REDIS_PASSWORD (prod profile, no default) through env_file: .env.
-      - "--requirepass"
-      - "${REDIS_PASSWORD}"
-    # redis-cli reads REDISCLI_AUTH, so the healthcheck and `docker compose exec redis
-    # redis-cli` authenticate without the password on a command line.
-    environment:
-      - REDISCLI_AUTH=${REDIS_PASSWORD}
-    # Start as the image's own unprivileged account. As root, the entrypoint chowns /data and
-    # then drops to `redis` with setpriv, which needs SETUID, SETGID and SETPCAP (it shrinks the
-    # bounding set). The image creates /data owned by `redis`, and a new named volume copies
-    # that ownership (an existing one was chowned by earlier root starts), so the entrypoint
-    # skips that phase and the server needs no capability at all.
+    secrets:
+      - redis_password
+    # Start as the image's own unprivileged account (uid=999, gid=1000 on Alpine) with a
+    # read-only rootfs. AOF persistence lives on the redisdata volume; /tmp holds only the
+    # mode-0600 auth include file written at startup.
     user: redis
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,uid=999,gid=1000,mode=0700
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -320,6 +378,7 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - redisdata:/data
+      - ./docker/redis/entrypoint.sh:/usr/local/bin/taskflow-redis-entrypoint.sh:ro
     networks:
       - backend-tier
     deploy:
@@ -332,7 +391,8 @@ services:
           memory: 256M
     healthcheck:
       # PONG, not just a zero exit: redis-cli exits 0 on a NOAUTH error reply too.
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      # Read the secret file only inside the probe subshell so REDISCLI_AUTH never sits in container env.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(tr -d '\\r\\n' < /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -370,7 +430,7 @@ services:
     # needs a writable root or a capability; /tmp stays writable for the Go runtime.
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:rw,nosuid,nodev,noexec,size=32m
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -411,8 +471,8 @@ services:
       - frontend-tier
     read_only: true
     tmpfs:
-      - /tmp:uid=10001,gid=10001
-      - /var/cache/nginx:uid=10001,gid=10001
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,uid=10001,gid=10001
+      - /var/cache/nginx:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -465,3 +525,26 @@ networks:
     ipam:
       config:
         - subnet: 172.30.1.0/24
+
+# File-backed secrets (the sole secrets source Docker Compose supports on read_only: true
+# services). Materialized from .env into the gitignored .secrets/ directory by
+# `./scripts/sync-compose-secrets.sh` (called automatically by `./scripts/start-docker.sh`).
+secrets:
+  postgres_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/postgres_password
+  postgres_migrator_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/postgres_migrator_password
+  postgres_app_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/postgres_app_password
+  redis_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/redis_password
+  spring_security_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/spring_security_password
+  app_rsa_private_key:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/app_rsa_private_key
+  app_rsa_public_key:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/app_rsa_public_key
+  app_metrics_scrape_token:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/app_metrics_scrape_token
+  app_notification_smtp_password:
+    file: ${TASKFLOW_SECRETS_DIR:-./.secrets}/app_notification_smtp_password

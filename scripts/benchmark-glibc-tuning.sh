@@ -35,6 +35,7 @@ OUT_DIR="${OUT_DIR:-$(mktemp -d -t glibc-bench.XXXXXX)}"
 command -v hey >/dev/null || { echo "hey is required (brew install hey)" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 [ -f .env ] || { echo ".env is required (copy .env.example)" >&2; exit 1; }
+./scripts/sync-compose-secrets.sh
 # The run starts and removes the Compose stack, so it never takes over one that exists.
 EXISTING="$(docker compose ps --all --quiet)"
 [ -z "$EXISTING" ] || { echo "Existing Compose containers found. Stop them with ./scripts/stop-docker.sh first." >&2; exit 1; }

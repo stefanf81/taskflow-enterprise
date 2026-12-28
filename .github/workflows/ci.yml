@@ -156,6 +156,7 @@ jobs:
               - 'scripts/verify.sh'
               - 'scripts/start-docker.sh'
               - 'scripts/stop-docker.sh'
+              - 'scripts/sync-compose-secrets.sh'
               - 'scripts/check-verification-ports.cjs'
               - 'scripts/verify.test.cjs'
               - 'scripts/check-dependency-tree.js'
@@ -164,7 +165,10 @@ jobs:
               - 'scripts/sync-api-types.test.cjs'
               - 'scripts/benchmark-cds-startup.sh'
               - 'scripts/benchmark-glibc-tuning.sh'
+              - 'scripts/benchmark-postgres-memory.sh'
               - 'scripts/shell-scripts.test.cjs'
+              - 'docker/postgres/init-roles.sh'
+              - 'docker/redis/entrypoint.sh'
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.github/scripts/**'
@@ -232,6 +236,10 @@ jobs:
               - docs/BENCHMARKS.md
               - scripts/benchmark-cds-startup.sh
               - scripts/benchmark-glibc-tuning.sh
+              - scripts/benchmark-postgres-memory.sh
+              - scripts/sync-compose-secrets.sh
+              - docker/postgres/init-roles.sh
+              - docker/redis/entrypoint.sh
               - frontend/nginx*.conf
               - frontend/Dockerfile
               - frontend/angular.json
@@ -1569,7 +1577,7 @@ jobs:
           # and would trip the log check whenever a span happens to be sampled
           # (10%). Only the OTLP exporter is disabled; tracing stays active.
           docker run --detach --name smoke-backend --network taskflow-smoke \
-            --read-only --tmpfs /tmp:uid=10001,gid=10001 \
+            --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m,uid=10001,gid=10001 \
             --cap-drop ALL --security-opt no-new-privileges:true \
             --memory 2g \
             --publish 127.0.0.1:8080:8080 \
@@ -1583,7 +1591,7 @@ jobs:
             -e APP_REQUIRE_STRONG_ADMIN_PASSWORD=false \
             -e APP_REQUIRE_NOTIFICATION_DELIVERY=false \
             -e MALLOC_ARENA_MAX=2 \
-            -e 'JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=50.0 -Xlog:class+load=info:file=/tmp/class-load.log' \
+            -e 'JAVA_TOOL_OPTIONS=-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 -XX:MaxGCPauseMillis=100 -XX:G1PeriodicGCInterval=300000 -XX:+UseStringDeduplication -XX:+ExplicitGCInvokesConcurrent -XX:MaxDirectMemorySize=256m -XX:MaxMetaspaceSize=256m -Xlog:class+load=info:file=/tmp/class-load.log -Xlog:aot=info:file=/tmp/aot.log' \
             "$IMAGE" > /dev/null
 
       # NOTE ON SEVERITY GATING (intentional asymmetry):
@@ -1702,6 +1710,14 @@ jobs:
           percent=$(( ${total:-0} > 0 ? 100 * ${shared:-0} / total : 0 ))
           echo "CDS: ${shared:-0} of ${total:-0} loaded classes from the shared archive (${percent}%)"
           (( percent >= 80 )) || fail "the CDS archive served only ${percent}% of loaded classes"
+
+          # Verify the AOT cache stays active (including archived heap objects) under the
+          # deployment's full JAVA_TOOL_OPTIONS, not only under the build-time validation flags.
+          aot_heap_line="$(docker exec smoke-backend grep -F 'Heap data mapped at ' /tmp/aot.log || true)"
+          [[ -n "$aot_heap_line" ]] || fail "AOT archived heap was not mapped under deployment JAVA_TOOL_OPTIONS"
+          docker exec smoke-backend grep -F 'Using AOT-linked classes: true' /tmp/aot.log > /dev/null \
+            || fail "AOT-linked classes were not enabled under deployment JAVA_TOOL_OPTIONS"
+          echo "AOT: ${aot_heap_line}"
 
           # ' ERROR ' is the plain pattern's level column; the prod profile writes ECS JSON
           # ("log":{"level":"ERROR",...}), where only the JSON member can match.

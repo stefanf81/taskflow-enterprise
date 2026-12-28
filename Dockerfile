@@ -140,7 +140,9 @@ cd "$(dirname "$0")"
 if grep -qs 'priority:1$' archive-mirrors.txt; then
   if timeout 30 apt-get "$@"; then exit 0; fi
   echo "apt-fetch: the mirror failed or took over 30 s; using the original host" >&2
-  sed -i '/priority:1$/d' archive-mirrors.txt security-mirrors.txt
+  for f in archive-mirrors.txt security-mirrors.txt; do
+    sed '/priority:1$/d' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  done
 fi
 exec apt-get "$@"
 EOF
@@ -148,8 +150,8 @@ EOF
 # Shared runtime: tini, the diagnostics directory and the launch command. It has
 # no application layers: the trained archive is one of them, and a RUN on top of
 # it would wait for the training. The targets below add the prod package refresh,
-# the application layers, the runtime user, the archive validation under that
-# final identity and (local) the HEALTHCHECK.
+# the local wget install, the application layers, the runtime user, the archive
+# validation under that final identity and (local) the HEALTHCHECK.
 FROM java-base AS runtime
 
 # tini (/usr/bin/tini on the Ubuntu-based Temurin image) is the ENTRYPOINT
@@ -158,18 +160,17 @@ FROM java-base AS runtime
 # on every local rebuild. No `apt-get upgrade` here; the prod target refreshes
 # packages on top. tini itself is not version-pinned, so a build without this
 # cached layer can resolve a newer tini from the archive.
-# wget is the local target's HEALTHCHECK client. The Java 21 base shipped it;
-# the Java 25 base does not, and without it every compose health check failed.
-# It is installed here rather than in the local target so a JAR change does not
-# re-run apt; the prod target purges it again.
+# wget is NOT installed here: it lives exclusively in the local target below so
+# the prod image never carries wget bytes in any OCI layer (not even whiteout-
+# deleted).
 # --error-on=any: by default a transient download failure is only a warning
 # and `apt-get update` still succeeds; fail the build instead.
 # /run/apt-config: retries and the optional CI mirror (see the apt-config stage).
 RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config,rw \
     export APT_CONFIG=/run/apt-config/apt.conf \
     && /run/apt-config/apt-fetch update --error-on=any \
-    && /run/apt-config/apt-fetch install -y --no-install-recommends --download-only tini wget \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tini wget \
+    && /run/apt-config/apt-fetch install -y --no-install-recommends --download-only tini \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*
 
 # Mount point for JVM diagnostics (GC log, OOM heap dump), owned by the runtime
@@ -216,13 +217,13 @@ FROM runtime AS prod
 # Temurin's JRE lives in /opt/java/openjdk and is not managed by dpkg. tini
 # comes from the shared runtime stage; it was installed explicitly, so the
 # --auto-remove below keeps it, and the upgrade refreshes it.
-# The runtime stage installs wget for the local HEALTHCHECK; the Java 21 base
-# also shipped curl and gnupg (plus ~30 dependencies: krb5, LDAP, GnuTLS,
-# libssh2, SQLite), the Java 25 base does not. The JVM uses none of them, so
-# Kubernetes probes must be httpGet rather than exec curl/wget. Purge them
-# (apt skips any that are not installed) before the upgrade so they are neither
-# refreshed nor left for an intruder, then drop setuid/setgid bits in case a
-# pod is admitted with escalation.
+# The Java 21 base shipped curl, wget and gnupg (plus ~30 dependencies: krb5,
+# LDAP, GnuTLS, libssh2, SQLite); the Java 25 base does not, and wget is now
+# installed only in the local target below. Keep the purge before the upgrade as
+# defense-in-depth (apt skips any package that is not installed) so none of them
+# can ever slip in from a future base refresh, then drop setuid/setgid bits in
+# case a pod is admitted with escalation. Kubernetes probes must be httpGet
+# rather than exec curl/wget.
 # The base also ships Canonical's Pebble service manager at /usr/bin/pebble
 # (not dpkg-managed, so apt cannot patch it) and a world-writable
 # /var/lib/pebble state directory. Nothing starts either one; its static Go
@@ -288,10 +289,20 @@ RUN --network=none --mount=type=tmpfs,target=/tmp \
 # -----------------------------------------------------------------------------
 FROM runtime AS local
 
-# Local development: no package layer of its own (tini and wget come from the
-# shared runtime stage). `apt-get upgrade` is intentionally omitted so local
-# rebuilds stay cache-friendly and fast, and wget stays installed for the
-# HEALTHCHECK below. The application layers are the same as in prod.
+# Local development: install wget here (before the application layers) for the
+# HEALTHCHECK below. Installing wget in `local` rather than `runtime` keeps it
+# completely out of the `prod` image's OCI layers, while placing it before the
+# COPY instructions ensures a new JAR still hits this cached layer without
+# re-running apt or needing network. `apt-get upgrade` is intentionally omitted
+# so local rebuilds stay cache-friendly and fast.
+RUN --mount=type=bind,from=apt-config,source=/apt-config,target=/run/apt-config,rw \
+    export APT_CONFIG=/run/apt-config/apt.conf \
+    && /run/apt-config/apt-fetch update --error-on=any \
+    && /run/apt-config/apt-fetch install -y --no-install-recommends --download-only wget \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget \
+    && rm -rf /var/lib/apt/lists/*
+
+# The application layers are the same as in prod.
 COPY --link --from=extractor --chown=0:0 /app/extracted/dependencies/ ./
 COPY --link --from=extractor --chown=0:0 /app/extracted/spring-boot-loader/ ./
 COPY --link --from=extractor --chown=0:0 /app/extracted/snapshot-dependencies/ ./

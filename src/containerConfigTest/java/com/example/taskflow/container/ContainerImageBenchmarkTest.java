@@ -62,40 +62,68 @@ class ContainerImageBenchmarkTest {
 
         String d = Files.readString(Path.of("Dockerfile"));
         // Inherited instructions count: a purge moved into the shared runtime stage would
-        // strip wget from the local image too, and must fail the local assertion below.
+        // strip wget from the local image too, and installing wget in runtime would leave
+        // its bytes in a lower layer of prod (whiteout-deleted instead of absent).
+        String runtimeRun = DockerfileStages.instructions(d, "runtime", "RUN");
         String prodRun = DockerfileStages.inheritedInstructions(d, "prod", "RUN");
+        String localOwnRun = DockerfileStages.instructions(d, "local", "RUN");
         String localRun = DockerfileStages.inheritedInstructions(d, "local", "RUN");
+        List<String> localInstructions = DockerfileStages.instructions(d, "local");
 
+        boolean runtimeHasNoWget =
+                !Pattern.compile("\\bwget\\b").matcher(runtimeRun).find();
+        boolean prodNeverInstallsWget = !Pattern.compile("apt-get install[^&]*\\bwget\\b")
+                .matcher(prodRun)
+                .find();
         boolean purged = prodRun.contains("apt-get purge -y --auto-remove curl wget gnupg");
         boolean setuidStripped = prodRun.contains("-perm /6000 -exec chmod a-s");
         boolean purgeBeforeUpgrade = purged && prodRun.indexOf("apt-get purge") < prodRun.indexOf("apt-get -y upgrade");
-        // The Java 25 base ships no wget (§62): the local image must install it, not just
-        // avoid purging it, or every compose health check fails.
+        // The Java 25 base ships no wget (§62): the local image installs it exclusively in
+        // `local` before any COPY instruction so JAR rebuilds still hit the cached wget layer.
+        int localWgetInstall = -1;
+        int localFirstCopy = -1;
+        for (int i = 0; i < localInstructions.size(); i++) {
+            String instruction = localInstructions.get(i);
+            if (localWgetInstall < 0
+                    && instruction.startsWith("RUN ")
+                    && Pattern.compile("apt-get install[^&]*\\bwget\\b")
+                            .matcher(instruction)
+                            .find()) {
+                localWgetInstall = i;
+            }
+            if (localFirstCopy < 0 && instruction.startsWith("COPY ")) {
+                localFirstCopy = i;
+            }
+        }
         boolean localKeepsWget = !localRun.contains("apt-get purge")
-                && Pattern.compile("apt-get install[^&]*\\bwget\\b")
-                        .matcher(localRun)
-                        .find()
+                && !localOwnRun.contains("apt-get -y upgrade")
+                && localWgetInstall >= 0
+                && localFirstCopy > localWgetInstall
                 && DockerfileStages.inheritedInstructions(d, "local", "HEALTHCHECK")
                         .contains("CMD wget");
         boolean pebbleRemoved = prodRun.contains("rm -f /usr/bin/pebble") && prodRun.contains("rm -rf /var/lib/pebble");
 
-        System.out.println("  prod target purges curl/wget/gnupg: " + purged);
+        System.out.println("  runtime omits wget (never enters prod layers): " + runtimeHasNoWget);
+        System.out.println(
+                "  prod target never installs wget and purges curl/wget/gnupg: " + (prodNeverInstallsWget && purged));
         System.out.println("  Purge runs before the package refresh: " + purgeBeforeUpgrade);
         System.out.println("  setuid/setgid bits stripped: " + setuidStripped);
-        System.out.println("  local target installs and keeps wget for HEALTHCHECK: " + localKeepsWget);
+        System.out.println("  local target installs wget before COPY layers and keeps HEALTHCHECK: " + localKeepsWget);
         System.out.println("  Unmanaged pebble Go binary + state dir removed: " + pebbleRemoved);
         System.out.println("  Measured: 141 -> 109 packages, 11 -> 0 setuid binaries, Trivy 32 -> 31 CVEs; "
                 + "pebble 3 HIGH (CI run 38013091067) -> 0 fixable HIGH/CRITICAL (rebuilt image, local Trivy 0.75.0)");
         System.out.println("  ✓ §56 prod image slimming verified");
         System.out.println("=".repeat(80));
 
-        assertTrue(purged, "the prod target must purge curl/wget/gnupg — the JVM uses none of them (§56)");
+        assertTrue(runtimeHasNoWget, "runtime must install tini only so wget never enters any prod OCI layer");
+        assertTrue(prodNeverInstallsWget, "prod must not inherit an apt-get install of wget");
+        assertTrue(purged, "the prod target must purge curl/wget/gnupg as defense-in-depth (§56)");
         assertTrue(purgeBeforeUpgrade, "purge before apt-get upgrade so removed packages are not refreshed");
         assertTrue(setuidStripped, "the prod target must strip setuid/setgid bits (§56)");
         assertTrue(
                 localKeepsWget,
-                "the local target's HEALTHCHECK needs wget, installed in an "
-                        + "inherited stage because the Java 25 base has none (P1-6 §47, §62)");
+                "the local target must install wget before COPY layers (cached across JAR rebuilds, no upgrade) "
+                        + "and keep HEALTHCHECK CMD wget (§47, §62)");
         assertTrue(
                 pebbleRemoved,
                 "the prod target must remove the unmanaged pebble Go binary — "
@@ -138,21 +166,25 @@ class ContainerImageBenchmarkTest {
     @Test
     void apt_downloads_leave_a_slow_mirror() throws Exception {
         String d = Files.readString(Path.of("Dockerfile"));
-        String run = DockerfileStages.inheritedInstructions(d, "prod", "RUN");
-        assertTrue(run.contains("apt-fetch install -y --no-install-recommends --download-only tini wget"));
-        assertTrue(run.contains("apt-fetch -y upgrade --download-only"));
-        assertEquals(
-                2,
-                Pattern.compile("target=/run/apt-config,rw\\b")
-                        .matcher(run)
-                        .results()
-                        .count(),
-                "apt-fetch edits the mirror lists");
-        for (String command : run.split("&&|\n")) {
-            if (command.contains("apt-fetch")) {
-                assertTrue(
-                        command.contains(" update ") || command.contains("--download-only"),
-                        "apt-fetch may be killed, so it must only download: " + command);
+        String prodRun = DockerfileStages.inheritedInstructions(d, "prod", "RUN");
+        String localRun = DockerfileStages.inheritedInstructions(d, "local", "RUN");
+        assertTrue(prodRun.contains("apt-fetch install -y --no-install-recommends --download-only tini"));
+        assertTrue(prodRun.contains("apt-fetch -y upgrade --download-only"));
+        assertTrue(localRun.contains("apt-fetch install -y --no-install-recommends --download-only wget"));
+        for (String targetRun : List.of(prodRun, localRun)) {
+            assertEquals(
+                    2,
+                    Pattern.compile("target=/run/apt-config,rw\\b")
+                            .matcher(targetRun)
+                            .results()
+                            .count(),
+                    "apt-fetch edits the mirror lists");
+            for (String command : targetRun.split("&&|\n")) {
+                if (command.contains("apt-fetch")) {
+                    assertTrue(
+                            command.contains(" update ") || command.contains("--download-only"),
+                            "apt-fetch may be killed, so it must only download: " + command);
+                }
             }
         }
 

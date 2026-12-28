@@ -538,12 +538,18 @@ class ContainerConfigGuardTest {
                 && "runtime".equals(DockerfileStages.parent(d, "local"));
         boolean sharedTraining = DockerfileStages.instructions(d, "cds-training", "RUN")
                 .contains("-XX:AOTCacheOutput=/tmp/application.aot");
-        // tini is installed once, in the shared runtime stage, which has no application layers:
-        // a new JAR must not invalidate the apt layer (local rebuilds stay cached and offline).
+        // tini is installed once, in the shared runtime stage, which has no application layers
+        // and no wget: a new JAR must not invalidate the apt layer, and prod never inherits wget.
         List<String> runtime = DockerfileStages.instructions(d, "runtime");
         int tiniInstall = indexOf(runtime, i -> i.startsWith("RUN ") && i.contains("install") && i.contains("tini"));
         boolean tiniBeforeLayers = tiniInstall >= 0 && indexOf(runtime, i -> i.startsWith("COPY ")) < 0;
-        boolean localNoApt = !DockerfileStages.instructions(d, "local", "RUN").contains("apt-get");
+        List<String> local = DockerfileStages.instructions(d, "local");
+        int localWget = indexOf(local, i -> i.startsWith("RUN ") && i.contains("wget"));
+        int localFirstCopy = indexOf(local, i -> i.startsWith("COPY "));
+        boolean localNoUpgradeAndWgetCached =
+                !DockerfileStages.instructions(d, "local", "RUN").contains("apt-get -y upgrade")
+                        && localWget >= 0
+                        && localFirstCopy > localWget;
         boolean localIsDefault = "local".equals(DockerfileStages.finalStage(d));
         List<String> platformFroms =
                 d.lines().filter(line -> line.startsWith("FROM --platform=")).toList();
@@ -559,7 +565,8 @@ class ContainerConfigGuardTest {
         System.out.println("  prod and local both derive from the shared runtime stage: " + twoTargets);
         System.out.println("  One AOT cache training stage: " + sharedTraining);
         System.out.println("  tini installed in runtime before the application layers: " + tiniBeforeLayers);
-        System.out.println("  local target runs no apt: " + localNoApt);
+        System.out.println(
+                "  local skips apt-get upgrade and caches wget before COPY layers: " + localNoUpgradeAndWgetCached);
         System.out.println("  local is the default (last) stage: " + localIsDefault);
         System.out.println("  Only the extractor pins a platform ($BUILDPLATFORM): " + onlyBuildPlatform);
         System.out.println("  compose builds target local: " + composeLocal);
@@ -573,7 +580,9 @@ class ContainerConfigGuardTest {
         assertTrue(
                 tiniBeforeLayers,
                 "install tini in the runtime stage and copy no layers there, or every JAR change re-runs apt");
-        assertTrue(localNoApt, "the local target must not run apt (cached, offline rebuilds)");
+        assertTrue(
+                localNoUpgradeAndWgetCached,
+                "the local target must skip apt-get upgrade and install wget before COPY layers (cached rebuilds)");
         assertTrue(
                 localIsDefault,
                 "local must stay the last stage: an untargeted build must work "
@@ -762,12 +771,14 @@ class ContainerConfigGuardTest {
     }
 
     /**
-     * https://github.com/stefanf81/taskflow-enterprise/issues/217: {@code env_file: .env} also handed the
-     * database the JWT private key, the admin password and every other application secret.
+     * https://github.com/stefanf81/taskflow-enterprise/issues/217: {@code env_file: .env} handed
+     * containers unrelated secrets. Neither {@code db} nor {@code backend} imports {@code .env};
+     * passwords travel only through scoped file-based Docker secrets ({@code /run/secrets/*}).
      */
     @Test
     void compose_gives_the_database_only_its_own_variables() throws Exception {
-        String db = composeService(Files.readString(Path.of("docker-compose.yml")), "db");
+        String yml = Files.readString(Path.of("docker-compose.yml"));
+        String db = composeService(yml, "db");
         assertTrue(
                 db.lines()
                         .map(String::strip)
@@ -780,40 +791,187 @@ class ContainerConfigGuardTest {
                 .map(line -> line.substring(2, line.indexOf('=')))
                 .toList();
         assertEquals(
-                List.of("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD"),
+                List.of(
+                        "POSTGRES_DB",
+                        "POSTGRES_USER",
+                        "POSTGRES_PASSWORD_FILE",
+                        "POSTGRES_MIGRATOR_USER",
+                        "POSTGRES_MIGRATOR_PASSWORD_FILE",
+                        "POSTGRES_APP_USER",
+                        "POSTGRES_APP_PASSWORD_FILE"),
                 variables,
-                "the db service needs exactly the variables the postgres image reads");
+                "the db service needs only its non-secret identifiers and *_FILE secret pointers");
+        assertTrue(
+                db.contains("- POSTGRES_DB=${POSTGRES_DB:?"),
+                "POSTGRES_DB must fail fast at Compose parse time when missing/empty");
+        assertTrue(
+                db.contains("- POSTGRES_USER=${POSTGRES_USER:?"),
+                "POSTGRES_USER must fail fast at Compose parse time when missing/empty");
+        assertTrue(
+                db.contains("./docker/postgres/init-roles.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro"),
+                "db must mount the least-privilege role init script read-only");
     }
 
     /**
-     * https://github.com/stefanf81/taskflow-enterprise/issues/216: the official image runs with
-     * protected-mode off, so without a password anything that reaches the port can flush the
-     * rate-limit counters or forge entries in the token denylist and the caches. The backend reads the
-     * same value as REDIS_PASSWORD from .env.
+     * https://github.com/stefanf81/taskflow-enterprise/issues/220: separate database administrator
+     * (superuser), Flyway migration owner, and least-privilege runtime DML role.
+     */
+    @Test
+    void compose_separates_postgresql_runtime_and_migration_privileges() throws Exception {
+        String yml = Files.readString(Path.of("docker-compose.yml"));
+        String backend = composeService(yml, "backend");
+        String initRoles = Files.readString(Path.of("docker/postgres/init-roles.sh"));
+
+        assertTrue(
+                backend.lines()
+                        .map(String::strip)
+                        .filter(line -> !line.startsWith("#"))
+                        .noneMatch(line -> line.startsWith("env_file")),
+                "the backend must not import the whole .env");
+        assertTrue(
+                backend.contains("- SPRING_DATASOURCE_USERNAME=${POSTGRES_APP_USER:-taskflow_app}"),
+                "backend runtime connections must use the least-privilege app role, not the superuser");
+        assertTrue(
+                backend.contains("- SPRING_FLYWAY_USER=${POSTGRES_MIGRATOR_USER:-taskflow_migrator}"),
+                "Flyway migrations must use the dedicated non-superuser migrator role");
+        assertFalse(
+                backend.contains("postgres_password\n") || backend.contains("source: postgres_password\n"),
+                "the backend must never receive the PostgreSQL superuser password");
+        assertTrue(
+                backend.contains("source: postgres_app_password\n        target: spring.datasource.password"),
+                "backend runtime password must arrive via configtree secret file");
+        assertTrue(
+                backend.contains("source: postgres_migrator_password\n        target: spring.flyway.password"),
+                "Flyway password must arrive via configtree secret file");
+
+        assertTrue(
+                initRoles.contains("NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION"),
+                "migrator and app roles must be non-superusers without DDL/role escalation");
+        assertTrue(
+                initRoles.contains("pg_read_file("),
+                "init-roles.sh must read secret files inside PostgreSQL via pg_read_file() instead of interpolating passwords into SQL");
+        assertTrue(
+                initRoles.contains("CREATE EXTENSION IF NOT EXISTS btree_gist")
+                        && initRoles.contains("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+                        && initRoles.contains("CREATE EXTENSION IF NOT EXISTS pg_stat_statements"),
+                "extensions must be pre-installed during superuser initialization");
+        assertTrue(
+                initRoles.contains("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO"),
+                "runtime role must receive DML-only table privileges");
+    }
+
+    /**
+     * https://github.com/stefanf81/taskflow-enterprise/issues/216: Redis runs with authentication
+     * loaded from a mounted secret file (never on the command line or in container environment
+     * variables), and secrets are never interpolated directly into docker-compose.yml (so neither
+     * {@code docker compose config} nor {@code docker inspect} emits plaintext credentials).
      */
     @Test
     void compose_protects_redis_with_the_password_the_backend_sends() throws Exception {
         String yml = Files.readString(Path.of("docker-compose.yml"));
         String redis = composeService(yml, "redis");
+        String backend = composeService(yml, "backend");
+        String redisEntrypoint = Files.readString(Path.of("docker/redis/entrypoint.sh"));
+        String syncSecrets = Files.readString(Path.of("scripts/sync-compose-secrets.sh"));
+        String envExample = Files.readString(Path.of(".env.example"));
+        String prodProps = Files.readString(Path.of("src/main/resources/application-prod.properties"));
+
+        assertFalse(
+                redis.contains("\"--requirepass\""),
+                "Redis must not pass --requirepass on its command line (leaks to docker inspect and /proc/cmdline)");
+        assertFalse(
+                redis.contains("REDISCLI_AUTH=${REDIS_PASSWORD}"),
+                "Redis must not expose REDISCLI_AUTH in container environment variables");
         assertTrue(
-                redis.contains("- \"--requirepass\"\n      - \"${REDIS_PASSWORD}\""),
-                "Redis must start with --requirepass ${REDIS_PASSWORD}");
+                redis.contains("./docker/redis/entrypoint.sh:/usr/local/bin/taskflow-redis-entrypoint.sh:ro")
+                        && redis.contains("- redis_password"),
+                "Redis must mount its entrypoint script and redis_password secret");
         assertTrue(
-                redis.contains("- REDISCLI_AUTH=${REDIS_PASSWORD}"),
-                "redis-cli (the healthcheck) authenticates through REDISCLI_AUTH");
+                redisEntrypoint.contains("umask 077")
+                        && redisEntrypoint.contains("requirepass")
+                        && redisEntrypoint.contains("exec redis-server \"$@\" --include"),
+                "Redis entrypoint must write a 0600 auth include file and exec redis-server directly");
         assertTrue(
-                redis.contains("redis-cli ping | grep -q PONG"),
-                "the healthcheck must see PONG: redis-cli exits 0 on a NOAUTH reply");
+                redis.contains("/run/secrets/redis_password") && redis.contains("redis-cli ping | grep -q PONG"),
+                "the healthcheck must read the secret file per probe and verify PONG");
         assertTrue(
-                composeService(yml, "backend").contains("env_file:\n      - .env"),
-                "the backend reads REDIS_PASSWORD from .env");
+                backend.contains("source: redis_password\n        target: spring.data.redis.password"),
+                "the backend must mount redis_password into /run/secrets/spring.data.redis.password");
         assertTrue(
-                Files.readString(Path.of(".env.example")).lines().anyMatch(line -> line.startsWith("REDIS_PASSWORD=")),
-                ".env.example must list REDIS_PASSWORD");
+                backend.contains("APP_SHOP_TIME_ZONE=${APP_SHOP_TIME_ZONE:-UTC}")
+                        && backend.contains(
+                                "APP_BOOKING_REQUIRE_EMAIL_VERIFICATION=${APP_BOOKING_REQUIRE_EMAIL_VERIFICATION:-false}")
+                        && backend.contains("APP_NOTIFICATION_GATEWAY=${APP_NOTIFICATION_GATEWAY:-simulated}")
+                        && backend.contains("source: app_notification_smtp_password"),
+                "removing env_file: .env must keep optional backend settings forwarded and SMTP password secret-mounted");
         assertTrue(
-                Files.readString(Path.of("src/main/resources/application-prod.properties"))
-                        .contains("spring.data.redis.password=${REDIS_PASSWORD}"),
-                "the prod profile must send the password, without a default");
+                prodProps.contains("spring.config.import=optional:configtree:/run/secrets/"),
+                "the prod profile must import mounted secret files via Spring Boot configtree");
+        assertTrue(
+                prodProps.contains("spring.data.redis.password=${REDIS_PASSWORD}"),
+                "the prod profile must still require REDIS_PASSWORD when no secret file is mounted");
+
+        assertFalse(
+                yml.contains("x-required-secrets:"),
+                "docker-compose.yml must not interpolate secret values into extension fields (leaks into `docker compose config`)");
+        assertTrue(
+                syncSecrets.contains("umask 077"),
+                "sync-compose-secrets.sh must set umask 077 before creating .secrets");
+        for (String requiredSecret : List.of(
+                "POSTGRES_PASSWORD",
+                "POSTGRES_MIGRATOR_PASSWORD",
+                "POSTGRES_APP_PASSWORD",
+                "REDIS_PASSWORD",
+                "SPRING_SECURITY_PASSWORD",
+                "APP_RSA_PRIVATE_KEY",
+                "APP_RSA_PUBLIC_KEY")) {
+            assertFalse(
+                    yml.contains("${" + requiredSecret),
+                    "docker-compose.yml must not interpolate secret " + requiredSecret + " directly");
+            assertTrue(
+                    syncSecrets.contains("\"" + requiredSecret + ":"),
+                    "scripts/sync-compose-secrets.sh must require and materialize " + requiredSecret);
+            assertTrue(
+                    envExample.lines().anyMatch(line -> line.startsWith(requiredSecret + "=")),
+                    ".env.example must list " + requiredSecret);
+        }
+    }
+
+    /**
+     * PostgreSQL memory and worker parameters must stay bounded inside the 1024M / 2-CPU container
+     * limit so concurrent sorts, hash joins, and autovacuum cannot trigger the cgroup OOM killer.
+     */
+    @Test
+    void compose_database_memory_budget_fits_container_limit() throws Exception {
+        String db = composeService(Files.readString(Path.of("docker-compose.yml")), "db");
+        assertTrue(db.contains("- \"work_mem=8MB\""), "work_mem must stay bounded for 1024M / 50 connections");
+        assertTrue(db.contains("- \"maintenance_work_mem=128MB\""), "maintenance_work_mem must fit the 1024M limit");
+        assertTrue(db.contains("- \"autovacuum_work_mem=64MB\""), "autovacuum_work_mem must fit the 1024M limit");
+        assertTrue(db.contains("- \"autovacuum_max_workers=2\""), "autovacuum_max_workers must be explicitly bounded");
+        assertTrue(
+                db.contains("- \"max_parallel_maintenance_workers=2\""),
+                "parallel maintenance workers must match the 2-CPU limit");
+        assertTrue(db.contains("- \"temp_file_limit=256MB\""), "temp_file_limit must cap runaway spill files");
+        assertTrue(
+                Files.isRegularFile(Path.of("scripts/benchmark-postgres-memory.sh")),
+                "scripts/benchmark-postgres-memory.sh must remain for concurrent memory-pressure verification");
+    }
+
+    /**
+     * CI's production image smoke test must verify that the Java 25 AOT cache maps its archived
+     * heap and keeps AOT-linked classes active under the deployment's JAVA_TOOL_OPTIONS.
+     */
+    @Test
+    void ci_smoke_test_verifies_aot_archived_heap_under_deployment_flags() throws Exception {
+        String ci = Files.readString(Path.of(".github/workflows/ci.yml"));
+        assertTrue(
+                ci.contains("-XX:+UseStringDeduplication")
+                        && ci.contains("-XX:MaxDirectMemorySize=256m")
+                        && ci.contains("-Xlog:aot=info:file=/tmp/aot.log"),
+                "CI smoke test must run with deployment JAVA_TOOL_OPTIONS and capture /tmp/aot.log");
+        assertTrue(
+                ci.contains("Heap data mapped at ") && ci.contains("Using AOT-linked classes: true"),
+                "CI smoke test must assert both archived heap mapping and AOT-linked classes");
     }
 
     /**
@@ -870,9 +1028,44 @@ class ContainerConfigGuardTest {
         }
         assertTrue(composeService(yml, "db").contains("\n    user: postgres\n"), "db must start as postgres");
         assertTrue(composeService(yml, "redis").contains("\n    user: redis\n"), "redis must start as redis");
-        for (String name : List.of("backend", "jaeger", "frontend")) {
-            assertTrue(composeService(yml, name).contains("\n    read_only: true\n"), name + " must be read-only");
+        for (String name : List.of("db", "backend", "redis", "jaeger", "frontend")) {
+            String service = composeService(yml, name);
+            assertTrue(service.contains("\n    read_only: true\n"), name + " must be read-only");
+            List<String> tmpfsEntries = tmpfsEntries(service);
+            assertFalse(tmpfsEntries.isEmpty(), name + " must declare bounded tmpfs mount(s)");
+            for (String entry : tmpfsEntries) {
+                assertTrue(
+                        entry.contains("size=")
+                                && entry.contains("noexec")
+                                && entry.contains("nosuid")
+                                && entry.contains("nodev"),
+                        name + " tmpfs entry must specify explicit size and noexec,nosuid,nodev: " + entry);
+            }
         }
+    }
+
+    /** The {@code tmpfs:} list items of one compose service block, stripped. */
+    private static List<String> tmpfsEntries(String service) {
+        List<String> entries = new java.util.ArrayList<>();
+        boolean inTmpfs = false;
+        for (String line : service.lines().toList()) {
+            String stripped = line.strip();
+            if (stripped.isEmpty() || stripped.startsWith("#")) {
+                continue;
+            }
+            if (line.startsWith("    tmpfs:")) {
+                inTmpfs = true;
+                continue;
+            }
+            if (inTmpfs) {
+                if (line.startsWith("      - ")) {
+                    entries.add(stripped);
+                } else {
+                    inTmpfs = false;
+                }
+            }
+        }
+        return entries;
     }
 
     /**
