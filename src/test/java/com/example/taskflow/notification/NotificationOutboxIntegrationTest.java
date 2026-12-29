@@ -346,6 +346,40 @@ class NotificationOutboxIntegrationTest {
         assertTrue(outbox.findById(recentAbandoned.getId()).isPresent());
     }
 
+    @Test
+    void retentionPurgesSensitiveRowsSoonerWithoutDeletingActiveResendCandidates() {
+        LocalDateTime base = now();
+        Instant nowInstant = clock.instant();
+        NotificationOutbox oldSensitiveSent = enqueueSensitiveAt("old.code@x.test", "SENT", base.minusHours(25), null);
+        NotificationOutbox expiredBookingSent =
+                enqueueSensitiveAt("expired.booking@x.test", "SENT", base.minusHours(25), nowInstant.minusSeconds(60));
+        NotificationOutbox activeBookingSent =
+                enqueueSensitiveAt("active.booking@x.test", "SENT", base.minusHours(25), nowInstant.plusSeconds(300));
+        NotificationOutbox recentSensitiveSent =
+                enqueueSensitiveAt("recent.code@x.test", "SENT", base.minusHours(23), null);
+        NotificationOutbox oldSensitiveAbandoned =
+                abandon(enqueueSensitiveAt("old.dead@x.test", "FAILED", base.minusHours(25), null));
+        NotificationOutbox oldSensitiveRetryable =
+                enqueueSensitiveAt("old.retry@x.test", "FAILED", base.minusHours(25), null);
+        NotificationOutbox oldSensitivePending =
+                enqueueSensitiveAt("old.pending@x.test", "PENDING", base.minusHours(25), null);
+        NotificationOutbox oldNormalSent = enqueueAt("old.normal@x.test", "SENT", base.minusDays(2));
+
+        int deleted = retention.purgeOldSent();
+
+        assertEquals(3, deleted);
+        assertTrue(outbox.findById(oldSensitiveSent.getId()).isEmpty());
+        assertTrue(outbox.findById(expiredBookingSent.getId()).isEmpty());
+        assertTrue(
+                outbox.findById(activeBookingSent.getId()).isPresent(),
+                "booking code rows whose challenge is still active must remain for resend");
+        assertTrue(outbox.findById(recentSensitiveSent.getId()).isPresent());
+        assertTrue(outbox.findById(oldSensitiveAbandoned.getId()).isEmpty());
+        assertTrue(outbox.findById(oldSensitiveRetryable.getId()).isPresent());
+        assertTrue(outbox.findById(oldSensitivePending.getId()).isPresent());
+        assertTrue(outbox.findById(oldNormalSent.getId()).isPresent());
+    }
+
     private NotificationOutbox abandon(NotificationOutbox row) {
         row.setRetryCount(OutboxBackoff.MAX_ATTEMPTS);
         return outbox.save(row);
@@ -353,5 +387,13 @@ class NotificationOutboxIntegrationTest {
 
     private NotificationOutbox enqueueAt(String recipient, String status, LocalDateTime sentAt) {
         return outbox.save(new NotificationOutbox(recipient, "EMAIL", "m", sentAt, status));
+    }
+
+    private NotificationOutbox enqueueSensitiveAt(
+            String recipient, String status, LocalDateTime sentAt, Instant expiresAt) {
+        NotificationOutbox row = new NotificationOutbox(recipient, "EMAIL", "Subject: Your code", sentAt, status);
+        row.markSensitive();
+        row.setExpiresAt(expiresAt);
+        return outbox.save(row);
     }
 }

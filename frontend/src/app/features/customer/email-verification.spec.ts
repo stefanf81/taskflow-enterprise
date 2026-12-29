@@ -74,7 +74,9 @@ describe('EmailVerification', () => {
   });
 
   it('submits the recovery code using the same verification endpoint', () => {
-    enter('ABCDefgh-1234_XY');
+    const input = element().querySelector<HTMLInputElement>('#verification-code')!;
+    expect(input.hasAttribute('maxlength')).toBe(false);
+    enter(' ABCDefgh-1234_XY ');
 
     const req = http.expectOne('/api/v1/auth/verify-email');
     expect(req.request.body).toEqual({ code: 'ABCDefgh-1234_XY' });

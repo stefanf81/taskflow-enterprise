@@ -144,6 +144,19 @@ describe('PostBookingActionsComponent', () => {
       expect(fixture.nativeElement.querySelector('app-reschedule-picker')).toBeNull();
     });
 
+    it.each(['a@b', 'a@b.c', 'user@localhost'])(
+      'rejects schema-invalid email (%s) before opening the reschedule picker',
+      (email) => {
+        component.rescheduleModel.set({ publicId: 'abc-1', email });
+        expect(() => component.onChooseNewTime()).not.toThrow();
+        fixture.detectChanges();
+
+        expect(result('reschedule', 'error')).toBe('Invalid email format');
+        expect(picker()).toBeNull();
+        httpMock.expectNone((req) => req.url.includes('/appointments/public/reschedule/'));
+      },
+    );
+
     it('moves the booking after verifying the code and email', () => {
       openPicker().flush([]);
       expect(picker()).not.toBeNull();

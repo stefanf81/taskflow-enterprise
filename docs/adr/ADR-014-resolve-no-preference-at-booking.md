@@ -33,7 +33,7 @@ The resolver reuses the same eligibility rules as the sentinel `busySlots` aggre
 - The receipt/confirmation surfaces the assigned barber (web renders the create response, mobile stores it in `receiptAppointment`), so "First Available" becomes a transparent auto-assignment.
 
 ### Negative
-- A concurrent pair of sentinel bookings can resolve to the same free barber; the loser is tried once more in a new transaction (`createAppointmentRetryingDeadlock`) and takes the next free barber. If it loses that one too, it gets the retryable "slot was just booked" 400.
+- A concurrent burst of sentinel bookings can resolve to the same free barber; losers retry in a new transaction (`createAppointmentRetryingDeadlock`) up to `MAX_NO_PREFERENCE_SLOT_RETRIES` (4) times to take remaining free barbers. A caller that still collides after exhausting the retry bound gets the retryable "slot was just booked" 400 (or "No barber is available…" once all eligible barbers are taken).
 - The resolver is uncached and adds a small per-booking query cost for sentinel requests.
 
 ## Verification

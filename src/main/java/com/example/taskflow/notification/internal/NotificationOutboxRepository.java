@@ -150,6 +150,16 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     int deleteSentBefore(@Param("cutoff") LocalDateTime cutoff);
 
     /**
+     * Retention: deletes delivered sensitive rows (verification, recovery, booking codes) once past
+     * the shorter cutoff and no longer eligible for resend ({@code expiresAt} null or elapsed).
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM NotificationOutbox n WHERE n.sensitive = true AND n.status = 'SENT' "
+            + "AND n.sentAt < :cutoff AND (n.expiresAt IS NULL OR n.expiresAt <= :now)")
+    int deleteSensitiveSentBefore(@Param("cutoff") LocalDateTime cutoff, @Param("now") Instant now);
+
+    /**
      * Retention: deletes abandoned rows (FAILED at the retry cap, never claimed again) enqueued
      * before the cutoff. They hold a recipient address and a message body like delivered rows, and
      * nothing will ever send them. Returns the number deleted.
@@ -158,4 +168,15 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM NotificationOutbox n WHERE n.status = 'FAILED' AND n.retryCount >= :max AND n.sentAt < :cutoff")
     int deleteAbandonedBefore(@Param("max") int maxAttempts, @Param("cutoff") LocalDateTime cutoff);
+
+    /**
+     * Retention: deletes abandoned sensitive rows (FAILED at the retry cap) once past the shorter
+     * cutoff and no longer eligible for resend ({@code expiresAt} null or elapsed).
+     */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM NotificationOutbox n WHERE n.sensitive = true AND n.status = 'FAILED' "
+            + "AND n.retryCount >= :max AND n.sentAt < :cutoff AND (n.expiresAt IS NULL OR n.expiresAt <= :now)")
+    int deleteSensitiveAbandonedBefore(
+            @Param("max") int maxAttempts, @Param("cutoff") LocalDateTime cutoff, @Param("now") Instant now);
 }

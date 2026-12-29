@@ -41,12 +41,13 @@ import { Button } from '../../core/ui/button';
         <div class="form-group">
           <label for="verification-code" class="form-label">Verification code</label>
           <input
+            type="text"
             id="verification-code"
             class="form-control w-40 tracking-widest"
             autocapitalize="off"
+            autocorrect="off"
             spellcheck="false"
             autocomplete="one-time-code"
-            maxlength="16"
             [disabled]="busy()"
             [value]="code()"
             (input)="code.set($any($event.target).value)"

@@ -371,6 +371,23 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
         verify(appointmentRepository, times(2)).save(any(Appointment.class));
     }
 
+    @Test
+    void aNoPreferenceBookingStopsRetryingSlotCollisionsAtTheBound() {
+        when(barberDirectory.findAllForBooking()).thenReturn(List.of(alex));
+        when(appointmentRepository.save(any(Appointment.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "taken", new java.sql.SQLException("duplicate key", "23505")));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> bookingService.createAppointment(
+                        request(AppointmentBookingService.NO_PREFERENCE_BARBER, TOMORROW, "10:00"), null));
+
+        assertTrue(ex.getMessage().contains("just booked"), ex.getMessage());
+        verify(appointmentRepository, times(1 + AppointmentBookingService.MAX_NO_PREFERENCE_SLOT_RETRIES))
+                .save(any(Appointment.class));
+    }
+
     /** PostgreSQL deadlock between two overlapping inserts: the victim retries once and gets the 400. */
     @Test
     void testCreateAppointment_DeadlockVictimIsRetriedAndReportedAsASlotCollision() {

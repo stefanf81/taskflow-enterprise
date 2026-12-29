@@ -189,28 +189,36 @@ class AppointmentBookingService {
      * instead of a 503. Lock timeouts and other locking failures are not retried. A "No Preference"
      * booking that lost its slot is retried once too, for the next free barber (ADR-014).
      */
+    static final int MAX_NO_PREFERENCE_SLOT_RETRIES = 4;
+
     private AppointmentCreationResult createAppointmentRetryingDeadlock(
             AppointmentCreateRequest request, String trimmedKey) {
-        try {
-            return createAppointmentInTransaction(request, trimmedKey);
-        } catch (PessimisticLockingFailureException ex) {
-            if (!SqlStates.isDeadlock(ex)) {
-                throw ex;
+        boolean deadlockRetried = false;
+        int noPreferenceRetries = 0;
+        while (true) {
+            try {
+                return createAppointmentInTransaction(request, trimmedKey);
+            } catch (PessimisticLockingFailureException ex) {
+                if (deadlockRetried || !SqlStates.isDeadlock(ex)) {
+                    throw ex;
+                }
+                deadlockRetried = true;
+                logger.info(
+                        "Booking attempt for {} at {} on {} was a deadlock victim; retrying once.",
+                        LogSanitizer.stripNewlines(request.barberName()),
+                        LogSanitizer.stripNewlines(request.bookingTime()),
+                        request.bookingDate());
+            } catch (DataIntegrityViolationException ex) {
+                // "No Preference": the barber this attempt picked was taken meanwhile, so try another
+                // free barber in a new transaction up to the retry bound. (If it was the idempotency
+                // key that collided, isSlotConstraintViolation is false and the caller resolves replay.)
+                if (!NO_PREFERENCE_BARBER.equals(request.barberName())
+                        || !SqlStates.isSlotConstraintViolation(ex)
+                        || noPreferenceRetries >= MAX_NO_PREFERENCE_SLOT_RETRIES) {
+                    throw ex;
+                }
+                noPreferenceRetries++;
             }
-            logger.info(
-                    "Booking attempt for {} at {} on {} was a deadlock victim; retrying once.",
-                    LogSanitizer.stripNewlines(request.barberName()),
-                    LogSanitizer.stripNewlines(request.bookingTime()),
-                    request.bookingDate());
-            return createAppointmentInTransaction(request, trimmedKey);
-        } catch (DataIntegrityViolationException ex) {
-            // "No Preference": the barber this attempt picked was taken meanwhile, but another may be
-            // free. A new transaction picks again. (If it was the idempotency key that collided, the
-            // second attempt collides too and the caller resolves the replay.)
-            if (!NO_PREFERENCE_BARBER.equals(request.barberName()) || !SqlStates.isSlotConstraintViolation(ex)) {
-                throw ex;
-            }
-            return createAppointmentInTransaction(request, trimmedKey);
         }
     }
 

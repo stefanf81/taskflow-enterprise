@@ -310,6 +310,8 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
 
     const code = notice.querySelector<HTMLInputElement>('#unconfirmed-email-code')!;
     expect(code.labels?.[0]?.textContent).toContain('jane@example.com');
+    expect(code.hasAttribute('maxlength')).toBe(false);
+    expect(code.getAttribute('aria-describedby')).toBe('unconfirmed-email-code-help');
     code.value = ' ABCDefgh-1234_XY ';
     code.dispatchEvent(new Event('input'));
     const resendButton = Array.from(notice.querySelectorAll('button')).find((button) =>

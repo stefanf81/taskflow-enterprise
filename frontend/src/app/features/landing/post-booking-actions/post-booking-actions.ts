@@ -15,6 +15,7 @@ import { AppointmentsApi } from '../../../core/api/appointments-api';
 import { ReviewsApi } from '../../../core/api/reviews-api';
 import { extractApiError } from '../../../core/api/extract-api-error';
 import { normalizePublicId } from '@taskflow/domain';
+import { rescheduleAvailabilityRequestSchema } from '@taskflow/schemas';
 import { SessionEvents } from '../../../core/session-events';
 import { Alert } from '../../../core/ui/alert';
 import { ReschedulePicker, RescheduleSelection } from '../../../core/ui/reschedule-picker';
@@ -514,13 +515,15 @@ export class PostBookingActionsComponent {
   onChooseNewTime(): void {
     const publicId = normalizePublicId(this.rescheduleModel().publicId);
     const email = this.rescheduleModel().email.trim();
-    if (!publicId || !email || email.length > 100 || this.rescheduleForm().invalid()) {
+    const emailValidation = rescheduleAvailabilityRequestSchema.shape.email.safeParse(email);
+    if (!publicId || !email || !emailValidation.success || this.rescheduleForm().invalid()) {
       this.rescheduleForm().markAsTouched();
       this.showResult(
         'reschedule',
         'error',
-        email.length > 100
-          ? 'Customer email must not exceed 100 characters.'
+        email && !emailValidation.success
+          ? (emailValidation.error.issues[0]?.message ??
+              'Enter your Booking Code and the email you booked with.')
           : 'Enter your Booking Code and the email you booked with.',
       );
       return;

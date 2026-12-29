@@ -79,16 +79,19 @@
       <div class="form-group">
         <label for="booking-email-code" class="form-label">Booking email code</label>
         <input
+          type="text"
           id="booking-email-code"
           class="form-control"
           autocomplete="one-time-code"
           autocapitalize="off"
+          autocorrect="off"
           spellcheck="false"
+          aria-describedby="booking-email-code-help"
           [value]="store.bookingEmailCode()"
           [disabled]="store.isSubmitting()"
           (input)="store.bookingEmailCode.set($any($event.target).value)"
         />
-        <p class="mt-2 text-sm">
+        <p id="booking-email-code-help" class="mt-2 text-sm">
           The code expires after 24 hours. You can resend it after five minutes, up to twice.
         </p>
         <button

@@ -100,17 +100,20 @@
               Booking code sent to {{ unconfirmed.customerEmail }}
             </label>
             <input
+              type="text"
               id="unconfirmed-email-code"
               class="form-control"
               autocomplete="one-time-code"
               autocapitalize="off"
+              autocorrect="off"
               spellcheck="false"
+              aria-describedby="unconfirmed-email-code-help"
               [value]="store.unconfirmedEmailCode()"
               [disabled]="store.isSubmitting()"
               (input)="store.unconfirmedEmailCode.set($any($event.target).value)"
               (keydown.enter)="store.retryUnconfirmed()"
             />
-            <p class="mt-2 text-sm">
+            <p id="unconfirmed-email-code-help" class="mt-2 text-sm">
               The code expires after 24 hours. You can resend it after five minutes, up to twice.
             </p>
             <button

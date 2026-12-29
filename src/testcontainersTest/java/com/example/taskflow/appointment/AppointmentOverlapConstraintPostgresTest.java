@@ -30,8 +30,10 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -313,5 +315,80 @@ class AppointmentOverlapConstraintPostgresTest {
         assertEquals(
                 AppointmentStatus.DENIED,
                 appointmentRepository.findById(denied).orElseThrow().getStatusEnum());
+    }
+
+    /**
+     * H5: measures concurrent "No Preference (First Available)" bookings for the same slot across
+     * all eligible barbers. Verifies the hard guarantees (no sentinel persisted, no double booking,
+     * no unexpected exceptions) and records how many callers succeed under the bounded retry.
+     */
+    @Test
+    void concurrentNoPreferenceBookingsNeverDoubleBookOrFailUnexpectedly() throws Exception {
+        LocalDate day = date.plusWeeks(10);
+        LocalTime slot = LocalTime.of(10, 0);
+        int eligible = (int) barberRepository.findAllByOrderByIdAsc().stream()
+                .filter(b ->
+                        busySlotsService.findConflict(b, day, slot, 30, null).isEmpty())
+                .count();
+        assertTrue(eligible >= 2, "need at least 2 eligible barbers to measure contention, got " + eligible);
+
+        int callers = eligible + 2;
+        ExecutorService pool = Executors.newFixedThreadPool(callers);
+        CountDownLatch ready = new CountDownLatch(callers);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<AppointmentCreationResult>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < callers; i++) {
+                AppointmentCreateRequest req = new AppointmentCreateRequest(
+                        "NoPref Customer " + i,
+                        "nopref-" + i + "@example.com",
+                        "555-06" + i,
+                        AppointmentBookingService.NO_PREFERENCE_BARBER,
+                        day,
+                        "10:00",
+                        CUT);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return bookingService.createAppointment(req, null);
+                }));
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+
+            Set<String> assignedBarbers = new HashSet<>();
+            int created = 0;
+            int rejected = 0;
+            for (Future<AppointmentCreationResult> future : futures) {
+                try {
+                    AppointmentResponse appt = future.get(30, TimeUnit.SECONDS).appointment();
+                    assertFalse(
+                            AppointmentBookingService.NO_PREFERENCE_BARBER.equals(appt.barberName()),
+                            "sentinel must never be persisted");
+                    assertTrue(
+                            assignedBarbers.add(appt.barberName()),
+                            "barber " + appt.barberName() + " was double-booked");
+                    created++;
+                } catch (ExecutionException e) {
+                    assertInstanceOf(
+                            com.example.taskflow.core.InvalidRequestException.class,
+                            e.getCause(),
+                            "unexpected failure under contention: " + e.getCause());
+                    rejected++;
+                }
+            }
+            System.out.println("H5 measurement: eligible=" + eligible + " callers=" + callers + " created=" + created
+                    + " rejected=" + rejected + " assigned=" + assignedBarbers.size());
+            int expectedCreated = Math.min(eligible, 1 + AppointmentBookingService.MAX_NO_PREFERENCE_SLOT_RETRIES);
+            assertEquals(expectedCreated, created, "bounded retries should fill available barbers under contention");
+            assertEquals(callers, created + rejected);
+            assertEquals(
+                    created,
+                    appointmentRepository.findAll().stream()
+                            .filter(a -> day.equals(a.getBookingDate()))
+                            .count());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }
