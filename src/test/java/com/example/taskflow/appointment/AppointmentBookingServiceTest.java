@@ -372,6 +372,22 @@ class AppointmentBookingServiceTest extends AppointmentServiceTestSupport {
     }
 
     @Test
+    void aNoPreferenceIdempotencyCollisionReplaysWithoutAnotherInsertAttempt() {
+        Appointment winner = appointment(42, AppointmentStatus.PENDING, TOMORROW, "10:00");
+        when(appointmentRepository.findByIdempotencyKey("race-key")).thenReturn(null, winner);
+        when(appointmentRepository.save(any(Appointment.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "duplicate idempotency key", new java.sql.SQLException("duplicate key", "23505")));
+
+        AppointmentCreationResult result = bookingService.createAppointment(
+                request(AppointmentBookingService.NO_PREFERENCE_BARBER, TOMORROW, "10:00"), "race-key");
+
+        assertTrue(result.replayed());
+        assertEquals(42L, result.appointment().id());
+        verify(appointmentRepository).save(any(Appointment.class));
+    }
+
+    @Test
     void aNoPreferenceBookingStopsRetryingSlotCollisionsAtTheBound() {
         when(barberDirectory.findAllForBooking()).thenReturn(List.of(alex));
         when(appointmentRepository.save(any(Appointment.class)))

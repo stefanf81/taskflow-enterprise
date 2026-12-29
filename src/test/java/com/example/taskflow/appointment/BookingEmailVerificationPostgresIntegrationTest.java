@@ -27,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -62,6 +63,9 @@ class BookingEmailVerificationPostgresIntegrationTest {
     private ApplicationEventPublisher events;
 
     @Autowired
+    private BookingEmailResender resender;
+
+    @Autowired
     private SchedulerProperties schedulers;
 
     @Autowired
@@ -95,6 +99,63 @@ class BookingEmailVerificationPostgresIntegrationTest {
     }
 
     @Test
+    void resendCannotBookAfterTheCustomerVerifiesTheirAccount() throws Exception {
+        String email = "resend-verified@example.test";
+        String password = "customer-pass-888";
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fullName":"Resend Customer","email":"%s","password":"%s","phone":"555-0123"}
+                                """.formatted(email, password)))
+                .andExpect(status().isCreated());
+        var login = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s"}
+                                """.formatted(email, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String authorization =
+                "Bearer " + login.getResponse().getCookie("access_token").getValue();
+        var booking = bookingRequest(email, "resend-verified").header("Authorization", authorization);
+        mvc.perform(booking).andExpect(status().is(428));
+
+        String verificationMail = jdbc.queryForObject("""
+                SELECT message FROM notification_outbox
+                WHERE recipient = ? AND message LIKE 'Subject: Your verification code - %'
+                """, String.class, email);
+        var accountCode = Pattern.compile("Enter (\\d{6})").matcher(verificationMail);
+        assertThat(accountCode.find()).isTrue();
+        mvc.perform(post("/api/v1/auth/verify-email")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"code":"%s"}
+                                """.formatted(accountCode.group(1))))
+                .andExpect(status().isNoContent());
+
+        jdbc.update("""
+                UPDATE notification_outbox SET status = 'SENT'
+                WHERE recipient = ? AND message LIKE 'Subject: Your booking code - %'
+                """, email);
+        clock.advance(Duration.ofMinutes(5));
+        mvc.perform(post("/api/v1/appointments/public/booking-email/resend")
+                        .header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s"}
+                                """.formatted(email)))
+                .andExpect(status().isNoContent());
+        assertThat(bookingCount(email)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT status FROM notification_outbox
+                WHERE recipient = ? AND message LIKE 'Subject: Your booking code - %'
+                """, String.class, email)).isEqualTo("PENDING");
+        mvc.perform(booking).andExpect(status().isCreated());
+        assertThat(bookingCount(email)).isEqualTo(1);
+    }
+
+    @Test
     void resendRequeuesTheSameCodeAfterCooldownAndStopsAtTheLimit() {
         String email = "resend@example.test";
         assertThat(verification.confirmOrSend(email, null)).isFalse();
@@ -121,10 +182,39 @@ class BookingEmailVerificationPostgresIntegrationTest {
     }
 
     @Test
+    void resendDoesNotChargeForQueuedProcessingOrMissingMail() {
+        String email = "resend-unavailable@example.test";
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        String code = latestCode(email);
+
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(mailStatus(email)).isEqualTo("PENDING");
+        jdbc.update("UPDATE notification_outbox SET status = 'PROCESSING' WHERE recipient = ?", email);
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(mailStatus(email)).isEqualTo("PROCESSING");
+        String moved = "missing@example.test";
+        jdbc.update("UPDATE notification_outbox SET recipient = ? WHERE recipient = ?", moved, email);
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(outboxCount(email)).isZero();
+        jdbc.update("UPDATE notification_outbox SET status = 'SENT', recipient = ? WHERE recipient = ?", email, moved);
+
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(mailStatus(email)).isEqualTo("PENDING");
+        clock.advance(Duration.ofMinutes(5));
+        jdbc.update("UPDATE notification_outbox SET status = 'SENT' WHERE recipient = ?", email);
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(mailStatus(email)).isEqualTo("PENDING");
+        assertThat(latestCode(email)).isEqualTo(code);
+    }
+
+    @Test
     void postgresSerializesChallengeIssuanceAcrossIndependentServiceInstances() throws Exception {
         String email = "concurrent@example.test";
-        var replica =
-                new BookingEmailVerification(jdbc, new BookingEmailLock(jdbc), events, clock, schedulers, transactions);
+        var replica = new BookingEmailVerification(
+                jdbc, new BookingEmailLock(jdbc), events, resender, clock, schedulers, transactions);
         var ready = new CountDownLatch(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> requestConcurrently(verification, email, ready));
@@ -149,6 +239,24 @@ class BookingEmailVerificationPostgresIntegrationTest {
         assertThat(outboxCount(email)).isEqualTo(1);
     }
 
+    @Test
+    void rollbackDoesNotSpendResendAllowanceOrRequeueMail() {
+        String email = "resend-rollback@example.test";
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        jdbc.update("UPDATE notification_outbox SET status = 'SENT' WHERE recipient = ?", email);
+        clock.advance(Duration.ofMinutes(5));
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            assertThat(verification.confirmOrSend(email, null)).isFalse();
+            assertThat(mailStatus(email)).isEqualTo("PENDING");
+            status.setRollbackOnly();
+        });
+
+        assertThat(mailStatus(email)).isEqualTo("SENT");
+        assertThat(verification.confirmOrSend(email, null)).isFalse();
+        assertThat(mailStatus(email)).isEqualTo("PENDING");
+    }
+
     private static boolean requestConcurrently(BookingEmailVerification service, String email, CountDownLatch ready)
             throws InterruptedException {
         ready.countDown();
@@ -157,7 +265,15 @@ class BookingEmailVerificationPostgresIntegrationTest {
     }
 
     private ResultActions book(String email, String key, String code) throws Exception {
-        var request = post("/api/v1/appointments")
+        var request = bookingRequest(email, key);
+        if (code != null) {
+            request.header("X-Booking-Email-Code", code);
+        }
+        return mvc.perform(request);
+    }
+
+    private MockHttpServletRequestBuilder bookingRequest(String email, String key) {
+        return post("/api/v1/appointments")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("Idempotency-Key", key)
                 .content("""
@@ -165,10 +281,6 @@ class BookingEmailVerificationPostgresIntegrationTest {
                          "barberName":"No Preference (First Available)","serviceType":"Classic Haircut",
                          "bookingDate":"2030-05-16","bookingTime":"10:00"}
                         """.formatted(email));
-        if (code != null) {
-            request.header("X-Booking-Email-Code", code);
-        }
-        return mvc.perform(request);
     }
 
     private int bookingCount(String email) {

@@ -131,7 +131,10 @@ class SecurityConfig {
                         // A verified browser session can stand in for the emailed booking code.
                         // Only guests and clients without ambient credentials may skip CSRF.
                         new AndRequestMatcher(
-                                PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/appointments"),
+                                new OrRequestMatcher(
+                                        PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/api/v1/appointments"),
+                                        PathPatternRequestMatcher.pathPattern(
+                                                HttpMethod.POST, "/api/v1/appointments/public/booking-email/resend")),
                                 request -> !hasCredentialCookies(request)),
                         PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, "/api/v1/appointments/public/cancel/*"),
                         PathPatternRequestMatcher.pathPattern(
@@ -230,7 +233,10 @@ class SecurityConfig {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/appointments/public/calendar/*")
                         .permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/appointments")
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/appointments",
+                                "/api/v1/appointments/public/booking-email/resend")
                         .permitAll()
                         // Before the public catalog rules: first match wins, and /retired lists services
                         // that are not public.

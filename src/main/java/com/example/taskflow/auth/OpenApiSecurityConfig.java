@@ -52,6 +52,7 @@ class OpenApiSecurityConfig {
             "POST /api/v1/appointments/public/reschedule/{publicId}/availability",
             "POST /api/v1/appointments/public/calendar/{publicId}",
             "POST /api/v1/appointments",
+            "POST /api/v1/appointments/public/booking-email/resend",
             "GET /api/v1/catalog",
             "GET /api/v1/catalog/{id}",
             "GET /api/v1/catalog/products",

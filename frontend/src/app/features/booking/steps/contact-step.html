@@ -99,7 +99,7 @@
           appButton="secondary"
           class="mt-2"
           [disabled]="store.isSubmitting()"
-          (click)="store.submitBooking(true)"
+          (click)="store.resendBookingEmailCode()"
         >
           Resend booking code
         </button>

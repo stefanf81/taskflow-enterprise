@@ -243,6 +243,21 @@ class AppointmentController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/public/booking-email/resend")
+    @Operation(summary = "Request another delivery of a booking email code (Guest Access)")
+    @ApiResponses({
+        @ApiResponse(
+                responseCode = "204",
+                description = "Request processed; no booking is created and mail eligibility is not disclosed"),
+        @ApiResponse(responseCode = "400", description = "Invalid email")
+    })
+    public ResponseEntity<Void> resendBookingEmailCode(@Valid @RequestBody BookingEmailResendRequest request) {
+        if (bookingProperties.requireEmailVerification()) {
+            bookingEmailVerification.confirmOrSend(request.email(), null);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping
     @Operation(summary = "Create/Book a new appointment (Guest Access)")
     @ApiResponses(

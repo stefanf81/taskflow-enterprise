@@ -354,7 +354,9 @@ class NotificationOutboxIntegrationTest {
         NotificationOutbox expiredBookingSent =
                 enqueueSensitiveAt("expired.booking@x.test", "SENT", base.minusHours(25), nowInstant.minusSeconds(60));
         NotificationOutbox activeBookingSent =
-                enqueueSensitiveAt("active.booking@x.test", "SENT", base.minusHours(25), nowInstant.plusSeconds(300));
+                enqueueSensitiveAt("active.booking@x.test", "SENT", base.minusDays(31), nowInstant.plusSeconds(300));
+        NotificationOutbox activeBookingAbandoned = abandon(
+                enqueueSensitiveAt("active.dead@x.test", "FAILED", base.minusDays(31), nowInstant.plusSeconds(300)));
         NotificationOutbox recentSensitiveSent =
                 enqueueSensitiveAt("recent.code@x.test", "SENT", base.minusHours(23), null);
         NotificationOutbox oldSensitiveAbandoned =
@@ -373,6 +375,7 @@ class NotificationOutboxIntegrationTest {
         assertTrue(
                 outbox.findById(activeBookingSent.getId()).isPresent(),
                 "booking code rows whose challenge is still active must remain for resend");
+        assertTrue(outbox.findById(activeBookingAbandoned.getId()).isPresent());
         assertTrue(outbox.findById(recentSensitiveSent.getId()).isPresent());
         assertTrue(outbox.findById(oldSensitiveAbandoned.getId()).isEmpty());
         assertTrue(outbox.findById(oldSensitiveRetryable.getId()).isPresent());

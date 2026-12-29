@@ -341,6 +341,20 @@
         ],
         "type": "object"
       },
+      "BookingEmailResendRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "maxLength": 100,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "type": "object"
+      },
       "CalendarAppointmentResponse": {
         "properties": {
           "barberName": {
@@ -1610,6 +1624,41 @@
           }
         },
         "summary": "Subscribe to administrator appointment update events",
+        "tags": [
+          "Barber Appointment Management System"
+        ]
+      }
+    },
+    "/api/v1/appointments/public/booking-email/resend": {
+      "post": {
+        "operationId": "resendBookingEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingEmailResendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Request processed; no booking is created and mail eligibility is not disclosed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid email"
+          }
+        },
+        "security": [],
+        "summary": "Request another delivery of a booking email code (Guest Access)",
         "tags": [
           "Barber Appointment Management System"
         ]

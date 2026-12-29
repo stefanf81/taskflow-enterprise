@@ -122,6 +122,19 @@ class SecurityAuthorizationIntegrationTest {
         mockMvc.perform(get("/actuator/info")).andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void bookingEmailResendIsPublicButProtectsCookieRequests() throws Exception {
+        String path = "/api/v1/appointments/public/booking-email/resend";
+        String body = "{\"email\":\"customer@taskflow.com\"}";
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post(path)
+                        .cookie(new Cookie("access_token", customerToken.substring("Bearer ".length())))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+    }
+
     /** The former permitAll + CSRF exemption for the (never served) H2 console are gone: deny-by-default applies. */
     @Test
     void anonymous_h2ConsolePathIsNeitherPermittedNorCsrfExempt() throws Exception {

@@ -15,6 +15,7 @@ import {
   appointmentCreateSchema,
   appointmentResponseSchema,
   appointmentUpdateSchema,
+  bookingEmailResendRequestSchema,
   busySlotsResponseSchema,
   calendarExportRequestSchema,
   calendarExportResponseSchema,
@@ -72,6 +73,16 @@ export class AppointmentsApi {
           map((raw) => parseResponse(appointmentResponseSchema, raw, 'POST /api/v1/appointments')),
         );
     });
+  }
+
+  resendBookingEmailCode(email: string): Observable<void> {
+    return defer(() =>
+      this.http.post<void>(
+        `${this.base}/public/booking-email/resend`,
+        parseRequest(bookingEmailResendRequestSchema, { email }),
+        { context: new HttpContext().set(PUBLIC_REQUEST, true) },
+      ),
+    );
   }
 
   /**
