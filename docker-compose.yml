@@ -189,8 +189,8 @@ services:
       # rate-limit bucket). Change it together with the frontend-tier subnet.
       - APP_TRUSTED_PROXY_REGEX=^172\.30\.0\.\d{1,3}$
       - APP_REQUIRE_STRONG_ADMIN_PASSWORD=true
-      # The mail guard is off: this stack simulates delivery, so a customer's verification code
-      # (ADR-025) is read in the admin's Notifications tab. Real deployments leave this unset.
+      # The default local stack simulates delivery. The E2E override sends mail to Mailpit.
+      # Real deployments leave the guard enabled.
       - APP_REQUIRE_NOTIFICATION_DELIVERY=${APP_REQUIRE_NOTIFICATION_DELIVERY:-false}
       - APP_REQUIRE_METRICS_SCRAPE_TOKEN=${APP_REQUIRE_METRICS_SCRAPE_TOKEN:-false}
       # Optional non-secret runtime toggles forwarded explicitly from .env (since env_file is not used).

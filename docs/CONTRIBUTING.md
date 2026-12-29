@@ -135,11 +135,17 @@ Install the browser required by Playwright once per machine:
 ./gradlew test              # Backend tests on PostgreSQL (Docker, or TASKFLOW_TEST_POSTGRES_URL)
 ./gradlew testcontainersTest # PostgreSQL tests (requires Docker)
 cd frontend && npm test     # Frontend unit tests
-cd frontend && npm run e2e  # Playwright E2E tests (starts its own dev server)
+cd frontend && npm run e2e  # Playwright E2E tests (starts its own dev server; see SMTP setup below)
 cd frontend && npm run e2e:docker  # Playwright E2E with auto-spinup and teardown of Docker stack
 ./scripts/verify.sh --quick  # Lint, formatting, types, OpenAPI baseline, unit tests, backend check
 ./scripts/verify.sh          # Also PostgreSQL tests, the image build and production-ingress Playwright
 ```
+
+For the full Playwright suite against a manually started backend, run a disposable Mailpit inbox
+with SMTP on `127.0.0.1:1025` and its HTTP API on `127.0.0.1:8025`. Start the backend with
+`APP_NOTIFICATION_GATEWAY=smtp`, `APP_NOTIFICATION_SMTP_HOST=127.0.0.1`,
+`APP_NOTIFICATION_SMTP_PORT=1025`, `APP_NOTIFICATION_SMTP_FROM=bookings@example.test` and
+`APP_NOTIFICATION_SMTP_START_TLS=false`. The Docker E2E stack and CI supply this inbox automatically.
 
 Full mode refuses to start while Compose containers exist or the Compose ports are taken
 (stop them with `./scripts/stop-docker.sh`), builds a fresh stack, and always tears it down again,
