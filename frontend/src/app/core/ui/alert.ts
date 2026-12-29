@@ -38,7 +38,7 @@ const ICONS: Record<AlertTone, string> = {
   imports: [Icon],
   template: `
     <app-icon [icon]="icon()" class="size-5 shrink-0" />
-    <div class="flex-1 leading-normal font-medium"><ng-content /></div>
+    <div class="min-w-0 flex-1 leading-normal font-medium"><ng-content /></div>
     <ng-content select="[alertAction]" />
     @if (dismissible()) {
       <button

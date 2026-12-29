@@ -302,7 +302,10 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     const notice = el().querySelector('.unconfirmed-booking')!;
     expect(notice.textContent).toContain('October 13, 2026 at');
     expect(notice.textContent).toContain('3:00 PM');
-    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    const retryButton = Array.from(notice.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Try again'),
+    )!;
+    retryButton.click();
     httpMock
       .expectOne('/api/v1/appointments')
       .flush(null, { status: 428, statusText: 'Precondition Required' });
@@ -324,7 +327,7 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     resend.flush(null, { status: 204, statusText: 'No Content' });
     await render();
 
-    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    retryButton.click();
     const replay = httpMock.expectOne('/api/v1/appointments');
     expect(replay.request.body).toEqual(lost.request.body);
     expect(replay.request.headers.get('Idempotency-Key')).toBe(

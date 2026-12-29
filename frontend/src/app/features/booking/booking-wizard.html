@@ -89,20 +89,20 @@
     <!-- Shown on every step: going back shows the guest's own booking as a taken slot, and picking
          another one would book twice. -->
     @if (store.unconfirmedBooking(); as unconfirmed) {
-      <app-alert tone="error" class="unconfirmed-booking mb-6">
+      <app-alert tone="error" class="unconfirmed-booking mb-6 items-start">
         We did not get an answer for your booking on
         {{ formatLocalDate(unconfirmed.bookingDate) }} at
         {{ formatTime12Hour(unconfirmed.bookingTime) }}, so it may already be reserved. Try again to
         confirm it before you pick another time: it will not be booked twice.
         @if (store.unconfirmedNeedsEmailCode()) {
           <div class="mt-2">
-            <label for="unconfirmed-email-code" class="form-label">
+            <label for="unconfirmed-email-code" class="form-label block wrap-anywhere">
               Booking code sent to {{ unconfirmed.customerEmail }}
             </label>
             <input
               type="text"
               id="unconfirmed-email-code"
-              class="form-control"
+              class="form-control w-full"
               autocomplete="one-time-code"
               autocapitalize="off"
               autocorrect="off"
@@ -116,26 +116,28 @@
             <p id="unconfirmed-email-code-help" class="mt-2 text-sm">
               The code expires after 24 hours. You can resend it after five minutes, up to twice.
             </p>
+          </div>
+        }
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            appButton="secondary"
+            [disabled]="store.isSubmitting()"
+            (click)="store.retryUnconfirmed()"
+          >
+            {{ store.isSubmitting() ? 'Trying…' : 'Try again' }}
+          </button>
+          @if (store.unconfirmedNeedsEmailCode()) {
             <button
               type="button"
               appButton="secondary"
-              class="mt-2"
               [disabled]="store.isSubmitting()"
               (click)="store.resendBookingEmailCode()"
             >
               Resend booking code
             </button>
-          </div>
-        }
-        <button
-          type="button"
-          appButton="secondary"
-          alertAction
-          [disabled]="store.isSubmitting()"
-          (click)="store.retryUnconfirmed()"
-        >
-          {{ store.isSubmitting() ? 'Trying…' : 'Try again' }}
-        </button>
+          }
+        </div>
       </app-alert>
     }
 
