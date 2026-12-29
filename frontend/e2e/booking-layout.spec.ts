@@ -41,6 +41,43 @@ test.describe('on a phone', () => {
     const scrollable = await strip.evaluate((el) => el.scrollWidth > el.clientWidth);
     expect(scrollable).toBe(true);
   });
+
+  test('booking recovery keeps the code and actions on screen with a long email', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.route('**/api/v1/appointments', (route) => route.fulfill({ status: 428 }));
+    await page.route('**/api/v1/appointments', (route) => route.abort(), { times: 1 });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: /Midnight Skin Fade/ }).click();
+    const next = page.getByRole('button', { name: 'Next →' });
+    await next.click();
+    await page.locator('.date-chip-btn').last().click();
+    await page.locator('.time-slots-grid .slot-picker-btn:enabled').first().click();
+    await next.click();
+    await page.locator('#customerName').fill('Recovery Test');
+    await page
+      .locator('#customerEmail')
+      .fill('firefox.visual.inspection+longbookingemailaddress20261229@inspection-example.test');
+    await page.locator('#customerPhone').fill('555-0199');
+    await page.getByRole('button', { name: 'Confirm & Request Booking' }).click();
+
+    const recovery = page.locator('.unconfirmed-booking');
+    const retry = recovery.getByRole('button', { name: 'Try again', exact: true });
+    await retry.click();
+    const code = recovery.getByRole('textbox', { name: /Booking code sent to/ });
+    const resend = recovery.getByRole('button', { name: 'Resend booking code' });
+    await expect(code).toBeVisible();
+    await expect(resend).toBeEnabled();
+    const bounds = (await recovery.boundingBox())!;
+    for (const control of [code, retry, resend]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
 });
 
 test.describe('on a desktop', () => {

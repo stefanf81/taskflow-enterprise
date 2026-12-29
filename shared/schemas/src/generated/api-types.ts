@@ -96,6 +96,10 @@ export interface BarberTimeOffResponse {
   startDate: string;
 }
 
+export interface BookingEmailResendRequest {
+  email: string;
+}
+
 export interface CalendarAppointmentResponse {
   barberName: string;
   bookingDate: string;

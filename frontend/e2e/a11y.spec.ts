@@ -13,32 +13,46 @@ import { expect, test, type APIRequestContext, type Page, type Request } from '@
  * (csrf/me/login/register/logout) at 20/min per IP, and the whole E2E suite
  * shares one IP. The journeys therefore run inside a SINGLE page session so
  * the a11y gate costs 8 auth requests instead of ~11 (which previously starved
- * the functional suite and produced spurious 429s). Two of them read and enter
- * the e-mailed verification code (issue #215).
+ * the functional suite and produced spurious 429s). The verification code
+ * (issue #215) comes from the disposable SMTP inbox.
  *
  * Playwright's `bypassCSP` setting (see playwright.config.ts) is required so
  * the injected axe script can execute behind the production CSP.
  */
-/**
- * The verification code e-mailed to {@code email} at registration (issue #215), read back the way an
- * operator could: from the admin-only outbox listing, with a bearer token in a separate request
- * context so the page's customer session is untouched.
- */
 async function verificationCodeFor(request: APIRequestContext, email: string): Promise<string> {
-  const login = await request.post('/api/v1/auth/mobile/login', {
-    data: { username: 'admin', password: 'admin-password' },
-  });
-  expect(login.ok()).toBe(true);
-  const { accessToken } = (await login.json()) as { accessToken: string };
-  const outbox = await request.get('/api/v1/notifications', {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  expect(outbox.ok()).toBe(true);
-  const mails = (await outbox.json()) as { recipient: string; message: string }[];
-  const code = mails
-    .filter((mail) => mail.recipient === email)
-    .map((mail) => /Enter (\d{6}) to confirm/.exec(mail.message)?.[1])
-    .find((match) => match !== undefined);
+  const inbox = 'http://127.0.0.1:8025';
+  let messageId: string | undefined;
+  // The backend's mail relay runs every 30 seconds. Search by the test's unique recipient
+  // so concurrent tests and anything already in the disposable inbox cannot supply the code.
+  await expect
+    .poll(
+      async () => {
+        const search = await request.get(`${inbox}/api/v1/search`, {
+          params: { query: `to:${email}` },
+        });
+        expect(search.ok(), 'Mailpit search should succeed').toBe(true);
+        const { messages } = (await search.json()) as {
+          messages: { ID: string; Subject: string; To: { Address: string }[] }[];
+        };
+        messageId = messages.find(
+          (mail) =>
+            mail.Subject === 'Your verification code' &&
+            mail.To.some((recipient) => recipient.Address === email),
+        )?.ID;
+        return messageId !== undefined;
+      },
+      {
+        timeout: 45_000,
+        intervals: [1000, 2000],
+        message: `verification email delivered to ${email}`,
+      },
+    )
+    .toBe(true);
+
+  const response = await request.get(`${inbox}/api/v1/message/${encodeURIComponent(messageId!)}`);
+  expect(response.ok(), 'Mailpit should return the delivered verification email').toBe(true);
+  const { Text } = (await response.json()) as { Text: string };
+  const code = /Enter (\d{6}) to confirm/.exec(Text)?.[1];
   expect(code, `a verification code e-mailed to ${email}`).toBeDefined();
   return code!;
 }

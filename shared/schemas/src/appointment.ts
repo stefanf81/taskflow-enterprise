@@ -173,6 +173,8 @@ export const cancelRequestSchema = object({
 
 export type CancelRequest = zInfer<typeof cancelRequestSchema>;
 
+export const bookingEmailResendRequestSchema = object({ email: cancelRequestSchema.shape.email });
+
 export const calendarExportRequestSchema = object({
   email: string().check(
     trim(),

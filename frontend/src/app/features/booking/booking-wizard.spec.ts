@@ -302,7 +302,10 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     const notice = el().querySelector('.unconfirmed-booking')!;
     expect(notice.textContent).toContain('October 13, 2026 at');
     expect(notice.textContent).toContain('3:00 PM');
-    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    const retryButton = Array.from(notice.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Try again'),
+    )!;
+    retryButton.click();
     httpMock
       .expectOne('/api/v1/appointments')
       .flush(null, { status: 428, statusText: 'Precondition Required' });
@@ -318,16 +321,13 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
       button.textContent?.includes('Resend booking code'),
     )!;
     resendButton.click();
-    const resend = httpMock.expectOne('/api/v1/appointments');
-    expect(resend.request.body).toEqual(lost.request.body);
-    expect(resend.request.headers.get('Idempotency-Key')).toBe(
-      lost.request.headers.get('Idempotency-Key'),
-    );
-    expect(resend.request.headers.has('X-Booking-Email-Code')).toBe(false);
-    resend.flush(null, { status: 428, statusText: 'Precondition Required' });
+    const resend = httpMock.expectOne('/api/v1/appointments/public/booking-email/resend');
+    expect(resend.request.body).toEqual({ email: 'jane@example.com' });
+    httpMock.expectNone('/api/v1/appointments');
+    resend.flush(null, { status: 204, statusText: 'No Content' });
     await render();
 
-    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    retryButton.click();
     const replay = httpMock.expectOne('/api/v1/appointments');
     expect(replay.request.body).toEqual(lost.request.body);
     expect(replay.request.headers.get('Idempotency-Key')).toBe(

@@ -379,8 +379,10 @@ class AppointmentOverlapConstraintPostgresTest {
             }
             System.out.println("H5 measurement: eligible=" + eligible + " callers=" + callers + " created=" + created
                     + " rejected=" + rejected + " assigned=" + assignedBarbers.size());
-            int expectedCreated = Math.min(eligible, 1 + AppointmentBookingService.MAX_NO_PREFERENCE_SLOT_RETRIES);
-            assertEquals(expectedCreated, created, "bounded retries should fill available barbers under contention");
+            int minimumCreated = Math.min(eligible, 1 + AppointmentBookingService.MAX_NO_PREFERENCE_SLOT_RETRIES);
+            assertTrue(
+                    created >= minimumCreated && created <= eligible,
+                    "expected between " + minimumCreated + " and " + eligible + " bookings; got " + created);
             assertEquals(callers, created + rejected);
             assertEquals(
                     created,

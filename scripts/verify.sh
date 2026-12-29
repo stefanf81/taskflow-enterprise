@@ -129,7 +129,7 @@ assert_fresh_stack() {
     return 1
   fi
   # Read port bindings from Compose rather than duplicating them in this script.
-  docker compose config --format json | node scripts/check-verification-ports.cjs
+  docker compose -f docker-compose.yml -f docker-compose.e2e.yml config --format json | node scripts/check-verification-ports.cjs
 }
 
 if [ "$QUICK" = false ]; then

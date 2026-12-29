@@ -146,7 +146,7 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     /** Retention: deletes delivered rows enqueued before the cutoff. Returns the number deleted. */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("DELETE FROM NotificationOutbox n WHERE n.status = 'SENT' AND n.sentAt < :cutoff")
+    @Query("DELETE FROM NotificationOutbox n WHERE n.sensitive = false AND n.status = 'SENT' AND n.sentAt < :cutoff")
     int deleteSentBefore(@Param("cutoff") LocalDateTime cutoff);
 
     /**
@@ -166,7 +166,8 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
      */
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("DELETE FROM NotificationOutbox n WHERE n.status = 'FAILED' AND n.retryCount >= :max AND n.sentAt < :cutoff")
+    @Query("DELETE FROM NotificationOutbox n WHERE n.sensitive = false AND n.status = 'FAILED' "
+            + "AND n.retryCount >= :max AND n.sentAt < :cutoff")
     int deleteAbandonedBefore(@Param("max") int maxAttempts, @Param("cutoff") LocalDateTime cutoff);
 
     /**

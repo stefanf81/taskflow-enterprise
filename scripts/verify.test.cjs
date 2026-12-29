@@ -31,7 +31,7 @@ case "$name" in
   docker)
     case "$*" in
       'compose ps --all --quiet') [ "$EXISTING" = 0 ] || echo existing ;;
-      'compose config --format json') printf '%s\n' "$PORT_CONFIG" ;;
+      'compose -f docker-compose.yml -f docker-compose.e2e.yml config --format json') printf '%s\n' "$PORT_CONFIG" ;;
       'context inspect --format {{.Endpoints.docker.Host}}') printf '%s\n' "$DOCKER_ENDPOINT" ;;
     esac ;;
   uname) printf '%s\n' "$PLATFORM" ;;

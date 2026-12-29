@@ -731,9 +731,8 @@ export class BookingStore {
   }
 
   // Submit Guest Booking (Client Calendar Interface)
-  submitBooking(resendCode = false): void {
+  submitBooking(): void {
     if (this.isSubmitting() || this.unconfirmed()) return;
-    if (resendCode && !this.needsBookingEmailCode()) return;
     // A submit attempt reveals the message of every contact field, touched or not.
     this.revealContactErrors();
     // Time may have moved on while the form was open (tab left idle past the slot, or
@@ -815,31 +814,61 @@ export class BookingStore {
       this.idempotencyFingerprint = fingerprint;
     }
 
-    const emailCode =
-      !resendCode && this.needsBookingEmailCode() ? this.bookingEmailCode().trim() : undefined;
+    const emailCode = this.needsBookingEmailCode() ? this.bookingEmailCode().trim() : undefined;
     if (emailCode !== undefined && !BOOKING_EMAIL_CODE.test(emailCode)) {
       errorMessage.set('Enter the 16-character booking code from your email.');
       return;
     }
-    this.send({ payload, key: this.idempotencyKey, total: bookedTotal, emailCode }, resendCode);
+    this.send({ payload, key: this.idempotencyKey, total: bookedTotal, emailCode });
   }
 
   /** Sends the booking whose answer was lost again, whatever the wizard shows by now. */
-  retryUnconfirmed(resendCode = false): void {
+  retryUnconfirmed(): void {
     const attempt = this.unconfirmed();
     if (!attempt || this.isSubmitting()) return;
-    if (resendCode && !this.needsRetryCode()) return;
     let emailCode = attempt.emailCode;
-    if (resendCode) {
-      emailCode = undefined;
-    } else if (this.needsRetryCode()) {
+    if (this.needsRetryCode()) {
       emailCode = this.unconfirmedEmailCode().trim();
       if (!BOOKING_EMAIL_CODE.test(emailCode)) {
         this.flash.errorMessage.set('Enter the 16-character booking code from your email.');
         return;
       }
     }
-    this.send({ ...attempt, emailCode }, resendCode);
+    this.send({ ...attempt, emailCode });
+  }
+
+  resendBookingEmailCode(): void {
+    if (this.isSubmitting()) return;
+    const email = this.needsRetryCode()
+      ? this.unconfirmed()?.payload.customerEmail
+      : this.needsBookingEmailCode()
+        ? this.bookingModel().customerEmail.trim()
+        : undefined;
+    if (!email) return;
+
+    const epoch = this.sessionEvents.epoch();
+    const key = this.idempotencyKey;
+    this.isSubmitting.set(true);
+    this.flash.errorMessage.set(null);
+    this.appointmentsApi
+      .resendBookingEmailCode(email)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          if (this.idempotencyKey === key) this.isSubmitting.set(false);
+          if (this.sessionEvents.epoch() !== epoch) return;
+          this.flash.showSuccess(
+            'Check your email for a booking code. If your code is still valid, you can use it.',
+          );
+        },
+        error: (err: unknown) => {
+          if (this.idempotencyKey === key) this.isSubmitting.set(false);
+          if (this.sessionEvents.epoch() !== epoch) return;
+          this.flash.errorMessage.set(
+            extractApiError(err, 'Could not request a booking code. Please try again.'),
+          );
+        },
+      });
   }
 
   private clearUnconfirmed(): void {
@@ -848,7 +877,7 @@ export class BookingStore {
     this.unconfirmedEmailCode.set('');
   }
 
-  private send(attempt: BookingAttempt, resendCode: boolean): void {
+  private send(attempt: BookingAttempt): void {
     const { payload, key, total, emailCode } = attempt;
     const errorMessage = this.flash.errorMessage;
     const epoch = this.sessionEvents.epoch();
@@ -896,16 +925,14 @@ export class BookingStore {
             this.isSubmitting.set(false);
             if (this.unconfirmed()?.key === key) {
               this.needsRetryCode.set(true);
-              if (!resendCode) this.unconfirmedEmailCode.set('');
+              this.unconfirmedEmailCode.set('');
               errorMessage.set(
-                resendCode
-                  ? 'Check the original booking email. Your existing code is still valid until it expires.'
-                  : 'Check the original booking email for a valid code to confirm your reservation.',
+                'Check the original booking email for a valid code to confirm your reservation.',
               );
               return;
             }
             this.challengedEmail.set(payload.customerEmail.toLowerCase());
-            if (!resendCode) this.bookingEmailCode.set('');
+            this.bookingEmailCode.set('');
             errorMessage.set(
               emailCode
                 ? 'That booking code did not match or has expired. Check your email and try again.'

@@ -6,8 +6,9 @@ in the separate GitOps repository: customers open their bookings with an emailed
 instance that delivers no mail would lock all of them out. The `prod` profile therefore **refuses to
 start** with the simulated gateway. Set the variables below **before** rolling out a version with that
 check. Disposable CI/E2E stacks that run `prod` without mail opt out with
-`APP_REQUIRE_NOTIFICATION_DELIVERY=false` (`app.notification.require-delivery`); they log a warning, and
-the codes can be read in the admin's Notifications tab. Real deployments must not.
+`APP_REQUIRE_NOTIFICATION_DELIVERY=false` (`app.notification.require-delivery`) and log a warning.
+Verification codes are hidden in the admin's Notifications tab. Playwright's CI and Docker stacks
+deliver to a disposable Mailpit inbox instead.
 
 Configure these environment variables using the deployment's secret/config mechanism (never commit
 credentials):

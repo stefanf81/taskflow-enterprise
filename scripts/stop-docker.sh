@@ -23,8 +23,8 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 echo "🔌 Shutting down containers and removing temporary networks..."
-# Brings down the containers and the frontend-tier/backend-tier networks.
+# Include the optional Playwright inbox, if the stack was started with --e2e.
 # Note: Named volumes (pgdata, redisdata) are inherently preserved by default.
-docker compose down
+docker compose -f docker-compose.yml -f docker-compose.e2e.yml down
 
 echo "✅ App stopped successfully!"

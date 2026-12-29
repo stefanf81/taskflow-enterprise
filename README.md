@@ -69,7 +69,7 @@ npm run docker:stop            # stops the stack, keeps the volumes
 ```
 
 `npm run verify:all` (from the root) and `npm run e2e:docker` (from `frontend/`) select a dedicated
-Compose override for Playwright's development credentials.
+Compose override for Playwright's development credentials and local SMTP inbox.
 
 The mobile app runs against the same backend (`./gradlew bootRun` or the Docker stack); see its
 own repository for the native setup.

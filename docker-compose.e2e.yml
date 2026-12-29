@@ -1,4 +1,4 @@
-# Use only for the local Playwright stack. The frontend stays bound to loopback.
+# Use only for the local Playwright stack. Host ports stay bound to loopback.
 services:
   backend:
     environment:
@@ -8,3 +8,32 @@ services:
       # still read the legacy placeholder variable.
       SPRING_SECURITY_USER_PASSWORD: admin-password
       SPRING_SECURITY_PASSWORD: admin-password
+      APP_NOTIFICATION_GATEWAY: smtp
+      APP_NOTIFICATION_SMTP_HOST: mailpit
+      APP_NOTIFICATION_SMTP_PORT: "1025"
+      APP_NOTIFICATION_SMTP_FROM: bookings@example.test
+      APP_NOTIFICATION_SMTP_USERNAME: ""
+      APP_NOTIFICATION_SMTP_PASSWORD: ""
+      APP_NOTIFICATION_SMTP_SSL: "false"
+      APP_NOTIFICATION_SMTP_START_TLS: "false"
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    # Keep in sync with the Playwright job in .github/workflows/ci.yml.
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    user: "10001:10001"
+    environment:
+      MP_DATABASE: /tmp/mailpit.db
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - backend-tier

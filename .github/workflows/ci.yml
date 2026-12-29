@@ -1090,6 +1090,21 @@ jobs:
           --health-timeout 2s
           --health-retries 30
 
+      mailpit:
+        # Keep in sync with docker-compose.e2e.yml. No messages leave this fixture.
+        image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+        env:
+          MP_DATABASE: /tmp/mailpit.db
+        ports:
+          - "127.0.0.1:1025:1025"
+          - "127.0.0.1:8025:8025"
+        options: >-
+          --user 10001:10001
+          --read-only
+          --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m,uid=10001,gid=10001
+          --cap-drop ALL
+          --security-opt no-new-privileges:true
+
     env:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/taskflow
@@ -1101,6 +1116,11 @@ jobs:
       # prod profile requires REDIS_PASSWORD to be set, and empty means "no authentication".
       # The production-image smoke test below runs Redis with --requirepass.
       REDIS_PASSWORD: ""
+      APP_NOTIFICATION_GATEWAY: smtp
+      APP_NOTIFICATION_SMTP_HOST: 127.0.0.1
+      APP_NOTIFICATION_SMTP_PORT: "1025"
+      APP_NOTIFICATION_SMTP_FROM: bookings@example.test
+      APP_NOTIFICATION_SMTP_START_TLS: "false"
       # Same headroom as verify.sh and `npm run e2e:docker`: all Playwright
       # workers share one client IP and the suite makes ~32 auth requests,
       # past production's 20/min. At 20, 12 csrf/me calls were throttled, and

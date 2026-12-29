@@ -59,6 +59,8 @@ class AppointmentBookingService {
      */
     static final String NO_PREFERENCE_BARBER = BarberService.NO_PREFERENCE;
 
+    static final int MAX_NO_PREFERENCE_SLOT_RETRIES = 4;
+
     private final AppointmentRepository appointmentRepository;
     private final AppointmentChangePublisher changes;
     private final BusySlotsService busySlotsService;
@@ -187,10 +189,9 @@ class AppointmentBookingService {
      * committed (the in-transaction check rejects the slot) or is still running (the insert
      * waits for it and fails with 23P01). Either way the caller gets the slot-collision 400
      * instead of a 503. Lock timeouts and other locking failures are not retried. A "No Preference"
-     * booking that lost its slot is retried once too, for the next free barber (ADR-014).
+     * booking can retry up to four slot collisions in fresh transactions (ADR-014). A committed
+     * idempotency winner is resolved before spending another slot retry.
      */
-    static final int MAX_NO_PREFERENCE_SLOT_RETRIES = 4;
-
     private AppointmentCreationResult createAppointmentRetryingDeadlock(
             AppointmentCreateRequest request, String trimmedKey) {
         boolean deadlockRetried = false;
@@ -209,13 +210,15 @@ class AppointmentBookingService {
                         LogSanitizer.stripNewlines(request.bookingTime()),
                         request.bookingDate());
             } catch (DataIntegrityViolationException ex) {
-                // "No Preference": the barber this attempt picked was taken meanwhile, so try another
-                // free barber in a new transaction up to the retry bound. (If it was the idempotency
-                // key that collided, isSlotConstraintViolation is false and the caller resolves replay.)
                 if (!NO_PREFERENCE_BARBER.equals(request.barberName())
                         || !SqlStates.isSlotConstraintViolation(ex)
                         || noPreferenceRetries >= MAX_NO_PREFERENCE_SLOT_RETRIES) {
                     throw ex;
+                }
+                // A unique violation can be the idempotency key rather than the slot.
+                Appointment existing = trimmedKey == null ? null : lookupByIdempotencyKey(trimmedKey);
+                if (existing != null) {
+                    return replayOrConflict(existing, request, trimmedKey);
                 }
                 noPreferenceRetries++;
             }

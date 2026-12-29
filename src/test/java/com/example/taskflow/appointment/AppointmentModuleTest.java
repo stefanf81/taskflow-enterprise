@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.modulith.test.PublishedEvents;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 
 /**
@@ -28,6 +29,10 @@ import org.springframework.transaction.IllegalTransactionStateException;
 @ApplicationModuleTest(mode = ApplicationModuleTest.BootstrapMode.DIRECT_DEPENDENCIES)
 @TestPropertySource(properties = {"app.rate-limit.enabled=false", "app.schedulers.enabled=false"})
 class AppointmentModuleTest {
+
+    // The notification module implements this port and is outside this slice.
+    @MockitoBean
+    private BookingEmailResender bookingEmailResender;
 
     @Autowired
     private AppointmentService appointments;

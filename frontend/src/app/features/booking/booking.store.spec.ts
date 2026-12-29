@@ -439,15 +439,21 @@ describe('BookingStore', () => {
     expect(store.bookingEmailCode()).toBe('');
 
     store.bookingEmailCode.set('ABCDefgh-1234_XY');
-    store.submitBooking(true);
-    const resend = httpMock.expectOne('/api/v1/appointments');
-    expect(resend.request.body).toEqual(first.request.body);
-    expect(resend.request.headers.get('Idempotency-Key')).toBe(
+    store.resendBookingEmailCode();
+    const resend = httpMock.expectOne('/api/v1/appointments/public/booking-email/resend');
+    expect(resend.request.method).toBe('POST');
+    expect(resend.request.body).toEqual({ email: 'jane@example.com' });
+    httpMock.expectNone('/api/v1/appointments');
+    resend.flush(null, { status: 204, statusText: 'No Content' });
+    expect(store.bookingEmailCode()).toBe('ABCDefgh-1234_XY');
+    expect(store.needsBookingEmailCode()).toBe(true);
+
+    store.submitBooking();
+    const retry = httpMock.expectOne('/api/v1/appointments');
+    expect(retry.request.body).toEqual(first.request.body);
+    expect(retry.request.headers.get('Idempotency-Key')).toBe(
       first.request.headers.get('Idempotency-Key'),
     );
-    expect(resend.request.headers.has('X-Booking-Email-Code')).toBe(false);
-    resend.flush(null, { status: 428, statusText: 'Precondition Required' });
-    expect(store.bookingEmailCode()).toBe('ABCDefgh-1234_XY');
   });
 
   it('refuses a stale slot that was taken since the last availability check', async () => {

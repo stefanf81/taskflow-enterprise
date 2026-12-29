@@ -1,10 +1,11 @@
 package com.example.taskflow.notification;
 
 import com.example.taskflow.appointment.BookingEmailCodeIssuedEvent;
-import com.example.taskflow.appointment.BookingEmailCodeResendRequestedEvent;
+import com.example.taskflow.appointment.BookingEmailResender;
 import com.example.taskflow.auth.EmailVerificationCodeIssuedEvent;
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import org.slf4j.Logger;
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Component;
  * usual, and the customer asks for a new code.
  */
 @Component
-class VerificationCodeNotifier {
+class VerificationCodeNotifier implements BookingEmailResender {
 
     private static final Logger logger = LoggerFactory.getLogger(VerificationCodeNotifier.class);
 
@@ -77,10 +78,9 @@ class VerificationCodeNotifier {
         outboxRepository.save(mail);
     }
 
-    @EventListener
-    void onBookingCodeResendRequested(BookingEmailCodeResendRequestedEvent event) {
+    @Override
+    public boolean requeue(String email, Instant expiresAt) {
         // The challenge stores epoch milliseconds; historical outbox timestamps keep fractions.
-        outboxRepository.requeueBookingVerification(
-                event.email(), event.expiresAt(), event.expiresAt().plusMillis(1));
+        return outboxRepository.requeueBookingVerification(email, expiresAt, expiresAt.plusMillis(1)) > 0;
     }
 }

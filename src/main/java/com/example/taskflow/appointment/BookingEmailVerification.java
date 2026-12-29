@@ -25,11 +25,12 @@ class BookingEmailVerification {
     private static final Duration RESEND_INTERVAL = Duration.ofMinutes(5);
     private static final int MAX_SENDS = 3;
 
-    private record Challenge(String codeHash, long expiresAtMillis) {}
+    private record Challenge(String codeHash, long expiresAtMillis, int sendCount, long nextResendAtMillis) {}
 
     private final JdbcTemplate jdbc;
     private final BookingEmailLock databaseLock;
     private final ApplicationEventPublisher events;
+    private final BookingEmailResender resender;
     private final Clock clock;
     private final SchedulerProperties schedulers;
     private final TransactionTemplate transactions;
@@ -40,12 +41,14 @@ class BookingEmailVerification {
             JdbcTemplate jdbc,
             BookingEmailLock databaseLock,
             ApplicationEventPublisher events,
+            BookingEmailResender resender,
             Clock clock,
             SchedulerProperties schedulers,
             PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.databaseLock = databaseLock;
         this.events = events;
+        this.resender = resender;
         this.clock = clock;
         this.schedulers = schedulers;
         transactions = new TransactionTemplate(transactionManager);
@@ -60,9 +63,16 @@ class BookingEmailVerification {
                 Instant now = clock.instant();
                 String emailHash = HexFormat.of().formatHex(hash(BookingEmailLock.key(email)));
                 Challenge current = jdbc.query(
-                        "SELECT code_hash, expires_at_ms FROM booking_email_challenges "
-                                + "WHERE email_hash = ? AND expires_at_ms > ?",
-                        rs -> rs.next() ? new Challenge(rs.getString(1), rs.getLong(2)) : null,
+                        """
+                        SELECT code_hash, expires_at_ms, send_count,
+                               COALESCE(next_resend_at_ms, expires_at_ms - ?)
+                        FROM booking_email_challenges
+                        WHERE email_hash = ? AND expires_at_ms > ?
+                        """,
+                        rs -> rs.next()
+                                ? new Challenge(rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getLong(4))
+                                : null,
+                        CODE_TTL.minus(RESEND_INTERVAL).toMillis(),
                         emailHash,
                         now.toEpochMilli());
                 if (current != null) {
@@ -70,22 +80,15 @@ class BookingEmailVerification {
                         return code.matches("[A-Za-z0-9_-]{16}")
                                 && MessageDigest.isEqual(HexFormat.of().parseHex(current.codeHash()), hash(code));
                     }
-                    // For a challenge created before V54, infer its initial send time from expiry.
-                    int allowed = jdbc.update(
-                            """
-                            UPDATE booking_email_challenges
-                            SET send_count = send_count + 1, next_resend_at_ms = ?
-                            WHERE email_hash = ? AND send_count < ?
-                              AND COALESCE(next_resend_at_ms, expires_at_ms - ?) <= ?
-                            """,
-                            now.plus(RESEND_INTERVAL).toEpochMilli(),
-                            emailHash,
-                            MAX_SENDS,
-                            CODE_TTL.minus(RESEND_INTERVAL).toMillis(),
-                            now.toEpochMilli());
-                    if (allowed == 1) {
-                        events.publishEvent(new BookingEmailCodeResendRequestedEvent(
-                                BookingEmailLock.key(email), Instant.ofEpochMilli(current.expiresAtMillis())));
+                    if (current.sendCount() < MAX_SENDS
+                            && current.nextResendAtMillis() <= now.toEpochMilli()
+                            && resender.requeue(
+                                    BookingEmailLock.key(email), Instant.ofEpochMilli(current.expiresAtMillis()))) {
+                        jdbc.update("""
+                                UPDATE booking_email_challenges
+                                SET send_count = send_count + 1, next_resend_at_ms = ?
+                                WHERE email_hash = ?
+                                """, now.plus(RESEND_INTERVAL).toEpochMilli(), emailHash);
                     }
                     return false;
                 }
