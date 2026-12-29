@@ -2,10 +2,12 @@ package com.example.taskflow.review;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import com.example.taskflow.appointment.BookingEmailResender;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.modulith.test.ApplicationModuleTest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Boots review with the modules it may depend on. Reviews reference their appointment by id and carry
@@ -15,6 +17,9 @@ import org.springframework.test.context.TestPropertySource;
 @ApplicationModuleTest(mode = ApplicationModuleTest.BootstrapMode.ALL_DEPENDENCIES)
 @TestPropertySource(properties = {"app.rate-limit.enabled=false", "app.schedulers.enabled=false"})
 class ReviewModuleTest {
+
+    @MockitoBean
+    private BookingEmailResender bookingEmailResender;
 
     @Autowired
     private ReviewService reviews;
