@@ -2,6 +2,7 @@ package com.example.taskflow.core.cache;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -192,14 +193,14 @@ class SingleFlightCacheManager implements CacheManager {
                 value = distributedLock == null
                         ? delegate.get(key, valueLoader)
                         : loadUnderDistributedLock(key, valueLoader);
+                // After the store: an eviction from here on removes the stored value itself.
+                if (flight.evicted) {
+                    delegate.evictIfPresent(key);
+                }
             } catch (RuntimeException | Error e) {
                 flights.remove(key, flight);
                 flight.outcome.completeExceptionally(e);
                 throw e;
-            }
-            // After the store: an eviction from here on removes the stored value itself.
-            if (flight.evicted) {
-                delegate.evict(key);
             }
             flights.remove(key, flight);
             flight.outcome.complete(value);
@@ -329,6 +330,11 @@ class SingleFlightCacheManager implements CacheManager {
         public boolean evictIfPresent(Object key) {
             overtake(key);
             return delegate.evictIfPresent(key);
+        }
+
+        void evictKeys(List<String> keys) {
+            keys.forEach(this::overtake);
+            CacheConfig.evictKeys(delegate, keys);
         }
 
         @Override

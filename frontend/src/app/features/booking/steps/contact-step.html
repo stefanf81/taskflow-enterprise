@@ -84,11 +84,22 @@
           autocomplete="one-time-code"
           autocapitalize="off"
           spellcheck="false"
-          maxlength="16"
           [value]="store.bookingEmailCode()"
           [disabled]="store.isSubmitting()"
           (input)="store.bookingEmailCode.set($any($event.target).value)"
         />
+        <p class="mt-2 text-sm">
+          The code expires after 24 hours. You can resend it after five minutes, up to twice.
+        </p>
+        <button
+          type="button"
+          appButton="secondary"
+          class="mt-2"
+          [disabled]="store.isSubmitting()"
+          (click)="store.submitBooking(true)"
+        >
+          Resend booking code
+        </button>
       </div>
     }
 
@@ -96,7 +107,12 @@
          is shown here, above the confirm button. -->
     <div class="lg:hidden mt-6"><app-booking-summary /></div>
 
-    <button type="submit" appButton class="login-btn w-full mt-6" [disabled]="store.isSubmitting()">
+    <button
+      type="submit"
+      appButton
+      class="login-btn w-full mt-6"
+      [disabled]="store.isSubmitting() || !!store.unconfirmedBooking()"
+    >
       {{ store.isSubmitting() ? 'Securing Slot...' : 'Confirm & Request Booking' }}
     </button>
   </form>

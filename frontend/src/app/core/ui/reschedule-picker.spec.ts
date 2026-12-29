@@ -1,5 +1,5 @@
 import { TestBed, ComponentFixture } from '@angular/core/testing';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { Component, WritableSignal, signal } from '@angular/core';
@@ -189,6 +189,41 @@ describe('ReschedulePicker', () => {
       (button) => button.textContent?.includes('Save new time'),
     ) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+  });
+
+  it('blocks saving during a recheck and after a failed availability response', async () => {
+    picker.selectedDate.set(picker.dates()[1]!);
+    await answerAvailability();
+    picker.selectedTime.set('13:00');
+    const confirmed = vi.fn();
+    fixture.componentInstance.confirmed.subscribe(confirmed);
+    fixture.detectChanges();
+    const save = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('Save new time'),
+    )!;
+    expect(save.disabled).toBe(false);
+
+    fixture.componentRef.setInput('recheck', 1);
+    TestBed.tick();
+    const recheck = httpMock.expectOne((req) => req.url.includes('/availability'));
+    expect(save.disabled).toBe(true);
+    // Dispatch even on a disabled button to exercise the handler's own guard.
+    save.dispatchEvent(new MouseEvent('click'));
+    recheck.flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await fixture.whenStable();
+    expect(picker.selectedTime()).toBe('13:00');
+    expect(save.disabled).toBe(true);
+    save.dispatchEvent(new MouseEvent('click'));
+    expect(confirmed).not.toHaveBeenCalled();
+
+    fixture.componentRef.setInput('recheck', 2);
+    await answerAvailability();
+    expect(save.disabled).toBe(false);
+    save.click();
+    expect(confirmed).toHaveBeenCalledWith({
+      bookingDate: picker.selectedDate(),
+      bookingTime: '13:00',
+    });
   });
 
   it("offers and preselects the booking's own day when it is weeks ahead", async () => {

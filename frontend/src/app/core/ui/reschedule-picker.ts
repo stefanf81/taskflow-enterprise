@@ -113,12 +113,7 @@ export interface RescheduleSelection {
       </div>
 
       <div class="flex flex-wrap gap-2">
-        <button
-          type="button"
-          appButton
-          [disabled]="saving() || !selectedDate() || !selectedTime()"
-          (click)="confirm()"
-        >
+        <button type="button" appButton [disabled]="!canConfirm()" (click)="confirm()">
           {{ saving() ? 'Saving…' : 'Save new time' }}
         </button>
         <button
@@ -249,6 +244,14 @@ export class ReschedulePicker {
     ).filter((slot) => !(date === this.currentDate() && slot === current));
   });
 
+  protected readonly canConfirm = computed(
+    () =>
+      !this.saving() &&
+      this.busyResource.status() === 'resolved' &&
+      !!this.selectedDate() &&
+      this.slots().includes(this.selectedTime()),
+  );
+
   protected showMoreDates(): void {
     const shown = this.dates();
     this.dayCount.update((count) => count + RESCHEDULE_DAY_COUNT);
@@ -274,9 +277,9 @@ export class ReschedulePicker {
   }
 
   protected confirm(): void {
+    if (!this.canConfirm()) return;
     const bookingDate = this.selectedDate();
     const bookingTime = this.selectedTime();
-    if (!bookingDate || !bookingTime || this.saving()) return;
     this.shopClock.tick();
     if (isSlotInPast(bookingDate, bookingTime, this.shopClock.now())) {
       this.selectedTime.set('');

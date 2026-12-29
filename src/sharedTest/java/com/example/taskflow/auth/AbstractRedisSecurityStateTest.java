@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -242,10 +243,18 @@ abstract class AbstractRedisSecurityStateTest {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(SecurityConfig.MIN_RSA_KEY_BITS);
         KeyPair keys = generator.generateKeyPair();
-        String[] args =
-                replicaArgs(keys, "jdbc:h2:mem:replicas-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1");
+        String databaseUrl = "jdbc:h2:mem:replicas-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
+        String[] args = replicaArgs(keys, databaseUrl);
         try (ConfigurableApplicationContext a = new SpringApplicationBuilder(TaskflowApplication.class).run(args);
                 ConfigurableApplicationContext b = new SpringApplicationBuilder(TaskflowApplication.class).run(args)) {
+            for (ConfigurableApplicationContext replica : List.of(a, b)) {
+                assertEquals(databaseUrl, replica.getEnvironment().getProperty("spring.datasource.url"));
+                try (var connection = replica.getBean(DataSource.class).getConnection()) {
+                    // H2's metadata omits URL options. Check the actual database, not just configuration.
+                    assertEquals(
+                            databaseUrl.split(";")[0], connection.getMetaData().getURL());
+                }
+            }
             String baseA = "http://127.0.0.1:" + a.getEnvironment().getProperty("local.server.port");
             String baseB = "http://127.0.0.1:" + b.getEnvironment().getProperty("local.server.port");
             HttpClient http = HttpClient.newBuilder()

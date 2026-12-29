@@ -49,5 +49,7 @@ Detox suites run against the published backend image. What that means for a chan
 `Idempotency-Key`. No appointment or hold exists until proof passes and the slot is still available.
 A verified signed-in customer booking with their own email already meets the requirement. Leave
 `APP_BOOKING_REQUIRE_EMAIL_VERIFICATION` off until the released mobile app handles `428`; then
-enable it on the backend. The challenge is active for 24 hours and reuses the already-sent code on
-retries, limiting new mail to one message per address per 24 hours.
+enable it on the backend. The challenge is active for 24 hours. To request delivery again, resubmit
+without `X-Booking-Email-Code`, using the same body and key. The server still returns `428` and can
+requeue the original code up to twice per challenge, at least five minutes apart. It does not enqueue
+a second copy while the original is already queued or being sent.

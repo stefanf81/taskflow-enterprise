@@ -1,9 +1,13 @@
 package com.example.taskflow.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -74,33 +78,17 @@ class H2DefaultProfileSmokeTest {
 
     @Test
     void bookingWithAnAccessCookieRequiresCsrf() throws Exception {
-        var access = mvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"username":"admin","password":"admin-password"}
-                                """))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getCookie("access_token");
-        assertThat(access).isNotNull();
         mvc.perform(post("/api/v1/appointments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}")
-                        .cookie(access))
+                        .cookie(adminAccessCookie()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void guestEmailChallengeHoldsNoSlotAndCodeIsBoundToTheAddress() throws Exception {
         String email = "booking-proof@example.test";
-        String payload = """
-                {
-                  "customerName": "Guest", "customerEmail": "%s", "customerPhone": "555-0123",
-                  "barberName": "No Preference (First Available)", "serviceType": "Classic Haircut",
-                  "bookingDate": "%s", "bookingTime": "10:00"
-                }
-                """.formatted(email, LocalDate.now(clock).with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
+        String payload = guestBookingPayload(email);
 
         mvc.perform(post("/api/v1/appointments")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -135,5 +123,62 @@ class H2DefaultProfileSmokeTest {
                         .header("X-Booking-Email-Code", code.group(1))
                         .header("Idempotency-Key", "booking-email-smoke"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void adminOutboxShowsDeliveryStatusWithoutVerificationMessageBodies() throws Exception {
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fullName":"Outbox Customer","email":"outbox-account@example.test",
+                                 "password":"customer-pass-888","phone":"555-0123"}
+                                """))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/appointments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(guestBookingPayload("outbox-guest@example.test")))
+                .andExpect(status().is(428));
+        jdbc.update("""
+                INSERT INTO notification_outbox (recipient, type, message, sent_at, status, sensitive)
+                VALUES ('outbox-regular@example.test', 'EMAIL', 'Your booking was approved.',
+                        CURRENT_TIMESTAMP, 'SENT', FALSE)
+                """);
+
+        mvc.perform(get("/api/v1/notifications").cookie(adminAccessCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$[?(@.recipient == 'outbox-account@example.test')].message",
+                        contains("Verification message hidden.")))
+                .andExpect(jsonPath(
+                        "$[?(@.recipient == 'outbox-guest@example.test')].message",
+                        contains("Verification message hidden.")))
+                .andExpect(jsonPath("$[?(@.recipient == 'outbox-guest@example.test')].status", contains("PENDING")))
+                .andExpect(jsonPath(
+                        "$[?(@.recipient == 'outbox-regular@example.test')].message",
+                        contains("Your booking was approved.")));
+    }
+
+    private String guestBookingPayload(String email) {
+        return """
+                {
+                  "customerName": "Guest", "customerEmail": "%s", "customerPhone": "555-0123",
+                  "barberName": "No Preference (First Available)", "serviceType": "Classic Haircut",
+                  "bookingDate": "%s", "bookingTime": "10:00"
+                }
+                """.formatted(email, LocalDate.now(clock).with(TemporalAdjusters.next(DayOfWeek.MONDAY)));
+    }
+
+    private Cookie adminAccessCookie() throws Exception {
+        var access = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"admin","password":"admin-password"}
+                                """))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getCookie("access_token");
+        assertThat(access).isNotNull();
+        return access;
     }
 }

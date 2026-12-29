@@ -16,7 +16,8 @@ import org.springframework.core.env.PropertySource;
  * build.gradle sets for {@code test}; {@code testcontainersTest}, {@code benchmarkTest} and IDE runs of
  * single classes without it keep the application's defaults. A test that names its own
  * {@code spring.datasource.url} in {@code @SpringBootTest(properties = …)} (the H2 smoke tests) or
- * through {@code @DynamicPropertySource} keeps it: this source sits below both.
+ * on a manually launched application's command line keeps it. {@code @DynamicPropertySource}
+ * can also override this source.
  *
  * <p>The database is created lazily, on the first read of a datasource property, so a slice test that
  * never builds a {@code DataSource} creates none and does not start the container.
@@ -28,6 +29,8 @@ public final class PostgresTestDatabaseEnvironmentPostProcessor implements Envir
     /** {@code TestPropertySourceUtils.INLINED_PROPERTIES_PROPERTY_SOURCE_NAME}. */
     private static final String INLINED_TEST_PROPERTIES = "Inlined Test Properties";
 
+    private static final String COMMAND_LINE_PROPERTIES = "commandLineArgs";
+
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         if (!Boolean.getBoolean(ENABLED_PROPERTY)) {
@@ -35,7 +38,9 @@ public final class PostgresTestDatabaseEnvironmentPostProcessor implements Envir
         }
         MutablePropertySources sources = environment.getPropertySources();
         PropertySource<?> inlined = sources.get(INLINED_TEST_PROPERTIES);
-        if (inlined != null && inlined.containsProperty("spring.datasource.url")) {
+        PropertySource<?> commandLine = sources.get(COMMAND_LINE_PROPERTIES);
+        if ((inlined != null && inlined.containsProperty(LazyDatabase.URL))
+                || (commandLine != null && commandLine.containsProperty(LazyDatabase.URL))) {
             return;
         }
         String[] locations = environment.getProperty(

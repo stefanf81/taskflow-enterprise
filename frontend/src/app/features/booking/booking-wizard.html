@@ -94,6 +94,36 @@
         {{ formatLocalDate(unconfirmed.bookingDate) }} at
         {{ formatTime12Hour(unconfirmed.bookingTime) }}, so it may already be reserved. Try again to
         confirm it before you pick another time: it will not be booked twice.
+        @if (store.unconfirmedNeedsEmailCode()) {
+          <div class="mt-2">
+            <label for="unconfirmed-email-code" class="form-label">
+              Booking code sent to {{ unconfirmed.customerEmail }}
+            </label>
+            <input
+              id="unconfirmed-email-code"
+              class="form-control"
+              autocomplete="one-time-code"
+              autocapitalize="off"
+              spellcheck="false"
+              [value]="store.unconfirmedEmailCode()"
+              [disabled]="store.isSubmitting()"
+              (input)="store.unconfirmedEmailCode.set($any($event.target).value)"
+              (keydown.enter)="store.retryUnconfirmed()"
+            />
+            <p class="mt-2 text-sm">
+              The code expires after 24 hours. You can resend it after five minutes, up to twice.
+            </p>
+            <button
+              type="button"
+              appButton="secondary"
+              class="mt-2"
+              [disabled]="store.isSubmitting()"
+              (click)="store.retryUnconfirmed(true)"
+            >
+              Resend booking code
+            </button>
+          </div>
+        }
         <button
           type="button"
           appButton="secondary"

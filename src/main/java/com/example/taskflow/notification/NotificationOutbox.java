@@ -21,6 +21,9 @@ public class NotificationOutbox {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String message;
 
+    @Column(nullable = false)
+    private boolean sensitive;
+
     @Column(name = "sent_at", nullable = false)
     private LocalDateTime sentAt;
 
@@ -92,6 +95,14 @@ public class NotificationOutbox {
 
     public void setMessage(String message) {
         this.message = message;
+    }
+
+    boolean isSensitive() {
+        return sensitive;
+    }
+
+    void markSensitive() {
+        sensitive = true;
     }
 
     public LocalDateTime getSentAt() {

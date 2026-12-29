@@ -22,6 +22,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 class BookingEmailVerification {
     private static final Duration CODE_TTL = Duration.ofHours(24);
+    private static final Duration RESEND_INTERVAL = Duration.ofMinutes(5);
+    private static final int MAX_SENDS = 3;
+
+    private record Challenge(String codeHash, long expiresAtMillis) {}
 
     private final JdbcTemplate jdbc;
     private final BookingEmailLock databaseLock;
@@ -47,7 +51,7 @@ class BookingEmailVerification {
         transactions = new TransactionTemplate(transactionManager);
     }
 
-    /** One active code per address. Another request cannot replace it or send more mail. */
+    /** One active code per address. Only a request without a code may requeue the original mail. */
     boolean confirmOrSend(String email, @Nullable String code) {
         var stripe = stripes.acquire(email);
         try {
@@ -55,15 +59,35 @@ class BookingEmailVerification {
                 databaseLock.lockForCurrentTransaction(email);
                 Instant now = clock.instant();
                 String emailHash = HexFormat.of().formatHex(hash(BookingEmailLock.key(email)));
-                String current = jdbc.query(
-                        "SELECT code_hash FROM booking_email_challenges WHERE email_hash = ? AND expires_at_ms > ?",
-                        rs -> rs.next() ? rs.getString(1) : null,
+                Challenge current = jdbc.query(
+                        "SELECT code_hash, expires_at_ms FROM booking_email_challenges "
+                                + "WHERE email_hash = ? AND expires_at_ms > ?",
+                        rs -> rs.next() ? new Challenge(rs.getString(1), rs.getLong(2)) : null,
                         emailHash,
                         now.toEpochMilli());
                 if (current != null) {
-                    return code != null
-                            && code.matches("[A-Za-z0-9_-]{16}")
-                            && MessageDigest.isEqual(HexFormat.of().parseHex(current), hash(code));
+                    if (code != null) {
+                        return code.matches("[A-Za-z0-9_-]{16}")
+                                && MessageDigest.isEqual(HexFormat.of().parseHex(current.codeHash()), hash(code));
+                    }
+                    // For a challenge created before V54, infer its initial send time from expiry.
+                    int allowed = jdbc.update(
+                            """
+                            UPDATE booking_email_challenges
+                            SET send_count = send_count + 1, next_resend_at_ms = ?
+                            WHERE email_hash = ? AND send_count < ?
+                              AND COALESCE(next_resend_at_ms, expires_at_ms - ?) <= ?
+                            """,
+                            now.plus(RESEND_INTERVAL).toEpochMilli(),
+                            emailHash,
+                            MAX_SENDS,
+                            CODE_TTL.minus(RESEND_INTERVAL).toMillis(),
+                            now.toEpochMilli());
+                    if (allowed == 1) {
+                        events.publishEvent(new BookingEmailCodeResendRequestedEvent(
+                                BookingEmailLock.key(email), Instant.ofEpochMilli(current.expiresAtMillis())));
+                    }
+                    return false;
                 }
 
                 byte[] secret = new byte[12];

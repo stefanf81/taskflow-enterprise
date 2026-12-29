@@ -1328,6 +1328,38 @@ abstract class AbstractDataMigrationsTest {
         }
     }
 
+    @Test
+    void v53MarksExistingVerificationMessagesAndDefaultsOlderWritersToSensitive() throws Exception {
+        String url = newUrl();
+        flyway(url, DEV_MIGRATION).target("52").load().migrate();
+        String insert = """
+                INSERT INTO notification_outbox (recipient, type, message, sent_at, status)
+                VALUES ('v53@example.test', 'EMAIL', ?, CURRENT_TIMESTAMP, 'PENDING')
+                """;
+        String accountMail = "Subject: Your verification code - Enter 123456";
+        String bookingMail = "Subject: Your booking code - Enter ABCDefgh-1234_XY";
+        String regularMail = "Subject: Booking approved";
+        try (Connection c = open(url)) {
+            exec(c, insert, accountMail);
+            exec(c, insert, bookingMail);
+            exec(c, insert, regularMail);
+        }
+
+        flyway(url, DEV_MIGRATION).load().migrate();
+
+        try (Connection c = open(url)) {
+            assertEquals(2, count(c, "SELECT COUNT(*) FROM notification_outbox WHERE sensitive"));
+            assertEquals(
+                    1,
+                    count(
+                            c,
+                            "SELECT COUNT(*) FROM notification_outbox WHERE NOT sensitive AND message = ?",
+                            regularMail));
+            exec(c, insert, "Written by an older instance after migration");
+            assertEquals(3, count(c, "SELECT COUNT(*) FROM notification_outbox WHERE sensitive"));
+        }
+    }
+
     // ------------------------------------------------------------------ V38 / V47 backfills
 
     @Test

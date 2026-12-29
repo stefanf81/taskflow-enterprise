@@ -124,3 +124,54 @@ describe('response validators match the generated OpenAPI contracts', () => {
     },
   );
 });
+
+describe('shared booking and authentication contract boundaries', () => {
+  const mobileLogin = {
+    accessToken: 'access-token',
+    tokenType: 'Bearer',
+    expiresIn: 1,
+    username: 'jane@example.com',
+    role: 'ROLE_CUSTOMER',
+    emailVerified: true,
+  };
+
+  it('accepts omitted refresh tokens and both known roles at the minimum token lifetime', () => {
+    for (const role of ['ROLE_CUSTOMER', 'ROLE_ADMIN']) {
+      const body = { ...mobileLogin, role };
+      expect(contracts.mobileLoginResponseContract.safeParse(body).success).toBe(true);
+      expect(validators.mobileLoginResponseSchema.safeParse(body).success).toBe(true);
+    }
+  });
+
+  it.each([
+    { expiresIn: 0 },
+    { expiresIn: -1 },
+    { expiresIn: 1.5 },
+    { expiresIn: undefined },
+    { role: 'ROLE_UNKNOWN' },
+    { tokenType: 'bearer' },
+    { refreshToken: null },
+    { refreshToken: 'r'.repeat(42) },
+    { refreshToken: 'r'.repeat(44) },
+    { refreshToken: `${'r'.repeat(42)}+` },
+  ])('rejects invalid mobile login fields %o', (change) => {
+    expect(
+      validators.mobileLoginResponseSchema.safeParse({ ...mobileLogin, ...change }).success,
+    ).toBe(false);
+  });
+
+  it('keeps notification message required and normalizes omitted outbox fields', () => {
+    const body = { id: 1, recipient: 'jane@example.com', status: 'PENDING', retryCount: 0 };
+    const withMessage = { ...body, message: 'Verification message hidden.' };
+    expect(contracts.notificationOutboxResponseContract.safeParse(withMessage).success).toBe(true);
+    expect(validators.notificationOutboxResponseSchema.parse(withMessage)).toEqual({
+      ...withMessage,
+      sentAt: '',
+      type: '',
+    });
+    expect(validators.notificationOutboxResponseSchema.safeParse(body).success).toBe(false);
+    expect(
+      validators.notificationOutboxResponseSchema.safeParse({ ...body, message: null }).success,
+    ).toBe(false);
+  });
+});

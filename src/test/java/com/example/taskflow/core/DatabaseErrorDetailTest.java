@@ -28,20 +28,23 @@ class DatabaseErrorDetailTest {
         assertThat(uniqueViolationMessage(true)).contains("duplicate key value").doesNotContain("secret@example.com");
     }
 
+    @Test
+    void prodPoolKeepsItsSocketTimeoutWithADeploymentJdbcUrl() throws IOException, SQLException {
+        try (HikariDataSource pool = new HikariDataSource()) {
+            applyProdSettings(pool);
+            configureTestConnection(pool);
+            try (Connection connection = pool.getConnection()) {
+                assertThat(connection.getNetworkTimeout()).isEqualTo(30_000);
+            }
+        }
+    }
+
     private static String uniqueViolationMessage(boolean prodSettings) throws IOException, SQLException {
         try (HikariDataSource pool = new HikariDataSource()) {
             if (prodSettings) {
-                StandardEnvironment environment = new StandardEnvironment();
-                environment
-                        .getPropertySources()
-                        .addFirst(new ResourcePropertySource(new ClassPathResource("application-prod.properties")));
-                Binder.get(environment).bind("spring.datasource.hikari", Bindable.ofInstance(pool));
+                applyProdSettings(pool);
             }
-            pool.setMaximumPoolSize(1);
-            pool.setMinimumIdle(1);
-            pool.setJdbcUrl(PostgresTestServer.jdbcUrl());
-            pool.setUsername(PostgresTestServer.user());
-            pool.setPassword(PostgresTestServer.password());
+            configureTestConnection(pool);
             try (Connection connection = pool.getConnection();
                     Statement statement = connection.createStatement()) {
                 statement.execute("CREATE TEMP TABLE error_detail (email text UNIQUE)");
@@ -52,5 +55,21 @@ class DatabaseErrorDetailTest {
                         .getMessage();
             }
         }
+    }
+
+    private static void applyProdSettings(HikariDataSource pool) throws IOException {
+        StandardEnvironment environment = new StandardEnvironment();
+        environment
+                .getPropertySources()
+                .addFirst(new ResourcePropertySource(new ClassPathResource("application-prod.properties")));
+        Binder.get(environment).bind("spring.datasource.hikari", Bindable.ofInstance(pool));
+    }
+
+    private static void configureTestConnection(HikariDataSource pool) {
+        pool.setMaximumPoolSize(1);
+        pool.setMinimumIdle(1);
+        pool.setJdbcUrl(PostgresTestServer.jdbcUrl());
+        pool.setUsername(PostgresTestServer.user());
+        pool.setPassword(PostgresTestServer.password());
     }
 }

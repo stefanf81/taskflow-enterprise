@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.cache.Cache;
 import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
@@ -175,6 +176,31 @@ class RedisBackoffCacheManagerTest {
         var operations = inOrder(redis);
         operations.verify(redis).invalidate();
         operations.verify(redis).get("0");
+    }
+
+    @Test
+    void batchedRedisEvictionDiscardsAnOvertakenLoad() {
+        RedisCache redis = mock(RedisCache.class);
+        RedisCacheWriter writer = mock(RedisCacheWriter.class);
+        when(redis.getName()).thenReturn("things");
+        when(redis.getCacheConfiguration()).thenReturn(new CacheConfig().cacheConfiguration());
+        when(redis.getNativeCache()).thenReturn(writer);
+        var stored = new ConcurrentMapCache("things");
+        when(redis.get("slot")).thenAnswer(invocation -> stored.get("slot"));
+        when(redis.get(eq("slot"), ArgumentMatchers.<Callable<String>>any()))
+                .thenAnswer(invocation -> stored.get("slot", invocation.<Callable<String>>getArgument(1)));
+        when(redis.evictIfPresent("slot")).thenAnswer(invocation -> stored.evictIfPresent("slot"));
+        Cache wrapped = new SingleFlightCacheManager(
+                        new RedisBackoffCacheManager(new SingleCacheManager(redis), backoff))
+                .getCache("things");
+
+        assertEquals("old", wrapped.get("slot", () -> {
+            CacheConfig.evictKeys(wrapped, List.of("slot", "other-slot"));
+            return "old";
+        }));
+
+        verify(writer, times(1)).execute(any());
+        assertEquals("fresh", wrapped.get("slot", () -> "fresh"));
     }
 
     @Test

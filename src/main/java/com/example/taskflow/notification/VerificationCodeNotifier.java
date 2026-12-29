@@ -1,6 +1,7 @@
 package com.example.taskflow.notification;
 
 import com.example.taskflow.appointment.BookingEmailCodeIssuedEvent;
+import com.example.taskflow.appointment.BookingEmailCodeResendRequestedEvent;
 import com.example.taskflow.auth.EmailVerificationCodeIssuedEvent;
 import com.example.taskflow.notification.internal.NotificationOutboxRepository;
 import java.time.Clock;
@@ -50,7 +51,9 @@ class VerificationCodeNotifier {
         try {
             String recipient = event.email().replace("\n", "").replace("\r", "");
             LocalDateTime now = LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS);
-            outboxRepository.save(new NotificationOutbox(recipient, "EMAIL", message(event), now, "PENDING"));
+            var mail = new NotificationOutbox(recipient, "EMAIL", message(event), now, "PENDING");
+            mail.markSensitive();
+            outboxRepository.save(mail);
         } catch (RuntimeException e) {
             // The class only: the message of a persistence error can contain the address.
             logger.warn(
@@ -70,6 +73,14 @@ class VerificationCodeNotifier {
                 now,
                 "PENDING");
         mail.setExpiresAt(event.expiresAt());
+        mail.markSensitive();
         outboxRepository.save(mail);
+    }
+
+    @EventListener
+    void onBookingCodeResendRequested(BookingEmailCodeResendRequestedEvent event) {
+        // The challenge stores epoch milliseconds; historical outbox timestamps keep fractions.
+        outboxRepository.requeueBookingVerification(
+                event.email(), event.expiresAt(), event.expiresAt().plusMillis(1));
     }
 }

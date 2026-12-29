@@ -20,6 +20,20 @@ import org.springframework.transaction.annotation.Transactional;
 public interface NotificationOutboxRepository extends JpaRepository<NotificationOutbox, Long> {
     List<NotificationOutbox> findTop100ByOrderBySentAtDescIdDesc();
 
+    /** Leave queued and claimed messages alone: they will already be sent by the relay. */
+    @Modifying
+    @Query("""
+            UPDATE NotificationOutbox n SET n.status = 'PENDING', n.retryCount = 0, n.nextAttemptAt = NULL
+            WHERE lower(n.recipient) = :email AND n.sensitive = true
+              AND n.expiresAt BETWEEN :expiryStart AND :expiryEnd
+              AND n.message LIKE 'Subject: Your booking code - %'
+              AND n.status IN ('SENT', 'FAILED')
+            """)
+    int requeueBookingVerification(
+            @Param("email") String email,
+            @Param("expiryStart") Instant expiryStart,
+            @Param("expiryEnd") Instant expiryEnd);
+
     /** Whether this exact message was already enqueued for the recipient since {@code since}. */
     boolean existsByRecipientAndMessageAndSentAtAfter(String recipient, String message, LocalDateTime since);
 

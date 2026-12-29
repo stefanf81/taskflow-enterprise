@@ -99,6 +99,7 @@ class PropertyKeysMetadataTest {
                 "spring.web.error.include-message",
                 "management.endpoint.prometheus.access",
                 "spring.datasource.driverClassName",
+                "spring.datasource.hikari.data-source-properties[ApplicationName]",
                 "spring.jpa.properties.hibernate.jdbc.batch_size",
                 "server.request.header.forwarded.strategy")) {
             assertNull(check(bound), bound);
@@ -147,8 +148,10 @@ class PropertyKeysMetadataTest {
         String canonical = canonical(key);
         JsonNode entry = PROPERTIES.get(canonical);
         if (entry == null) {
+            // Map keys bind through dotted sub-keys or bracket notation, which preserves the key's case.
             String mapProperty = MAP_PROPERTIES.stream()
-                    .filter(name -> canonical.startsWith(name + "."))
+                    .filter(name -> canonical.startsWith(name + ".")
+                            || (canonical.startsWith(name + "[") && canonical.endsWith("]")))
                     .findFirst()
                     .orElse(null);
             if (mapProperty == null) {

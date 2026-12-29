@@ -16,7 +16,7 @@ record NotificationOutboxResponse(
                 entity.getId(),
                 entity.getRecipient(),
                 entity.getType(),
-                entity.getMessage(),
+                entity.isSensitive() ? "Verification message hidden." : entity.getMessage(),
                 entity.getSentAt(),
                 entity.getStatus(),
                 entity.getRetryCount());

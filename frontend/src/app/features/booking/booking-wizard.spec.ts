@@ -293,15 +293,45 @@ describe('BookingWizard accessibility (TODO 4.2, 4.3)', () => {
     }));
     await flushBusySlots();
     store.submitBooking();
-    httpMock.expectOne('/api/v1/appointments').error(new ProgressEvent('error'));
+    const lost = httpMock.expectOne('/api/v1/appointments');
+    lost.error(new ProgressEvent('error'));
+    store.bookingModel.update((model) => ({ ...model, customerEmail: 'other@example.com' }));
     store.activeStep.set(1);
     await render();
 
     const notice = el().querySelector('.unconfirmed-booking')!;
     expect(notice.textContent).toContain('October 13, 2026 at');
     expect(notice.textContent).toContain('3:00 PM');
-    notice.querySelector('button')!.click();
-    expect(httpMock.match('/api/v1/appointments')).toHaveLength(1);
+    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    httpMock
+      .expectOne('/api/v1/appointments')
+      .flush(null, { status: 428, statusText: 'Precondition Required' });
+    await render();
+
+    const code = notice.querySelector<HTMLInputElement>('#unconfirmed-email-code')!;
+    expect(code.labels?.[0]?.textContent).toContain('jane@example.com');
+    code.value = ' ABCDefgh-1234_XY ';
+    code.dispatchEvent(new Event('input'));
+    const resendButton = Array.from(notice.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('Resend booking code'),
+    )!;
+    resendButton.click();
+    const resend = httpMock.expectOne('/api/v1/appointments');
+    expect(resend.request.body).toEqual(lost.request.body);
+    expect(resend.request.headers.get('Idempotency-Key')).toBe(
+      lost.request.headers.get('Idempotency-Key'),
+    );
+    expect(resend.request.headers.has('X-Booking-Email-Code')).toBe(false);
+    resend.flush(null, { status: 428, statusText: 'Precondition Required' });
+    await render();
+
+    notice.querySelector<HTMLButtonElement>('button[alertAction]')!.click();
+    const replay = httpMock.expectOne('/api/v1/appointments');
+    expect(replay.request.body).toEqual(lost.request.body);
+    expect(replay.request.headers.get('Idempotency-Key')).toBe(
+      lost.request.headers.get('Idempotency-Key'),
+    );
+    expect(replay.request.headers.get('X-Booking-Email-Code')).toBe('ABCDefgh-1234_XY');
   });
 
   it('announces a success in a live region that is there before the message', () => {

@@ -437,6 +437,17 @@ describe('BookingStore', () => {
     expect(confirmation.request.headers.get('X-Booking-Email-Code')).toBe('ABCDefgh-1234_XY');
     confirmation.flush(null, { status: 428, statusText: 'Precondition Required' });
     expect(store.bookingEmailCode()).toBe('');
+
+    store.bookingEmailCode.set('ABCDefgh-1234_XY');
+    store.submitBooking(true);
+    const resend = httpMock.expectOne('/api/v1/appointments');
+    expect(resend.request.body).toEqual(first.request.body);
+    expect(resend.request.headers.get('Idempotency-Key')).toBe(
+      first.request.headers.get('Idempotency-Key'),
+    );
+    expect(resend.request.headers.has('X-Booking-Email-Code')).toBe(false);
+    resend.flush(null, { status: 428, statusText: 'Precondition Required' });
+    expect(store.bookingEmailCode()).toBe('ABCDefgh-1234_XY');
   });
 
   it('refuses a stale slot that was taken since the last availability check', async () => {
@@ -802,6 +813,43 @@ describe('BookingStore', () => {
 
       expect(store.unconfirmedBooking()).toBeNull();
       expect(store.lastBookedAppointment()?.publicId).toBe('pub-1');
+    });
+
+    it('reverifies a lost booking for the original email after the form was edited', async () => {
+      store.bookingModel.update((model) => ({ ...model, customerEmail: 'other@example.com' }));
+      store.retryUnconfirmed();
+      httpMock
+        .expectOne('/api/v1/appointments')
+        .flush(null, { status: 428, statusText: 'Precondition Required' });
+
+      expect(store.unconfirmedBooking()).toEqual(payload);
+      expect(store.unconfirmedNeedsEmailCode()).toBe(true);
+      expect(store.needsBookingEmailCode()).toBe(false);
+      expect(flash().errorMessage()).not.toContain('not been reserved');
+      store.submitBooking();
+      store.unconfirmedEmailCode.set('wrong');
+      store.retryUnconfirmed();
+      httpMock.expectNone('/api/v1/appointments');
+
+      store.unconfirmedEmailCode.set('  ABCDefgh-1234_XY\n');
+      store.retryUnconfirmed();
+      const replay = httpMock.expectOne('/api/v1/appointments');
+      expect(replay.request.body).toEqual(payload);
+      expect(replay.request.headers.get('Idempotency-Key')).toBe(key);
+      expect(replay.request.headers.get('X-Booking-Email-Code')).toBe('ABCDefgh-1234_XY');
+      replay.flush({
+        ...payload,
+        id: 1,
+        publicId: 'pub-1',
+        status: 'PENDING',
+        createdAt: '2999-06-01T10:00:00',
+        updatedAt: '2999-06-01T10:00:00',
+      });
+      await fixture.whenStable();
+
+      expect(store.lastBookedAppointment()?.publicId).toBe('pub-1');
+      expect(store.unconfirmedBooking()).toBeNull();
+      expect(store.unconfirmedEmailCode()).toBe('');
     });
 
     it('is no longer in doubt once the server refuses it', async () => {

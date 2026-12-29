@@ -79,9 +79,9 @@ public class CacheConfig {
 
     /** Removes known string keys before returning, without scanning or evicting unrelated entries. */
     public static void evictKeys(Cache cache, List<String> keys) {
-        Cache target =
-                cache instanceof SingleFlightCacheManager.SingleFlightCache flight ? flight.getDelegate() : cache;
-        if (target instanceof RedisBackoffCacheManager.BackoffCache backoff) {
+        if (cache instanceof SingleFlightCacheManager.SingleFlightCache flight) {
+            flight.evictKeys(keys);
+        } else if (cache instanceof RedisBackoffCacheManager.BackoffCache backoff) {
             backoff.evictKeys(keys);
         } else {
             keys.forEach(cache::evictIfPresent);

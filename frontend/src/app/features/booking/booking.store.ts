@@ -86,6 +86,7 @@ interface BookingAttempt {
  * the proxy's word that it got none from the server.
  */
 const NO_ANSWER_STATUSES: readonly (number | undefined)[] = [0, 502, 504];
+const BOOKING_EMAIL_CODE = /^[A-Za-z0-9_-]{16}$/;
 
 const NO_CONTACT = { customerName: '', customerEmail: '', customerPhone: '' };
 
@@ -335,9 +336,14 @@ export class BookingStore {
    */
   private readonly unconfirmed = signal<BookingAttempt | null>(null);
   private readonly challengedEmail = signal<string | null>(null);
+  private readonly needsRetryCode = signal(false);
+  readonly unconfirmedNeedsEmailCode = this.needsRetryCode.asReadonly();
+  readonly unconfirmedEmailCode = signal('');
   readonly bookingEmailCode = signal('');
   readonly needsBookingEmailCode = computed(
-    () => this.challengedEmail() === this.bookingModel().customerEmail.trim().toLowerCase(),
+    () =>
+      !this.unconfirmed() &&
+      this.challengedEmail() === this.bookingModel().customerEmail.trim().toLowerCase(),
   );
   readonly unconfirmedBooking = computed(() => this.unconfirmed()?.payload ?? null);
 
@@ -442,7 +448,7 @@ export class BookingStore {
     this.showReceiptModal.set(false);
     this.lastBookedAppointment.set(null);
     this.lastBookedTotal.set(0);
-    this.unconfirmed.set(null);
+    this.clearUnconfirmed();
   }
 
   retryCatalog(): void {
@@ -725,7 +731,9 @@ export class BookingStore {
   }
 
   // Submit Guest Booking (Client Calendar Interface)
-  submitBooking(): void {
+  submitBooking(resendCode = false): void {
+    if (this.isSubmitting() || this.unconfirmed()) return;
+    if (resendCode && !this.needsBookingEmailCode()) return;
     // A submit attempt reveals the message of every contact field, touched or not.
     this.revealContactErrors();
     // Time may have moved on while the form was open (tab left idle past the slot, or
@@ -807,28 +815,40 @@ export class BookingStore {
       this.idempotencyFingerprint = fingerprint;
     }
 
-    const emailCode = this.needsBookingEmailCode() ? this.bookingEmailCode().trim() : undefined;
-    if (emailCode !== undefined && !/^[A-Za-z0-9_-]{16}$/.test(emailCode)) {
+    const emailCode =
+      !resendCode && this.needsBookingEmailCode() ? this.bookingEmailCode().trim() : undefined;
+    if (emailCode !== undefined && !BOOKING_EMAIL_CODE.test(emailCode)) {
       errorMessage.set('Enter the 16-character booking code from your email.');
       return;
     }
-    this.send({ payload, key: this.idempotencyKey, total: bookedTotal, emailCode });
+    this.send({ payload, key: this.idempotencyKey, total: bookedTotal, emailCode }, resendCode);
   }
 
   /** Sends the booking whose answer was lost again, whatever the wizard shows by now. */
-  retryUnconfirmed(): void {
+  retryUnconfirmed(resendCode = false): void {
     const attempt = this.unconfirmed();
     if (!attempt || this.isSubmitting()) return;
-    this.idempotencyKey = attempt.key;
-    this.idempotencyFingerprint = JSON.stringify(attempt.payload);
-    const emailCode =
-      this.challengedEmail() === attempt.payload.customerEmail.toLowerCase()
-        ? this.bookingEmailCode().trim() || attempt.emailCode
-        : attempt.emailCode;
-    this.send({ ...attempt, emailCode });
+    if (resendCode && !this.needsRetryCode()) return;
+    let emailCode = attempt.emailCode;
+    if (resendCode) {
+      emailCode = undefined;
+    } else if (this.needsRetryCode()) {
+      emailCode = this.unconfirmedEmailCode().trim();
+      if (!BOOKING_EMAIL_CODE.test(emailCode)) {
+        this.flash.errorMessage.set('Enter the 16-character booking code from your email.');
+        return;
+      }
+    }
+    this.send({ ...attempt, emailCode }, resendCode);
   }
 
-  private send(attempt: BookingAttempt): void {
+  private clearUnconfirmed(): void {
+    this.unconfirmed.set(null);
+    this.needsRetryCode.set(false);
+    this.unconfirmedEmailCode.set('');
+  }
+
+  private send(attempt: BookingAttempt, resendCode: boolean): void {
     const { payload, key, total, emailCode } = attempt;
     const errorMessage = this.flash.errorMessage;
     const epoch = this.sessionEvents.epoch();
@@ -874,8 +894,18 @@ export class BookingStore {
           }
           if (err?.status === 428) {
             this.isSubmitting.set(false);
+            if (this.unconfirmed()?.key === key) {
+              this.needsRetryCode.set(true);
+              if (!resendCode) this.unconfirmedEmailCode.set('');
+              errorMessage.set(
+                resendCode
+                  ? 'Check the original booking email. Your existing code is still valid until it expires.'
+                  : 'Check the original booking email for a valid code to confirm your reservation.',
+              );
+              return;
+            }
             this.challengedEmail.set(payload.customerEmail.toLowerCase());
-            this.bookingEmailCode.set('');
+            if (!resendCode) this.bookingEmailCode.set('');
             errorMessage.set(
               emailCode
                 ? 'That booking code did not match or has expired. Check your email and try again.'
@@ -907,7 +937,7 @@ export class BookingStore {
           // the grid keeps offering it and every retry fails the same way.
           if (err?.status === 400 || err?.status === 409) {
             // Refused, so the first attempt did not make the booking either.
-            if (this.unconfirmed()?.key === key) this.unconfirmed.set(null);
+            if (this.unconfirmed()?.key === key) this.clearUnconfirmed();
             this.refusedSlot.set({
               barberName: payload.barberName,
               date: payload.bookingDate,
@@ -938,7 +968,7 @@ export class BookingStore {
     // A fresh booking must not open step 4 with "required" errors from the last one.
     this.bookingForm().reset();
     this.isSubmitting.set(false);
-    this.unconfirmed.set(null);
+    this.clearUnconfirmed();
     this.idempotencyKey = null;
     this.idempotencyFingerprint = null;
   }
